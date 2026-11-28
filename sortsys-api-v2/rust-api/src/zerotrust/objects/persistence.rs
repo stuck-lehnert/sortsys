@@ -947,6 +947,12 @@ async fn commit_batch_inner(
     }
 
     context.transaction.prefetch(write_guards).await?;
+    super::project_lifecycle::require_delivery_label_roots(
+        &mut context.transaction,
+        &input.objects,
+    )
+    .await?;
+
     let checkpoints = super::super::live_checkpoints::persistence::prepare(
         &mut context,
         input.documents.as_deref().unwrap_or_default(),

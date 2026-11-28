@@ -26,6 +26,7 @@ import {
   isDeliveryFormRevision,
 } from "./deliveryIdentity";
 import { ProtectedWriteConflict } from "./atomicWrites";
+import { readDeliveryProjectOptions } from "./deliveryProjectOptions";
 import { acquireDataRuntime } from "./runtime/session";
 import type { DataView } from "./runtime/runtime";
 
@@ -171,6 +172,10 @@ export function createProtectedDeliveryNotes(
   }
 
   return {
+    projectOptions(search: string, move: boolean, id?: string) {
+      live();
+      return readDeliveryProjectOptions(client, signal, runtime, search, move, id);
+    },
     async mutate(path: string, input: unknown, cancellation?: AbortSignal) {
       live();
       const current = cancellation

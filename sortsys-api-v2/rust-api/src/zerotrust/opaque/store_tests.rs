@@ -99,6 +99,7 @@ async fn browser_with_tenant(
             | "owner-project-access"
             | "owner-delivery-batching"
             | "owner-delivery-move"
+            | "owner-delivery-role"
             | "owner-tool-batches"
             | "owner-access-pages"
             | "owner-access-publications"
@@ -198,6 +199,10 @@ async fn browser_with_tenant(
         // Preparing and checking several real DuckDB copies also takes time
         // without Chromium. Individual interaction deadlines stay unchanged.
         Duration::from_secs(420)
+    } else if mode == "owner-delivery-role" {
+        // Two enrolments and several full project provisions use independent
+        // encrypted areas before the assignment and revocation can be compared.
+        Duration::from_secs(660)
     } else if matches!(
         mode,
         "recovery"
@@ -1506,6 +1511,16 @@ async fn first_administrator_finishes_setup_before_business_access() {
 #[tokio::test]
 #[ignore = "scripts/test-native-auth provides disposable DuckDB, Bun and loopback listeners"]
 async fn delivery_moves_preserve_the_number_across_api_processes() {
+    delivery_browser_fixture("owner-delivery-move").await;
+}
+
+#[tokio::test]
+#[ignore = "scripts/test-native-auth provides disposable DuckDB, Bun and loopback listeners"]
+async fn delivery_role_keys_follow_assignment_and_removal_across_api_processes() {
+    delivery_browser_fixture("owner-delivery-role").await;
+}
+
+async fn delivery_browser_fixture(mode: &str) {
     assert_eq!(
         std::env::var("SORTSYS_DISPOSABLE_AUTH_TEST").as_deref(),
         Ok("1")
@@ -1518,7 +1533,7 @@ async fn delivery_moves_preserve_the_number_across_api_processes() {
     settings.admin_hash = bcrypt::hash("Disposable-operator-password-2026!", 4)
         .unwrap()
         .into();
-    processes::run_browser(&settings, &root, "owner-delivery-move").await;
+    processes::run_browser(&settings, &root, mode).await;
 }
 
 #[tokio::test]

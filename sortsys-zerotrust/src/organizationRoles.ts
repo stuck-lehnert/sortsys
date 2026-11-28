@@ -5,6 +5,15 @@ import type { Facet } from "./objects";
 
 const read = ["read"] as const;
 const edit = ["read", "create", "update"] as const;
+export const DELIVERY_NOTES_ROLE = "organization-delivery-notes";
+export const DELIVERY_NOTES_ROLE_SCOPE = "all-project-delivery-notes";
+const DELIVERY_PROJECT_LABEL_SCOPE = "all-project-delivery-labels";
+const deliveryRoleAreas = [
+  ["delivery-notes", "master-data", DELIVERY_NOTES_ROLE_SCOPE, edit],
+  ["delivery-notes", "procurement", DELIVERY_NOTES_ROLE_SCOPE, edit],
+  ["delivery-project-label", "master-data", DELIVERY_PROJECT_LABEL_SCOPE, read],
+] as const;
+
 type RoleArea = readonly [string, Facet, readonly Action[]];
 export const ORGANIZATION_ROLES = {
   "organization-office": [
@@ -17,6 +26,9 @@ export const ORGANIZATION_ROLES = {
     ["catalog:vendors", "master-data", edit],
     ["catalog:products", "procurement", edit],
   ],
+  [DELIVERY_NOTES_ROLE]: deliveryRoleAreas.map(
+    ([, facet, scope, actions]) => [scope, facet, actions] as const,
+  ),
 } as const satisfies Record<string, readonly RoleArea[]>;
 export type OrganizationRole = keyof typeof ORGANIZATION_ROLES;
 export const PROJECT_ROLES = {
@@ -50,6 +62,48 @@ export function isOrganizationRole(value: string): value is OrganizationRole {
 
 export function isProjectRole(value: string): value is ProjectRole {
   return Object.hasOwn(PROJECT_ROLES, value);
+}
+
+/** The role never reaches project master data or unrelated project modules. */
+function deliveryRoleArea(scope: string, facet: string) {
+  if (!scope.startsWith("project:")) return undefined;
+
+  const match = deliveryRoleAreas.find(
+    ([module, allowedFacet]) => facet === allowedFacet && scope.endsWith(`:${module}`),
+  );
+  if (!match) return undefined;
+
+  const resource = creationResource(scope);
+  if (resource?.namespace === "project" && resource.module === match[0])
+    return match;
+  return undefined;
+}
+
+export function organizationDeliveryFacet(scope: string, facet: string) {
+  return deliveryRoleArea(scope, facet)?.[1];
+}
+
+export function relatedDeliveryScopes(
+  scope: string,
+  facet: Facet,
+  action: Action,
+) {
+  const area = deliveryRoleArea(scope, facet);
+  if (!area) return undefined;
+
+  const [module, , roleScope] = area;
+  if (module !== "delivery-project-label") {
+    const roleActions: readonly Action[] = area[3];
+    return roleActions.includes(action) ? [roleScope] : undefined;
+  }
+
+  // The projection is part of the project title's write path, not a separate
+  // project grant for role members. Source denials apply only to that source.
+  const suffix = `:${module}`;
+  const projectScope = scope.slice(0, -suffix.length);
+  if (action === "read") return [projectScope, roleScope];
+  if (action === "update" || action === "grant") return [projectScope];
+  return undefined;
 }
 
 export function organizationRoleRules(
@@ -170,6 +224,13 @@ export function validateAccessRoleSets(
     }
   >();
   for (const rule of rules) {
+    if (
+      (rule.scope === DELIVERY_NOTES_ROLE_SCOPE ||
+        rule.scope === DELIVERY_PROJECT_LABEL_SCOPE) &&
+      rule.origin !== DELIVERY_NOTES_ROLE
+    )
+      throw new InvalidProtectedData();
+
     const binding = roleBinding(rule);
     if (!binding) continue;
     const key = `${rule.subject}\0${binding.group}`;

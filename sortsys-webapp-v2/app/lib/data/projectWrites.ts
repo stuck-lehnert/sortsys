@@ -10,6 +10,10 @@ import {
   CUSTOMER_MODEL,
   partialAddressRecord,
 } from "./addressBook";
+import {
+  deliveryProjectLabelRequest,
+  deliveryProjectLabelValue,
+} from "./deliveryProjectLabel";
 import type { PlanningTitleChange } from "./planningTitlePublication";
 import {
   projectChanges,
@@ -18,6 +22,7 @@ import {
   type ProjectEditPath,
 } from "./projectData";
 import { publicId } from "./products";
+import { protectedCollections } from "./protectedObjects";
 import { createBusinessRow } from "./rowCodec";
 import type { DataCommand, DataRuntime } from "./runtime/runtime";
 
@@ -107,6 +112,7 @@ export async function projectEditCommand(
   runtime: DataRuntime,
   path: ProjectEditPath,
   input: unknown,
+  signal: AbortSignal,
 ): Promise<ProjectCommand> {
   if (path.startsWith("projects.contacts.")) return contactCommand(path, input);
 
@@ -118,11 +124,12 @@ export async function projectEditCommand(
   const changes = updating ? projectChanges(data.data, false) : {};
   const customerId = changes.customer_id;
   const leaderId = changes.responsible_project_leader_user_id;
+  const title = changes.title;
 
   // Forms can repeat an unchanged reference without opening another facet.
   // Bind that exception to the exact project read during preparation.
   const baseline =
-    customerId != null || leaderId != null
+    customerId != null || leaderId != null || typeof title === "string"
       ? await runtime.read([selected], (view) => projectDocument(view, selected))
       : null;
   const previous = baseline?.value.project?.values;
@@ -130,11 +137,17 @@ export async function projectEditCommand(
   if (leaderId != null && leaderId !== previous?.responsible_project_leader_user_id)
     await certifyProjectLeader(client, publicId(leaderId));
 
-  const title = changes.title;
+  const mayRename = typeof title === "string" && title !== previous?.title;
+  const label = deliveryProjectLabelRequest(projectId);
+  const includesLabel = mayRename && await protectedCollections(
+    client, signal, [label.area.domain],
+  ).then((inventory) => inventory.hasArea(label.area));
+  const requests = [selected, ...(checkCustomer ? [customerRequest] : [])];
+
   const now = new Date().toISOString();
   return {
-    mayRename: typeof title === "string",
-    requests: checkCustomer ? [selected, customerRequest] : [selected],
+    mayRename,
+    requests: includesLabel ? [...requests, label] : requests,
     apply(tx) {
       tx.require(selected, "update");
       const original = projectDocument(tx, selected).value.project!;
@@ -155,6 +168,12 @@ export async function projectEditCommand(
       tx.patch("projects", { id }, fields);
 
       if (typeof title === "string" && title !== original.values.title) {
+        if (includesLabel && tx.documents(label).length) {
+          tx.require(label, "update");
+          tx.edit(label, label.area.prefix, (value) => {
+            value.title = deliveryProjectLabelValue(title).title;
+          });
+        }
         return { success: true, planningTitle: { projectId, title } };
       }
       return { success: true };

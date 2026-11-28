@@ -30,6 +30,10 @@ import {
   deliveryPrices,
 } from "./deliveryNoteData";
 import {
+  deliveryProjectLabel,
+  deliveryProjectLabelCollection,
+} from "./deliveryProjectLabel";
+import {
   allocateDeliveryNote,
   deliveryAllocation,
   deliveryRequestContext,
@@ -296,22 +300,40 @@ export async function writeDeliveryNote(
     const previous = current
       ? deliveryPayload(current.value, object, sourceProjectId)
       : null;
+
     if (creating || moving) {
-      const projectArea = projectCollection(projectId),
-        project = open(projectArea);
+      const master = projectCollection(projectId);
+      const label = deliveryProjectLabelCollection(projectId);
+      const choices = open.areas((domain) => {
+        if (domain === master.domain) return master;
+        if (domain === label.domain) return label;
+        return null;
+      });
+      const target = choices.find((area) => area === master) ?? choices[0];
+      if (!target) throw new InvalidProtectedData();
+
+      const project = open(target);
       stores.push(project);
-      const found = (await project.read()).find(
-        (item) => item.envelope.object === projectArea.prefix,
+
+      const found = (await project.read(target.prefix)).find(
+        (item) => item.envelope.object === target.prefix,
       );
       live();
-      if (
-        !found ||
-        !projectPayload(found.value, found.envelope.object, projectId).project
-      ) {
-        throw new InvalidProtectedData();
+      if (!found) throw new InvalidProtectedData();
+
+      if (target === master) {
+        if (!projectPayload(found.value, found.envelope.object, projectId).project) {
+          throw new InvalidProtectedData();
+        }
+      } else {
+        deliveryProjectLabel(found.value, found.envelope.object, projectId);
       }
-      guards.push({ domain: projectArea.domain, sequence: project.snapshot() });
+
+      // The verified head participates in the CAS. The server checks the root
+      // tombstone for writes to either of the dependent delivery domains.
+      guards.push({ domain: target.domain, sequence: project.snapshot() });
     }
+
     const oldRecords = existingAggregateRows(
         previous?.records ?? [],
         changes.records ?? [],

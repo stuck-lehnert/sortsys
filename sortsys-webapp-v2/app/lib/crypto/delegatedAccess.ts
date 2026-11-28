@@ -23,6 +23,7 @@ import { prepareHistoricalKeyGrants } from "./historicalKeyGrants";
 import { publishSignedPolicy, readVerifiedPolicy } from "./policy";
 import { publishAccessRotations } from "../data/accessPublication";
 import { isWriteConflict, ProtectedWriteConflict } from "../data/atomicWrites";
+import { projectTitleProjections } from "../data/projectScope";
 import type { Collection } from "../data/protectedObjects";
 import { required } from "../protectedResult";
 import { mapConcurrent } from "../data/runtime/concurrentReads";
@@ -158,11 +159,11 @@ export async function changeDelegatedAreaActions(
         context.live();
         await publishSignedPolicy(client, context, next);
       }
-      await finishDelegatedAccessChanges(
-        client,
-        changes.map(({ area }) => area),
-        signal,
-      );
+      const changedAreas = changes.map(({ area }) => area);
+      await finishDelegatedAccessChanges(client, [
+        ...changedAreas,
+        ...projectTitleProjections(changedAreas),
+      ], signal);
       return;
     } catch (error) {
       signal.throwIfAborted();

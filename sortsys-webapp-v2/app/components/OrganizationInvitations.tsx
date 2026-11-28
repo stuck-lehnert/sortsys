@@ -75,6 +75,11 @@ const roleLabels: Record<OrganizationRole, () => string> = {
       "Einkauf (Produkte, Lieferanten und Preise pflegen)",
       "Purchasing (edit products, suppliers, and prices)",
     ),
+  "organization-delivery-notes": () =>
+    uiText(
+      "Lieferscheine projektübergreifend (erfassen und bearbeiten, einschließlich Preise)",
+      "Delivery notes across projects (create and edit, including prices)",
+    ),
 };
 function accessLabel(key: MasterDataField): string {
   switch (key) {

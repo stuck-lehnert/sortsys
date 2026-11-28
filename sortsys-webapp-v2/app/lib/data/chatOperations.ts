@@ -96,7 +96,7 @@ export async function prepareChatOperations(
       } else if (isProjectEdit(path)) {
         commands.push({
           path,
-          command: await projectEditCommand(client, lease.runtime, path, input),
+          command: await projectEditCommand(client, lease.runtime, path, input, signal),
         });
       } else {
         throw new InvalidProtectedData();

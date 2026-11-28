@@ -93,6 +93,7 @@ type MyMultiSelectProps<T extends Record<string, any> & { id: string | number },
 
   prepare?: () => PromiseOr<PrepT>;
   getOptions: (props: { query: string; init: PrepT }) => PromiseOr<T[]>;
+  optionsVersion?: object;
   renderItem: (props: { item: T; init: PrepT }) => React.ReactNode;
   stringifyItem?: (props: { item: T; init: PrepT }) => string;
   createAction?: MyMultiSelectCreateAction<T>;

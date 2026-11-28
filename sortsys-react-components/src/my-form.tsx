@@ -718,6 +718,7 @@ const MyMultiSelect = function(_props: any) {
     labelText: _labelText,
     prepare,
     getOptions,
+    optionsVersion,
     renderItem,
     minSelectedItems,
     maxSelectedItems,
@@ -749,6 +750,7 @@ const MyMultiSelect = function(_props: any) {
     query: normalizedQuery,
     prepare,
     load: getOptions,
+    version: optionsVersion,
   });
 
   const isSelectableAutocompleteItem = (item: any) => {

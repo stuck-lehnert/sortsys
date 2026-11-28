@@ -120,3 +120,20 @@ export function projectAccessDomain(
     ? { id: part.id, key: `${part.module}:${part.facet}` as ProjectAccessKey }
     : null;
 }
+
+/** A project-stammdaten access change can also affect its title projection.
+ * The caller selects registered areas before issuing keys or rotating them. */
+export function projectTitleProjections(areas: Iterable<Collection>): Collection[] {
+  const result: Collection[] = [];
+
+  for (const area of areas) {
+    if (area.facet !== "master-data") continue;
+    const project = projectFacetDomain(area.domain);
+    if (project?.facet !== "master-data" || area.scope !== `project:${project.id}`)
+      continue;
+
+    result.push(projectAccessArea(project.id, "delivery-project-label:master-data"));
+  }
+
+  return result;
+}

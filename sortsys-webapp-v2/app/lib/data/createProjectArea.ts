@@ -3,6 +3,7 @@ import {
   allows,
   CREATION_FACETS,
   creationFacets,
+  creationRecipients,
   creationResource,
   creationScope,
   createDelegatedDomain,
@@ -23,7 +24,10 @@ import { trustedHistory, unlockedAccount } from "../crypto/session";
 import { readRecipientCertificate } from "../crypto/recipientCertificate";
 import { readVerifiedPolicy } from "../crypto/policy";
 import { required, type Collection } from "./protectedObjects";
-import { provisionOwnedCollections } from "./prepareCollections";
+import {
+  additionalDeliveryReaders,
+  provisionOwnedCollections,
+} from "./prepareCollections";
 import { addressId } from "./addressBook";
 import { publishDomainDefinitions } from "./domainDefinitions";
 import { openAuthority } from "../crypto/setup";
@@ -200,6 +204,7 @@ export async function createResourceAreas(
   }
 
   const parents = new Map<string, CreationParent>();
+  const deliveryReaders = additionalDeliveryReaders(permissions, history);
 
   for (const area of areas) {
     live();
@@ -271,6 +276,9 @@ export async function createResourceAreas(
       origin,
       creatorKey: account.identity.signingKey.privateKey,
       policyVersion: permissions.version,
+      additionalReaders: deliveryReaders(area, () =>
+        creationRecipients(origin).map((member) => member.user),
+      ),
       recovery: {
         encryptionKey: history.current.recoveryEncryptionKey,
         signingKey: history.current.recoverySigningKey,

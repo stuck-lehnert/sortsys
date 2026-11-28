@@ -3,6 +3,7 @@ import { absenceDomain } from "./absenceRecords";
 import { type Facet, FACETS } from "./objects";
 import { createPolicyCodec } from "./core/policy";
 import {
+  relatedDeliveryScopes,
   validateAccessRoleRule,
   validateAccessRoleSets,
   type RuleOrigin,
@@ -81,6 +82,7 @@ export const sortsysPolicyCodec = createPolicyCodec<Facet, RuleOrigin>(
     validateRuleOrigin,
     validateRules: validateAccessRoleSets,
     validateSuspendedSubject,
+    relatedScopes: relatedDeliveryScopes,
   },
 );
 

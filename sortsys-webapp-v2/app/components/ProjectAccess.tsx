@@ -48,6 +48,8 @@ const labels: Record<ProjectAccessKey, () => string> = {
   "delivery-notes:master-data": () => uiText("Lieferscheine", "Delivery notes"),
   "delivery-notes:procurement": () =>
     uiText("Lieferscheinpreise", "Delivery note prices"),
+  "delivery-project-label:master-data": () =>
+    uiText("Projektnummer und Titel für Lieferscheine", "Project number and title for delivery notes"),
   "daily-reports:master-data": () =>
     uiText(
       "Bautagesberichte und Arbeitszeiten",

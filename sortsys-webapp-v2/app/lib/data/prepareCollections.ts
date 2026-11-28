@@ -2,17 +2,42 @@ import type { Client } from "@sortsys/v2-client";
 import {
   ACTIONS,
   compilePolicy,
+  compileReadership,
   createDomain,
   InvalidProtectedData,
   publicIdentity,
+  organizationDeliveryFacet,
   type DomainDefinition,
+  type Policy,
 } from "@sortsys/zerotrust/sortsys";
 import { openVerifiedAuthority } from "../crypto/setup";
+import { verifiedAccessContext } from "../crypto/accessContext";
 import { trustedHistory, unlockedAccount } from "../crypto/session";
 import { publishVerifiedPolicy, readVerifiedPolicy } from "../crypto/policy";
 import { required } from "./protectedObjects";
 import type { Collection } from "./protectedObjects";
 import { publishDomainDefinitions } from "./domainDefinitions";
+
+/** Include the certified readers of a new delivery area before its first write. */
+export function additionalDeliveryReaders(
+  permissions: Policy,
+  history: Awaited<ReturnType<typeof trustedHistory>>,
+) {
+  let readership: ReturnType<typeof compileReadership> | undefined;
+
+  return (area: Collection, existing: () => readonly string[]) => {
+    if (!organizationDeliveryFacet(area.scope, area.facet)) return [];
+
+    readership ??= compileReadership(permissions);
+    const readers = readership(area.scope, area.facet);
+    if (!readers.length) return [];
+
+    const included = new Set(existing());
+    return readers
+      .filter((subject) => !included.has(subject))
+      .map((subject) => ({ subject, identity: history.identityCertificate(subject) }));
+  };
+}
 
 /** Initial areas belong to the locally unlocked tenant authority. Ordinary
  * readers receive separately certified identities and explicit key grants. */
@@ -32,6 +57,7 @@ export async function provisionOwnedCollections(
   subject: string,
   collections: Collection[],
   signal: AbortSignal,
+  options: { includeCreationGrants?: boolean } = {},
 ): Promise<void> {
   const account = unlockedAccount();
   if (!account) throw new InvalidProtectedData();
@@ -57,11 +83,12 @@ export async function provisionOwnedCollections(
 
   const authority = await openVerifiedAuthority(status.profile, account, history);
   live();
-  let { permissions } = await readVerifiedPolicy(client, {
+  let policy = await readVerifiedPolicy(client, {
     account,
     history,
     live,
   });
+  let { permissions } = policy;
 
   const access = compilePolicy(permissions, [subject]);
   const missing = collections.filter(
@@ -84,11 +111,12 @@ export async function provisionOwnedCollections(
         })),
       ],
     };
-    ({ permissions } = await publishVerifiedPolicy(
+    policy = await publishVerifiedPolicy(
       client,
       { account, history, live, authority },
       next,
-    ));
+    );
+    permissions = policy.permissions;
   }
   const domains = await required(
     client.query("zerotrust.domains.list", undefined, {
@@ -99,6 +127,16 @@ export async function provisionOwnedCollections(
 
   const existing = new Set(domains.map(({ id }) => id));
   const definitions: DomainDefinition[] = [];
+  let effective = permissions;
+  if (options.includeCreationGrants) {
+    const verified = await verifiedAccessContext(client, signal, { includeDomains: false });
+    live();
+    if (verified.rootPolicySignature !== policy.signature || verified.subject !== subject)
+      throw new InvalidProtectedData();
+    effective = verified.permissions;
+  }
+
+  const deliveryReaders = additionalDeliveryReaders(effective, history);
   let reader: Awaited<ReturnType<typeof publicIdentity>> | undefined;
 
   for (const c of collections) {
@@ -119,7 +157,7 @@ export async function provisionOwnedCollections(
         encryptionKey: history.current.recoveryEncryptionKey,
         signingKey: history.current.recoverySigningKey,
       },
-      readers: [{ subject, identity: reader }],
+      readers: [{ subject, identity: reader }, ...deliveryReaders(c, () => [subject])],
     });
 
     definitions.push(made.definition);

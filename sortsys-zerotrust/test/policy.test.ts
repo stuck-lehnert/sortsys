@@ -1,5 +1,12 @@
 import { expect, test } from "bun:test";
-import { ACTIONS, allows, compilePolicy, policy } from "../src/sortsys";
+import {
+  ACTIONS,
+  allows,
+  compilePolicy,
+  compileReadership,
+  organizationRoleRules,
+  policy,
+} from "../src/sortsys";
 import type { Policy } from "../src/sortsys";
 
 const rules: Policy = {
@@ -10,6 +17,113 @@ const rules: Policy = {
   ],
 };
 const request = { tenant: "test", version: "1", subjects: ["user:1", "group:measure"], scope: "project:123", facet: "measurement", action: "update" } as const;
+
+test("the explicit delivery note role applies to existing and new canonical projects only", () => {
+  const subject = "user:1";
+  const source = policy({
+    ...rules,
+    rules: [
+      ...organizationRoleRules("organization-delivery-notes", subject),
+      ...organizationRoleRules("organization-procurement", "user:2"),
+    ],
+  });
+  const permissions = compilePolicy(source, [subject]);
+  const readers = compileReadership(source);
+
+  for (const scope of ["project:1:delivery-notes", "project:8:delivery-notes"]) {
+    for (const facet of ["master-data", "procurement"] as const) {
+      for (const action of ["read", "create", "update"] as const)
+        expect(permissions.allows(scope, facet, action)).toBe(true);
+      for (const action of ["delete", "grant", "approve"] as const)
+        expect(permissions.allows(scope, facet, action)).toBe(false);
+      expect(readers(scope, facet)).toEqual([subject]);
+    }
+    expect(permissions.allows(scope, "attachment", "read")).toBe(false);
+  }
+
+  const label = "project:8:delivery-project-label";
+  expect(permissions.allows(label, "master-data", "read")).toBe(true);
+  expect(readers(label, "master-data")).toEqual([subject]);
+  for (const action of ["create", "update", "delete", "grant", "approve"] as const)
+    expect(permissions.allows(label, "master-data", action)).toBe(false);
+  expect(permissions.allows(label, "attachment", "read")).toBe(false);
+  expect(compilePolicy(source, ["user:2"]).allows(label, "master-data", "read")).toBe(false);
+
+  for (const scope of [
+    "project:1",
+    "project:01:delivery-notes",
+    "project:01:delivery-project-label",
+    "project:0:delivery-notes",
+    "project:8000000000000:delivery-notes",
+    "project:1:daily-reports",
+    "catalog:products",
+  ]) {
+    expect(permissions.allows(scope, "master-data", "read")).toBe(false);
+    expect(readers(scope, "master-data")).not.toContain(subject);
+  }
+});
+
+test("a delivery note role cannot override individual denials or account suspension", () => {
+  const subject = "user:1";
+  const scope = "project:1:delivery-notes";
+  const role = organizationRoleRules("organization-delivery-notes", subject);
+  const sources = policy({
+    ...rules,
+    rules: [
+      ...role,
+      { subject, scope, facet: "master-data", effect: "deny", actions: ["read"] },
+    ],
+  });
+
+  expect(compilePolicy(sources, [subject]).allows(scope, "master-data", "read")).toBe(false);
+  expect(compileReadership(sources)(scope, "master-data")).toEqual([]);
+  expect(compileReadership(sources)(scope, "procurement")).toEqual([subject]);
+
+  const suspended = { ...sources, suspended: [subject] };
+  expect(compilePolicy(suspended, [subject]).allows(scope, "procurement", "update")).toBe(false);
+  expect(compileReadership(suspended)(scope, "procurement")).toEqual([]);
+
+  expect(() => policy({ ...rules, rules: role.slice(0, 1) })).toThrow();
+  expect(() => policy({ ...rules, rules: role.slice(0, 2) })).toThrow();
+  const { origin, ...unsignedScope } = role[0]!;
+  expect(origin).toBe("organization-delivery-notes");
+  expect(() => policy({ ...rules, rules: [unsignedScope] })).toThrow();
+});
+
+test("project title editors can update their own delivery label without extending the delivery role", () => {
+  const project = "project:8";
+  const label = `${project}:delivery-project-label`;
+  const editor = "user:1";
+  const logistics = "user:2";
+  const rootRule = { scope: project, facet: "master-data" } as const;
+  const source: Policy = {
+    ...rules,
+    rules: [
+      { ...rootRule, subject: editor, effect: "allow", actions: ["read", "update", "grant"] },
+      { ...rootRule, subject: logistics, effect: "deny", actions: ["read", "update"] },
+      ...organizationRoleRules("organization-delivery-notes", logistics),
+    ],
+  };
+
+  const projectEditor = compilePolicy(source, [editor]);
+  expect(projectEditor.allows(label, "master-data", "update")).toBe(true);
+  expect(projectEditor.allows(label, "master-data", "grant")).toBe(true);
+  expect(projectEditor.allows(label, "master-data", "create")).toBe(false);
+  expect(projectEditor.allows("project:9:delivery-project-label", "master-data", "update")).toBe(false);
+  expect(projectEditor.allows("project:8:delivery-notes", "master-data", "read")).toBe(false);
+
+  const deliveryEditor = compilePolicy(source, [logistics]);
+  expect(deliveryEditor.allows(project, "master-data", "read")).toBe(false);
+  expect(deliveryEditor.allows(label, "master-data", "read")).toBe(true);
+  expect(deliveryEditor.allows(label, "master-data", "update")).toBe(false);
+  expect(compileReadership(source)(label, "master-data")).toEqual([editor, logistics]);
+
+  source.rules.push({ ...rootRule, scope: label, subject: logistics, effect: "deny", actions: ["read"] });
+  source.rules.push({ ...rootRule, subject: editor, effect: "deny", actions: ["update"] });
+  expect(compilePolicy(source, [logistics]).allows(label, "master-data", "read")).toBe(false);
+  expect(compilePolicy(source, [editor]).allows(label, "master-data", "update")).toBe(false);
+  expect(compileReadership(source)(label, "master-data")).toEqual([editor]);
+});
 
 test("measurement edits do not grant price access, deletion, approval or delegation", () => {
   expect(allows(rules, request)).toBe(true);

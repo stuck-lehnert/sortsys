@@ -36,11 +36,7 @@ export function hasReadableAreasConnection(client: Client): boolean {
  * verified policy and a certified creation proof must allow each selection.
  * Hold the directory briefly while its change stream is connected. Encrypted
  * reads and writes still use their own current authorization checks. */
-export async function readableAreas(
-  client: Client,
-  signal: AbortSignal,
-  select: (domain: string) => Collection | null,
-): Promise<Collection[]> {
+export async function readableCollections(client: Client, signal: AbortSignal) {
   const state = readState(client);
   for (;;) {
     signal.throwIfAborted();
@@ -65,6 +61,14 @@ export async function readableAreas(
       cached = entry;
     }
     const inventory = await cached.inventory;
-    if (entries === state.entries) return inventory.areas(select);
+    if (entries === state.entries) return inventory;
   }
+}
+
+export async function readableAreas(
+  client: Client,
+  signal: AbortSignal,
+  select: (domain: string) => Collection | null,
+): Promise<Collection[]> {
+  return (await readableCollections(client, signal)).areas(select);
 }

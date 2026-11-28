@@ -31,6 +31,10 @@ import {
   type ProjectPayload,
 } from "./projectData";
 import { readableAreas } from "./readableAreas";
+import {
+  deliveryProjectLabelRequest,
+  deliveryProjectLabelValue,
+} from "./deliveryProjectLabel";
 import { PROJECT_ACCESS_KEYS, projectAccessArea } from "./projectScope";
 import { createResourceAreas } from "./createProjectArea";
 import { createBusinessRow } from "./rowCodec";
@@ -249,14 +253,21 @@ export function createProtectedProjects(
       signal,
     );
     live();
+    const deliveryLabel = deliveryProjectLabelRequest(id);
     const registers = PROJECT_COMMERCIAL_FACETS.map((facet) => ({
       model: PROJECT_REGISTER_MODEL,
       area: projectCommercialCollection(id, facet),
     }));
     const prepared = await runtime.prepare(
-      [selected, ...registers],
+      [selected, deliveryLabel, ...registers],
       (tx) => {
         tx.create(selected, selected.area.prefix, value);
+        tx.create(
+          deliveryLabel,
+          deliveryLabel.area.prefix,
+          deliveryProjectLabelValue(project.values.title),
+        );
+
         for (const register of registers) {
           const facet = register.area
               .facet as (typeof PROJECT_COMMERCIAL_FACETS)[number],
@@ -455,7 +466,7 @@ export function createProtectedProjects(
       if (path === "projects.delete")
         return deleteProtectedProject(client, input, signal);
       if (!isProjectEdit(path)) throw new InvalidProtectedData();
-      const command = await projectEditCommand(client, runtime, path, input);
+      const command = await projectEditCommand(client, runtime, path, input, signal);
       live();
       if (command.mayRename) {
         const prepared = await runtime.prepare(command.requests, command.apply);

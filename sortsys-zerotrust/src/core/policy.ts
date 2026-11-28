@@ -105,6 +105,13 @@ export type PolicyOptions<F extends string, O extends string> = {
   validateRuleOrigin?: (rule: Rule<F, O>) => void;
   validateRules?: (rules: readonly Rule<F, O>[]) => void;
   validateSuspendedSubject?: (subject: string) => void;
+  /** Additional signed sources for one action. Each source keeps its own
+   * denials; a denial on the requested scope overrides all sources. */
+  relatedScopes?: (
+    scope: string,
+    facet: F,
+    action: Action,
+  ) => readonly string[] | undefined;
 };
 
 const actionBits = new Map(
@@ -127,6 +134,7 @@ export function createPolicyCodec<
   const allowedFacets = facetVocabulary(facets);
   const validateRuleOrigin = options.validateRuleOrigin;
   const validateSuspendedSubject = options.validateSuspendedSubject;
+  const relatedScopes = options.relatedScopes;
 
   function parseRule(input: unknown): Rule<F, O> {
     const hasOrigin =
@@ -248,7 +256,15 @@ export function createPolicyCodec<
         )
           return false;
         const entry = masks.get(areaKey(scope, facet));
-        return entry !== undefined && !!(entry.allow & ~entry.deny & bit);
+        if ((entry?.deny ?? 0) & bit) return false;
+        if ((entry?.allow ?? 0) & bit) return true;
+
+        return (
+          relatedScopes?.(scope, facet, action)?.some((source) => {
+            const extra = masks.get(areaKey(source, facet));
+            return extra !== undefined && !!(extra.allow & ~extra.deny & bit);
+          }) ?? false
+        );
       },
     });
   }
@@ -291,9 +307,17 @@ export function createPolicyCodec<
     }
     return (scope: string, facet: F): readonly string[] => {
       const area = areas.get(areaKey(scope, facet));
-      if (!area) return Object.freeze([]);
+      const allowed = new Set(area?.allowed);
+      for (const source of relatedScopes?.(scope, facet, "read") ?? []) {
+        const extra = areas.get(areaKey(source, facet));
+        if (!extra) continue;
+        for (const subject of extra.allowed) {
+          if (!extra.denied.has(subject)) allowed.add(subject);
+        }
+      }
+
       return Object.freeze(
-        [...area.allowed].filter((subject) => !area.denied.has(subject)).sort(),
+        [...allowed].filter((subject) => !area?.denied.has(subject)).sort(),
       );
     };
   }

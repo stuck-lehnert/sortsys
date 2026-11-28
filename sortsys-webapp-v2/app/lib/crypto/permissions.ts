@@ -1,6 +1,7 @@
 import type { Client } from "@sortsys/v2-client";
 import {
   ACTIONS,
+  DELIVERY_NOTES_ROLE,
   allows,
   base64,
   certifyCreationCapability,
@@ -49,6 +50,7 @@ import {
 import {
   projectAccessArea,
   projectAccessDomain,
+  projectTitleProjections,
   PROJECT_ACCESS_KEYS,
   type ProjectAccessKey,
 } from "../data/projectScope";
@@ -68,6 +70,7 @@ export { finishAccessChanges };
 import { canUseAssistant } from "../data/assistantArea";
 import { provisionMemberKeyAuthorities } from "./keyAuthorities";
 import { changeDelegatedAreaActions } from "./delegatedAccess";
+import { ensureDeliveryProjectLabels } from "./deliveryLabelUpgrade";
 import {
   editOrganizationRoles,
   memberOrganizationRoles,
@@ -511,11 +514,9 @@ export async function changeAreaActionAccesses(
     await client.invalidate("projects.list");
     return;
   }
-  const context = await administrator(
-    client,
-    signal,
-    changes.map(({ area }) => area.domain),
-  );
+  const areas = changes.map(({ area }) => area);
+  const selected = [...areas, ...projectTitleProjections(areas)];
+  const context = await administrator(client, signal, selected.map(({ domain }) => domain));
   await publishActionChanges(client, user, changes, context, signal);
 }
 
@@ -527,12 +528,12 @@ export async function changeProjectAccessSettings(
   changes: readonly AreaActionChange<RuleDecisionPatch>[],
   signal: AbortSignal,
 ) {
-  const context = await administrator(client, signal, [
-    ...changes.map(({ area }) => area.domain),
-    ...(role === undefined
-      ? []
-      : projectRoleAccessAreas(projectId).map(({ domain }) => domain)),
-  ]);
+  const areas = [
+    ...changes.map(({ area }) => area),
+    ...(role === undefined ? [] : projectRoleAccessAreas(projectId)),
+  ];
+  const selected = [...areas, ...projectTitleProjections(areas)];
+  const context = await administrator(client, signal, selected.map(({ domain }) => domain));
   const assignRoles = role === undefined
     ? undefined
     : (rules: readonly Rule[]) => {
@@ -580,6 +581,11 @@ async function publishActionChanges(
     rules = assignment.rules;
     for (const area of assignment.areas) areas.set(area.domain, area);
   }
+
+  for (const area of projectTitleProjections(areas.values())) {
+    if (context.domains.some(({ id }) => id === area.domain)) areas.set(area.domain, area);
+  }
+
   for (const area of areas.values()) {
     if (!readers(context.effective, area).has(owner))
       throw new InvalidProtectedData();
@@ -735,10 +741,24 @@ export async function changeMemberAccess(
         : {}),
     };
   }
-  const context = await administrator(client, signal, [
+
+  const roles = edits?.roles;
+  const deliveryAssignment = roles && Object.hasOwn(roles, DELIVERY_NOTES_ROLE);
+  const relevantDomains = deliveryAssignment ? undefined : [
     ...Object.values(MASTER_DATA_AREAS).map((area) => area.domain),
     privateLlmCollection(user).domain,
-  ]);
+  ];
+  let context = await administrator(client, signal, relevantDomains);
+  if (roles?.[DELIVERY_NOTES_ROLE]) {
+    const owner = `user:${context.session.user.id}`;
+    if (user === owner || !(await certifiedMember(client, user, context)))
+      throw new InvalidProtectedData();
+
+    if (await ensureDeliveryProjectLabels(client, context, signal)) {
+      context = await administrator(client, signal);
+    }
+  }
+
   const previous = compileManagedAccess(context.permissions, user);
   const changes = MASTER_DATA_FIELDS.flatMap((key) => {
     const area = MASTER_DATA_AREAS[key],
@@ -757,9 +777,9 @@ export async function changeMemberAccess(
     const enabled = canUseAssistant(user, permitted.allows);
     if (access.assistant !== enabled) assistant = access.assistant;
   }
-  const roles = edits?.roles;
   return publishActionChanges(client, user, changes, context, signal, {
     assistant,
-    assignRoles: roles && ((rules) => editOrganizationRoles(rules, user, roles)),
+    assignRoles:
+      roles && ((rules) => editOrganizationRoles(rules, user, roles, context.domains)),
   });
 }

@@ -355,6 +355,15 @@ try {
     const { exerciseDeliveryReferenceBatch } =
       await import("./test-duckdb-delivery");
     await exerciseDeliveryReferenceBatch(owner, peer);
+  } else if (mode === "owner-delivery-role") {
+    const { initializeTenant } = await import("../app/lib/crypto/initializeTenant");
+    await initializeTenant(owner, new AbortController().signal, duckDriver);
+
+    const { exerciseNativeDeliveryRole } = await import("./test-native-delivery-role");
+    const browserOwner = process.env.SORTSYS_NATIVE_BROWSER === "1"
+      ? { username: draft.username, password: draft.password, tenant }
+      : undefined;
+    await exerciseNativeDeliveryRole(owner, peer, endpoints[0], browserOwner);
   } else if (mode === "owner-delivery-move") {
     const { initializeTenant } = await import("../app/lib/crypto/initializeTenant");
     await initializeTenant(owner, new AbortController().signal, duckDriver);

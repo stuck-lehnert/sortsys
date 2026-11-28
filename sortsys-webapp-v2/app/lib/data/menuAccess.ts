@@ -4,6 +4,7 @@ import {
   compilePolicy,
   creationResource,
   creationScope,
+  DELIVERY_NOTES_ROLE_SCOPE,
   InvalidProtectedData,
   type CreationNamespace,
   type Facet,
@@ -274,7 +275,10 @@ function menuAccessFromCompiled(
           );
         });
       if (area === "deliveryNotes")
-        return canAny("project", "master-data", operation, "delivery-notes");
+        return (
+          can(DELIVERY_NOTES_ROLE_SCOPE, "master-data", operation) ||
+          canAny("project", "master-data", operation, "delivery-notes")
+        );
       if (area === "projects") {
         if (action === "delete")
           return canAny("project", "master-data", "delete");

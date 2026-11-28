@@ -1,8 +1,11 @@
 import { uiText } from "~/lib/i18n";
 import {
   Fragment,
+  useCallback,
+  useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type Dispatch,
   type SetStateAction,
 } from "react";
@@ -16,18 +19,82 @@ import { useSessionInfo } from "~/hooks/useSessionInfo";
 import { useCreateEntityAction } from "~/hooks/useCreateEntityAction";
 import { useForceUpdate } from "~/hooks/useForceUpdate";
 import type { MyModalsInterface } from "~/hooks/useMyModals";
-import { client, contentAccess } from "~/lib/client";
+import { client, contentAccess, deliveryProjectOptions } from "~/lib/client";
 import { deliveryCollection } from "~/lib/data/deliveryNoteData";
-import { projectCollection } from "~/lib/data/projectData";
+import { deliveryProjectOption } from "~/lib/data/deliveryProjectLabel";
 import { mapConcurrent } from "~/lib/data/runtime/concurrentReads";
 import {
   scannedDeliveryRequestId,
   type DeliveryNotePrefill,
 } from "~/lib/data/deliveryScanPrefill";
 import { Icons } from "~/lib/icons";
-import { SmallProjectTile } from "~/lib/tiles";
 import { generateId, parseFloatCustom, upmatchUnit } from "~/lib/utils";
-import type { DeliveryNote, Product } from "~/type-helpers";
+import type { DeliveryNote, Product, Project } from "~/type-helpers";
+
+function DeliveryProjectPicker({
+  onChange,
+  create,
+  move = false,
+}: {
+  onChange?: () => void;
+  create?: MyMultiSelectCreateAction<Project>;
+  move?: boolean;
+}) {
+  type Option = ReturnType<typeof deliveryProjectOption>;
+  const context = MyForm.$useContext();
+  const access = useSyncExternalStore(
+    contentAccess.subscribe,
+    contentAccess.context,
+    contentAccess.context,
+  );
+  const [selectionAccess, setSelectionAccess] = useState(access);
+  const selectionCurrent = selectionAccess === access && !access.aborted;
+  const loadOptions = useCallback(
+    ({ query }: { query: string }) => deliveryProjectOptions(query, move),
+    [move],
+  );
+
+  useEffect(() => {
+    if (selectionAccess === access) return;
+
+    const field = context.field<Option[]>("project");
+    if (field?.getValue().length) {
+      field.setValue([]);
+      onChange?.();
+    }
+
+    setSelectionAccess(access);
+  }, [access, context, onChange, selectionAccess]);
+
+  const label = ({ number, title }: Option) => `${number} · ${title}`;
+
+  return (
+    <MyForm.MultiSelect<Option>
+      name="project"
+      labelText={uiText("Projekt")}
+      minSelectedItems={1}
+      maxSelectedItems={1}
+      onValueChange={() => {
+        if (!access.aborted) setSelectionAccess(access);
+        onChange?.();
+      }}
+      optionsVersion={access}
+      getOptions={loadOptions}
+      renderItem={({ item }) => label(item)}
+      renderTile={(item) => selectionCurrent ? label(item) : null}
+      createAction={create && {
+        label: create.label,
+        onCreate: ({ query, select }) => create.onCreate({
+          query,
+          select: ({ id, title }) => {
+            select(deliveryProjectOption(id, title));
+            setSelectionAccess(contentAccess.context());
+          },
+        }),
+      }}
+    />
+  );
+}
 
 function quantityInUnit(product: Product, baseQuantity: number, unit: string | null | undefined): [number, string | null] {
   if (!unit) return upmatchUnit(product, baseQuantity);
@@ -224,27 +291,9 @@ export function showCreateDeliveryNoteModal(
             />
           ))}
 
-          <MyForm.MultiSelect
-            onValueChange={forceUpdate}
-            name="project"
-            labelText={uiText("Projekt")}
-            minSelectedItems={1}
-            maxSelectedItems={1}
-            getOptions={async ({ query }) => {
-              const [data, error] = await client.query("projects.list", {
-                search: query,
-              });
-              if (error) throw error;
-
-              const access = await contentAccess.read();
-              return (data ?? []).filter(({ id }) => {
-                const area = deliveryCollection(id);
-                return access?.can(area.scope, area.facet, "create");
-              });
-            }}
-            renderItem={({ item }) => item.title}
-            renderTile={(item) => <SmallProjectTile data={item} noLink />}
-            createAction={createEntityAction.project}
+          <DeliveryProjectPicker
+            onChange={forceUpdate}
+            create={createEntityAction.project}
           />
           <p className="light">
             {uiText(
@@ -291,7 +340,8 @@ export function showCreateDeliveryNoteModal(
               });
 
               if (prefill?.project) {
-                context.setValues({ project: [prefill.project] });
+                const { id, title } = prefill.project;
+                context.setValues({ project: [deliveryProjectOption(id, title)] });
               }
             }}
           />
@@ -420,15 +470,15 @@ export function showCreateDeliveryNoteModal(
 }
 
 export function showModifyDeliveryNoteModal(modals: MyModalsInterface, note: DeliveryNote) {
+  const quantities = deliveryCollection(note.projectId);
   const pricing = deliveryCollection(note.projectId, true);
-  const source = projectCollection(note.projectId);
   modals.showForm({
     content: ({ context }) => {
       const session = useSessionInfo();
       const canSeePrices = session.canAccess(pricing.scope, pricing.facet, "read");
       const canWritePrices = session.canAccess(pricing.scope, pricing.facet, "update");
-      const canMove = !!note.revision && canSeePrices &&
-        session.canAccess(source.scope, source.facet, "read");
+      const canMove = !!note.revision && canSeePrices && canWritePrices &&
+        session.canAccess(quantities.scope, quantities.facet, "update");
       const [recordIds, setRecordIds] = useState<string[]>([]);
       const [specialRecordIds, setSpecialRecordIds] = useState<string[]>([]);
       const createEntityAction = useCreateEntityAction(modals);
@@ -444,28 +494,7 @@ export function showModifyDeliveryNoteModal(modals: MyModalsInterface, note: Del
 
       return (
         <>
-          {canMove && <MyForm.MultiSelect
-            name="project"
-            labelText={uiText("Projekt")}
-            minSelectedItems={1}
-            maxSelectedItems={1}
-            getOptions={async ({ query }) => {
-              const [data, err] = await client.query("projects.list", {
-                search: query,
-              });
-              if (err) throw err;
-              return (data ?? []).filter(({ id }) => {
-                if (id === note.projectId) return true;
-                return [deliveryCollection(id), deliveryCollection(id, true)].every(
-                  ({ scope, facet }) => session.canAccess(scope, facet, "read") &&
-                    session.canAccess(scope, facet, "create"),
-                );
-              });
-            }}
-            renderItem={({ item }) => item.title}
-            renderTile={(item) => <SmallProjectTile data={item} noLink />}
-            createAction={createEntityAction.project}
-          />}
+          {canMove && <DeliveryProjectPicker move create={createEntityAction.project} />}
 
           <DeliveryNoteLines
             products={[recordIds, setRecordIds]}
@@ -499,11 +528,7 @@ export function showModifyDeliveryNoteModal(modals: MyModalsInterface, note: Del
               async function prefillProject() {
                 if (!canMove) return;
 
-                const [project] = await client.query(
-                  "projects.get",
-                  { id: note.projectId },
-                  { strategy: "cache-first" },
-                );
+                const [project] = await deliveryProjectOptions("", true, note.projectId);
                 if (project) context.setValues({ project: [project] });
               }
 

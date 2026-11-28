@@ -56,8 +56,8 @@ test("area searches reuse a verified directory only in the connected lifetime", 
 });
 
 test("the shared project inventory has canonical, independent module bindings", () => {
-  expect(PROJECT_ACCESS_KEYS).toHaveLength(14);
-  expect(new Set(PROJECT_ACCESS_KEYS).size).toBe(14);
+  expect(PROJECT_ACCESS_KEYS).toHaveLength(15);
+  expect(new Set(PROJECT_ACCESS_KEYS).size).toBe(PROJECT_ACCESS_KEYS.length);
   for (const key of PROJECT_ACCESS_KEYS) {
     const area = projectAccessArea("2", key);
     expect(projectAccessDomain(area.domain)).toEqual({ id: "2", key });

@@ -573,30 +573,51 @@ pub(super) fn register_contract(builder: ProcedureRegistryBuilder) -> ProcedureR
 
 /// Precompute effective readers once per policy, preserving deny precedence.
 /// Policy changes must not repeatedly scan every rule for every member/domain.
-type ReaderSets = std::collections::HashMap<(String, String), std::collections::HashSet<String>>;
+type ReaderSets = std::collections::HashMap<String, std::collections::HashMap<Facet, Readership>>;
+
+#[derive(Default)]
+struct Readership {
+    allowed: std::collections::HashSet<String>,
+    denied: std::collections::HashSet<String>,
+}
+
 fn policy_readers<'a>(rules: impl Iterator<Item = &'a super::wire::Rule>) -> ReaderSets {
-    let mut allowed = std::collections::HashMap::<_, std::collections::HashSet<String>>::new();
-    let mut denied = std::collections::HashMap::<_, std::collections::HashSet<String>>::new();
+    let mut readers = ReaderSets::new();
     for rule in rules {
         if !rule.actions.contains(&Action::Read) {
             continue;
         }
-        let target = if rule.effect == super::wire::Effect::Deny {
-            &mut denied
-        } else {
-            &mut allowed
-        };
-        target
-            .entry((rule.scope.clone(), rule.facet.name().to_owned()))
+
+        let area = readers
+            .entry(rule.scope.clone())
             .or_default()
-            .insert(rule.subject.clone());
+            .entry(rule.facet)
+            .or_default();
+        let target = if rule.effect == super::wire::Effect::Deny {
+            &mut area.denied
+        } else {
+            &mut area.allowed
+        };
+        target.insert(rule.subject.clone());
     }
-    for (scope, subjects) in denied {
-        if let Some(readers) = allowed.get_mut(&scope) {
-            readers.retain(|subject| !subjects.contains(subject));
-        }
-    }
-    allowed
+    readers
+}
+
+fn effective_readers<'a>(
+    readers: &'a ReaderSets,
+    scope: &str,
+    facet: Facet,
+) -> impl Iterator<Item = &'a String> + use<'a> {
+    let by_scope = move |scope: &str| readers.get(scope).and_then(|facets| facets.get(&facet));
+    let exact = by_scope(scope);
+    let related = super::wire::related_delivery_scopes(scope, facet, Action::Read)
+        .map(|source| source.and_then(by_scope));
+
+    exact
+        .into_iter()
+        .chain(related.into_iter().flatten())
+        .flat_map(|area| area.allowed.iter().filter(|subject| !area.denied.contains(*subject)))
+        .filter(move |subject| !exact.is_some_and(|area| area.denied.contains(*subject)))
 }
 
 pub(super) fn policy_batch_binding(
@@ -1217,13 +1238,73 @@ mod permission_tests {
         let readers = policy_readers(policy.rules.iter());
         for rule in &policy.rules {
             for subject in ["user:1", "user:2", "user:3"] {
+                let listed = effective_readers(&readers, &rule.scope, rule.facet)
+                    .any(|reader| reader == subject);
                 assert_eq!(
-                    readers
-                        .get(&(rule.scope.clone(), rule.facet.name().to_owned()))
-                        .is_some_and(|set| set.contains(subject)),
+                    listed,
                     policy.allows(subject, &rule.scope, rule.facet, Action::Read)
                 );
             }
         }
+    }
+
+    #[test]
+    fn delivery_note_recipients_respect_per_project_denial() {
+        let policy: SignedPolicy = serde_json::from_value(serde_json::json!({
+            "tenant": "test",
+            "version": "1",
+            "signature": "unused",
+            "rules": [
+                {"subject":"user:1","scope":"all-project-delivery-notes","facet":"master-data","actions":["read","create","update"],"effect":"allow","origin":"organization-delivery-notes"},
+                {"subject":"user:1","scope":"all-project-delivery-notes","facet":"procurement","actions":["read","create","update"],"effect":"allow","origin":"organization-delivery-notes"},
+                {"subject":"user:1","scope":"project:1:delivery-notes","facet":"master-data","actions":["read"],"effect":"deny"}
+            ]
+        })).unwrap();
+        let readers = policy_readers(policy.rules.iter());
+
+        for (scope, facet, expected) in [
+            ("project:1:delivery-notes", Facet::MasterData, false),
+            ("project:1:delivery-notes", Facet::Procurement, true),
+            ("project:2:delivery-notes", Facet::MasterData, true),
+            ("project:02:delivery-notes", Facet::MasterData, false),
+            ("project:2", Facet::MasterData, false),
+        ] {
+            assert_eq!(effective_readers(&readers, scope, facet).any(|s| s == "user:1"), expected);
+            assert_eq!(policy.allows("user:1", scope, facet, Action::Read), expected);
+        }
+    }
+
+    #[test]
+    fn label_authorization_and_recipients_use_independent_signed_sources() {
+        let policy: SignedPolicy = serde_json::from_value(serde_json::json!({
+            "tenant": "test",
+            "version": "1",
+            "signature": "unused",
+            "rules": [
+                {"subject":"user:1","scope":"project:8","facet":"master-data","actions":["read","update","grant"],"effect":"allow"},
+                {"subject":"user:2","scope":"project:8","facet":"master-data","actions":["read","update"],"effect":"deny"},
+                {"subject":"user:2","scope":"all-project-delivery-labels","facet":"master-data","actions":["read"],"effect":"allow","origin":"organization-delivery-notes"},
+                {"subject":"user:3","scope":"project:8","facet":"master-data","actions":["read","update"],"effect":"allow"},
+                {"subject":"user:3","scope":"project:8:delivery-project-label","facet":"master-data","actions":["read","update"],"effect":"deny"}
+            ]
+        })).unwrap();
+        let scope = "project:8:delivery-project-label";
+        let facet = Facet::MasterData;
+        let readership = policy_readers(policy.rules.iter());
+
+        for (subject, read, update) in [
+            ("user:1", true, true),
+            ("user:2", true, false),
+            ("user:3", false, false),
+        ] {
+            assert_eq!(effective_readers(&readership, scope, facet).any(|s| s == subject), read);
+            assert_eq!(policy.allows(subject, scope, facet, Action::Read), read);
+            assert_eq!(policy.allows(subject, scope, facet, Action::Update), update);
+            assert!(!policy.allows(subject, scope, facet, Action::Create));
+        }
+
+        assert!(policy.allows("user:1", scope, facet, Action::Grant));
+        assert!(!policy.allows("user:2", "project:8", facet, Action::Read));
+        assert!(!policy.allows("user:1", "project:9:delivery-project-label", facet, Action::Update));
     }
 }

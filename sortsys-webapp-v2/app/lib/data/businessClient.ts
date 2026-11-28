@@ -2033,6 +2033,19 @@ export function createBusinessClient(
       return result;
     },
   };
+  async function deliveryProjectOptions(search: string, move = false, id?: string) {
+    const access = contentAccess.context();
+    await synchronized();
+    access.throwIfAborted();
+
+    const signal = controller.signal;
+    const values = await (await deliveryStore()).projectOptions(search, move, id);
+    if (closed || signal.aborted) throw unavailable();
+    access.throwIfAborted();
+
+    return values;
+  }
+
   const facade: Client & {
     context: typeof contentContext;
     dataSession: typeof dataSession;
@@ -2041,6 +2054,7 @@ export function createBusinessClient(
     access: typeof contentAccess;
     assistant: typeof assistantActions;
     files: typeof fileActions;
+    deliveryProjectOptions: typeof deliveryProjectOptions;
     documents: typeof documentActions;
     toolResources: typeof toolResourceActions;
     streamDirectorySearch: typeof streamDirectorySearch;
@@ -2060,6 +2074,7 @@ export function createBusinessClient(
     access: contentAccess,
     assistant: assistantActions,
     files: fileActions,
+    deliveryProjectOptions,
     documents: documentActions,
     toolResources: toolResourceActions,
     streamDirectorySearch,

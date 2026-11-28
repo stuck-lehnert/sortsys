@@ -16,7 +16,7 @@ import {
   SmallCustomerTile,
   SmallUserTile,
 } from "~/lib/tiles";
-import { generateId, parseFloatCustom } from "~/lib/utils";
+import { generateId, parseFloatCustom, startOfDay } from "~/lib/utils";
 import { newProductRowId, publicId } from "~/lib/data/products";
 import {
   projectContactsEqual,
@@ -565,12 +565,6 @@ export function showCreateProjectInterruptionModal(
       noFullscreen: true,
     }),
   });
-}
-
-function startOfDay(date: Date) {
-  const copy = new Date(date);
-  copy.setHours(0, 0, 0, 0);
-  return copy;
 }
 
 function parseDateValue(value: unknown) {

@@ -24,14 +24,76 @@ pub(super) fn dependent_project(scope: &str, facet: Facet) -> Option<&str> {
 }
 
 pub(super) fn deletion(packet: &SaveInput) -> Option<&str> {
+    if !packet.envelope.is_tombstone() {
+        return None;
+    }
+    project_root(packet)
+}
+
+fn project_root(packet: &SaveInput) -> Option<&str> {
     let envelope = &packet.envelope;
     let root = project_scope(&envelope.scope)?;
-    (envelope.is_tombstone()
-        && envelope.facet == Facet::MasterData
+    (envelope.facet == Facet::MasterData
         && envelope.scope == root
         && envelope.object == root
         && packet.domain == master_domain(root))
     .then_some(root)
+}
+
+fn delivery_label_project(scope: &str, facet: Facet) -> Option<&str> {
+    if facet != Facet::MasterData {
+        return None;
+    }
+
+    let root = scope.strip_suffix(":delivery-project-label")?;
+    (project_scope(root) == Some(root)).then_some(root)
+}
+
+/// A label can stand in for the master record in a delivery form. Do not
+/// publish one for a merely provisioned domain. Initial project creation can
+/// supply both records in the same batch; each packet still has its own checks.
+pub(super) async fn require_delivery_label_roots(
+    transaction: &mut Transaction,
+    packets: &[SaveInput],
+) -> RpcResult<()> {
+    let mut roots = BTreeSet::new();
+    for packet in packets {
+        let envelope = &packet.envelope;
+        if let Some(root) = delivery_label_project(&envelope.scope, envelope.facet) {
+            if envelope.object != envelope.scope {
+                return Err(invalid());
+            }
+
+            roots.insert(root);
+        }
+    }
+
+    if roots.is_empty() {
+        return Ok(());
+    }
+
+    for packet in packets {
+        if !packet.envelope.is_tombstone() {
+            if let Some(root) = project_root(packet) {
+                roots.remove(root);
+            }
+        }
+    }
+
+    if roots.is_empty() {
+        return Ok(());
+    }
+
+    let records = transaction
+        .many(roots.iter().map(|root| master_record(root)).collect())
+        .await?;
+    for (root, record) in roots.into_iter().zip(records) {
+        if record.is_none() || deleted(record, root)? {
+            return Err(forbidden());
+        }
+    }
+
+    Ok(())
 }
 
 fn master_domain(project: &str) -> String {
@@ -204,5 +266,28 @@ mod tests {
         );
         assert!(root_record_for_domain("project:02:attachment").is_none());
         assert!(root_record_for_domain("commercial:2:attachment").is_none());
+    }
+
+    #[test]
+    fn delivery_labels_require_the_canonical_project_and_facet() {
+        let facet = Facet::MasterData;
+        assert_eq!(
+            delivery_label_project("project:2:delivery-project-label", facet),
+            Some("project:2")
+        );
+
+        for scope in [
+            "project:02:delivery-project-label",
+            "project:2:planning:delivery-project-label",
+            "commercial:2:delivery-project-label",
+            "project:2:delivery-notes",
+        ] {
+            assert_eq!(delivery_label_project(scope, facet), None);
+        }
+
+        assert_eq!(
+            delivery_label_project("project:2:delivery-project-label", Facet::Procurement),
+            None
+        );
     }
 }

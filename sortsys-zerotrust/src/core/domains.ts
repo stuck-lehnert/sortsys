@@ -348,6 +348,8 @@ export function createDomainCodec<
     creatorKey: CryptoKey;
     policyVersion: string;
     recovery: PublicIdentity;
+    /** Recipients authorized by the application's current policy. */
+    additionalReaders?: readonly { subject: string; identity: PublicIdentity }[];
   }): Promise<{ definition: DomainDefinition<F, C>; key: CryptoKey }> {
     const origin = requiredCreation().parse(input.origin);
     const raw = randomSecret();
@@ -357,6 +359,11 @@ export function createDomainCodec<
           .readers(origin)
           .map((reader) => [reader.subject, reader.identity]),
       );
+      for (const { subject, identity } of input.additionalReaders ?? []) {
+        if (readers.has(subject)) throw new InvalidProtectedData();
+        readers.set(subject, identity);
+      }
+
       const author = requiredCreation().author(origin);
       const envelopes = await Promise.all(
         [...readers]

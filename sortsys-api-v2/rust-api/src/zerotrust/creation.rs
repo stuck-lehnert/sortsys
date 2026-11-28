@@ -183,6 +183,7 @@ impl CreationParent {
 pub(super) fn project_module_facets(module: &str) -> Option<&'static [Facet]> {
     match module {
         "delivery-notes" => Some(&[Facet::MasterData, Facet::Procurement]),
+        "delivery-project-label" => Some(&[Facet::MasterData]),
         "daily-reports" => Some(&[Facet::MasterData, Facet::Calculation]),
         "regie-reports" => Some(&[Facet::MasterData, Facet::Personnel]),
         "planning" => Some(&[Facet::MasterData]),

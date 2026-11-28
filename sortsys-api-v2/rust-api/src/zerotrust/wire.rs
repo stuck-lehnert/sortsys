@@ -7,7 +7,7 @@ use super::crypto::invalid;
 use super::crypto::sized;
 use crate::error::RpcResult;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, TS)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize, TS)]
 #[serde(rename_all = "kebab-case")]
 pub(super) enum Facet {
     Scope,
@@ -78,12 +78,15 @@ pub(super) enum RuleOrigin {
     AbsenceDefault,
     OrganizationOffice,
     OrganizationProcurement,
+    OrganizationDeliveryNotes,
     ProjectOverview,
     ProjectDocumentation,
     ProjectManagement,
 }
 
 type RoleArea = (&'static str, Facet, &'static [Action]);
+const DELIVERY_NOTES_ROLE_SCOPE: &str = "all-project-delivery-notes";
+const DELIVERY_PROJECT_LABEL_SCOPE: &str = "all-project-delivery-labels";
 
 impl RuleOrigin {
     fn name(self) -> &'static str {
@@ -91,6 +94,7 @@ impl RuleOrigin {
             Self::AbsenceDefault => "absence-default",
             Self::OrganizationOffice => "organization-office",
             Self::OrganizationProcurement => "organization-procurement",
+            Self::OrganizationDeliveryNotes => "organization-delivery-notes",
             Self::ProjectOverview => "project-overview",
             Self::ProjectDocumentation => "project-documentation",
             Self::ProjectManagement => "project-management",
@@ -118,6 +122,11 @@ impl RuleOrigin {
                 ("catalog:products", Facet::MasterData, EDIT),
                 ("catalog:vendors", Facet::MasterData, EDIT),
                 ("catalog:products", Facet::Procurement, EDIT),
+            ]),
+            Self::OrganizationDeliveryNotes => Some(&[
+                (DELIVERY_NOTES_ROLE_SCOPE, Facet::MasterData, EDIT),
+                (DELIVERY_NOTES_ROLE_SCOPE, Facet::Procurement, EDIT),
+                (DELIVERY_PROJECT_LABEL_SCOPE, Facet::MasterData, READ),
             ]),
             Self::ProjectOverview => {
                 Some(&[("", Facet::MasterData, READ), ("", Facet::Attachment, READ)])
@@ -243,6 +252,12 @@ impl Rule {
     }
 
     fn validate_application_origin(&self) -> RpcResult<Option<RoleBinding<'_>>> {
+        if matches!(self.scope.as_str(), DELIVERY_NOTES_ROLE_SCOPE | DELIVERY_PROJECT_LABEL_SCOPE)
+            && self.origin != Some(RuleOrigin::OrganizationDeliveryNotes)
+        {
+            return Err(invalid());
+        }
+
         let Some(origin) = self.origin else {
             return Ok(None);
         };
@@ -309,6 +324,40 @@ fn validate_rule_id(value: &str) -> RpcResult<()> {
         return Err(invalid());
     }
     Ok(())
+}
+
+/// Delivery notes and the separate, read-only label for a canonical project.
+pub(super) fn related_organization_scope(scope: &str, facet: Facet) -> Option<&'static str> {
+    let (project, module) = scope.strip_prefix("project:")?.split_once(':')?;
+    let role_scope = match (module, facet) {
+        ("delivery-notes", Facet::MasterData | Facet::Procurement) => DELIVERY_NOTES_ROLE_SCOPE,
+        ("delivery-project-label", Facet::MasterData) => DELIVERY_PROJECT_LABEL_SCOPE,
+        _ => return None,
+    };
+
+    validate_rule_id(project).ok()?;
+    Some(role_scope)
+}
+
+pub(super) fn related_delivery_scopes(
+    scope: &str,
+    facet: Facet,
+    action: Action,
+) -> [Option<&str>; 2] {
+    match related_organization_scope(scope, facet) {
+        Some(DELIVERY_PROJECT_LABEL_SCOPE) => {
+            let project = scope.strip_suffix(":delivery-project-label");
+            match action {
+                Action::Read => [project, Some(DELIVERY_PROJECT_LABEL_SCOPE)],
+                Action::Update | Action::Grant => [project, None],
+                _ => [None, None],
+            }
+        }
+        Some(role_scope) if matches!(action, Action::Read | Action::Create | Action::Update) => {
+            [Some(role_scope), None]
+        }
+        _ => [None, None],
+    }
 }
 
 struct RoleBinding<'a> {
@@ -442,16 +491,53 @@ impl SignedPolicy {
         facet: Facet,
         action: Action,
     ) -> bool {
-        sortsys_zerotrust::policy::allows(
-            self.rules.iter().chain(inherited).map(Rule::as_protocol),
-            self.suspended.as_deref(),
-            sortsys_zerotrust::policy::PermissionRequest {
-                subject,
-                scope,
-                facet: facet.name(),
-                action,
-            },
-        )
+        let rules = self.rules.iter().chain(inherited);
+        let sources = related_delivery_scopes(scope, facet, action);
+        if sources[0].is_none() {
+            return sortsys_zerotrust::policy::allows(
+                rules.map(Rule::as_protocol),
+                self.suspended.as_deref(),
+                sortsys_zerotrust::policy::PermissionRequest {
+                    subject,
+                    scope,
+                    facet: facet.name(),
+                    action,
+                },
+            );
+        }
+
+        if self
+            .suspended
+            .as_ref()
+            .is_some_and(|subjects| subjects.iter().any(|candidate| candidate == subject))
+        {
+            return false;
+        }
+
+        let mut direct = false;
+        let mut related = [(false, false); 2];
+        for rule in rules {
+            if rule.subject != subject || rule.facet != facet || !rule.actions.contains(&action) {
+                continue;
+            }
+            if rule.scope == scope {
+                if rule.effect == Effect::Deny {
+                    return false;
+                }
+                direct = true;
+            } else if let Some(index) = sources
+                .iter()
+                .position(|source| *source == Some(rule.scope.as_str()))
+            {
+                let (allow, deny) = &mut related[index];
+                match rule.effect {
+                    Effect::Allow => *allow = true,
+                    Effect::Deny => *deny = true,
+                }
+            }
+        }
+
+        direct || related.into_iter().any(|(allow, deny)| allow && !deny)
     }
 }
 

@@ -62,6 +62,7 @@ export const CREATION_NAMESPACES = Object.freeze(
 );
 export const PROJECT_MODULE_FACETS = {
   "delivery-notes": ["master-data", "procurement"],
+  "delivery-project-label": ["master-data"],
   "daily-reports": ["master-data", "calculation"],
   "regie-reports": ["master-data", "personnel"],
   planning: ["master-data"],

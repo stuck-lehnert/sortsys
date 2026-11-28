@@ -160,6 +160,23 @@ Sperren zum Lesen, Anlegen, Bearbeiten und Löschen für den gewählten Katalog.
 Danach gelten dort wieder die Rollenrechte. Das Recht **Freigaben verwalten**
 wird separat eingestellt.
 
+### Lieferscheine projektübergreifend
+
+Die Verwaltung kann unter **Fachrollen** zusätzlich **Lieferscheine
+projektübergreifend** vergeben. Damit kann das Konto Lieferscheine in
+bestehenden und neu angelegten Projekten lesen und bearbeiten, einschließlich
+der Preise auf den Lieferscheinen. Beim Erfassen oder beim Wechsel des
+Projekts lässt sich das Ziel nach Projektnummer oder Titel auswählen.
+Löschen und Freigaben verwalten sind in der Rolle nicht enthalten.
+
+**Einkauf** bleibt eine eigene Rolle. Die Lieferscheinrolle gibt weder den
+Produkt- und Lieferantenkatalog noch Projektstammdaten oder Anhänge frei.
+Die Auswahl verwendet eine gesondert verschlüsselte Vorschau mit
+Projektnummer und Titel. Die Verwaltung ergänzt sie bei der Vergabe für
+bereits angelegte Projekte. Ausdrückliche Sperren für einzelne Projekte
+haben Vorrang. Beim Entzug der Rolle bleiben separat erteilte Freigaben
+erhalten.
+
 ## Freigabevorlagen für Projekte
 
 Unter **Berechtigungen verwalten → Projektzugriff** lässt sich für das

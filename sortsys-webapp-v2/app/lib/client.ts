@@ -12,6 +12,7 @@ const businessClient = createBusinessClient(authClient, {
 });
 
 export const projectFiles = businessClient.files;
+export const deliveryProjectOptions = businessClient.deliveryProjectOptions;
 export const assistant = businessClient.assistant;
 export const dataSession = businessClient.dataSession;
 export const gaebDocuments = businessClient.documents;

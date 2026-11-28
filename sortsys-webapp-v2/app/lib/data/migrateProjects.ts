@@ -3,6 +3,11 @@ import { groupBy } from "../groupBy";
 import { readBusinessRows, type BusinessDatabase } from "./database";
 import { publicId } from "./products";
 import { copyOwnedAreas } from "./copyCollection";
+import {
+  deliveryProjectLabel,
+  deliveryProjectLabelCollection,
+  deliveryProjectLabelValue,
+} from "./deliveryProjectLabel";
 import { projectCollection, projectPayload, type ProjectPayload } from "./projectData";
 
 export async function prepareProjects(
@@ -34,4 +39,18 @@ export async function prepareProjects(
   });
 
   await copyOwnedAreas(client, subject, entries, signal);
+
+  // Copy only the title into the independent encrypted selection area. The
+  // normal copy path checks the restored values again during a replay.
+  const labels = projects.map((project) => {
+    const id = publicId(project.values.id);
+    const area = deliveryProjectLabelCollection(id);
+    return {
+      area,
+      rows: [{ id: area.prefix, value: deliveryProjectLabelValue(project.values.title) }],
+      validate: (value: unknown, object: string) =>
+        deliveryProjectLabel(value, object, id),
+    };
+  });
+  await copyOwnedAreas(client, subject, labels, signal);
 }

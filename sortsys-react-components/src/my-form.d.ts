@@ -115,6 +115,7 @@ export interface MyMultiSelectProps<
   rules?: MyRule<T[]>[];
   prepare?: () => PromiseOr<PrepT>;
   getOptions: (props: { query: string; init: PrepT }) => PromiseOr<T[]>;
+  optionsVersion?: object;
   renderItem: (props: { item: T; init: PrepT }) => React.ReactNode;
   stringifyItem?: (props: { item: T; init: PrepT }) => string;
   createAction?: {

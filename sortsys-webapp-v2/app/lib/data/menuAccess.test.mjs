@@ -6,6 +6,7 @@ import {
   createIdentity,
   createTenantSetup,
   InvalidProtectedData,
+  organizationRoleRules,
   policy,
   signPolicy,
 } from "@sortsys/zerotrust/sortsys";
@@ -45,6 +46,19 @@ const rule = (scope, facet, actions, effect = "allow", subject = "user:1") => ({
 });
 const project = (rules) =>
   projectMenuAccess(policy({ tenant: "test", version: "1", rules }), "user:1");
+
+test("cross-project delivery navigation is separate from purchasing and project access", () => {
+  const purchaser = project(organizationRoleRules("organization-procurement", "user:1"));
+  expect(purchaser.role("view:deliveryNotes")).toBe(false);
+
+  const delivery = project(organizationRoleRules("organization-delivery-notes", "user:1"));
+  expect(delivery.role("view:deliveryNotes")).toBe(true);
+  expect(delivery.role("manage:deliveryNotes")).toBe(true);
+  expect(delivery.role("delete:deliveryNotes")).toBe(false);
+  expect(delivery.role("view:projects")).toBe(false);
+  expect(delivery.role("view:products")).toBe(false);
+});
+
 const deferred = () => {
   let resolve;
   const promise = new Promise((done) => {

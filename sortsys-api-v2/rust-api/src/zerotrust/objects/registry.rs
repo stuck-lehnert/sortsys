@@ -253,16 +253,14 @@ async fn policy_at(
 fn readers(policy: &SignedPolicy, inherited: &[super::super::wire::Rule]) -> ReaderSets {
     let mut sets = policy_readers(policy.rules.iter().chain(inherited));
     if let Some(suspended) = &policy.suspended {
-        for set in sets.values_mut() {
-            set.retain(|subject| !suspended.contains(subject));
+        for area in sets.values_mut().flat_map(|facets| facets.values_mut()) {
+            area.allowed.retain(|subject| !suspended.contains(subject));
         }
     }
     sets
 }
 fn area_readers(sets: &ReaderSets, area: &DomainRecord) -> BTreeSet<String> {
-    sets.get(&(area.scope.clone(), area.facet.name().into()))
-        .map(|subjects| subjects.iter().cloned().collect())
-        .unwrap_or_default()
+    effective_readers(sets, &area.scope, area.facet).cloned().collect()
 }
 pub(in crate::zerotrust) struct RotationChecks {
     current: ReaderSets,
@@ -1610,11 +1608,17 @@ async fn check_creation(
     for member in origin.recipients() {
         check_member(transaction, guard, member).await?;
     }
-    let expected: BTreeSet<_> = origin
+
+    let mut expected: BTreeSet<_> = origin
         .recipients()
         .into_iter()
         .map(|member| member.user.clone())
         .collect();
+    if super::super::wire::related_organization_scope(&input.scope, input.facet).is_some() {
+        let current_policy = readers(&guard.policy, &[]);
+        expected.extend(effective_readers(&current_policy, &input.scope, input.facet).cloned());
+    }
+
     let actual: BTreeSet<_> = input
         .envelopes
         .iter()
