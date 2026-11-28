@@ -1054,9 +1054,14 @@ export function createProtectedProjectFiles(
     },
     async refresh(domains?: Record<string, string | null>) {
       return queue(async () => {
+        if (stores.size === 0) return;
+
+        // Refresh reconciles existing views. A project opened later and a
+        // tenant-wide search each load their own current, authorized areas.
         if (!domains) {
-          const ids = await readableFileAreas(client, signal);
-          await reload(ids, new Set(ids));
+          const readable = new Set(await readableFileAreas(client, signal));
+          const ids = [...stores.keys()].filter((id) => readable.has(id));
+          await reload(ids, readable);
           return;
         }
 
@@ -1065,7 +1070,7 @@ export function createProtectedProjectFiles(
           const id = fileDomainId(domain);
           if (!id) continue;
           const current = stores.get(id);
-          if (!current || !minimum || BigInt(current.head) < BigInt(minimum)) {
+          if (current && (!minimum || BigInt(current.head) < BigInt(minimum))) {
             ids.push(id);
           }
         }
