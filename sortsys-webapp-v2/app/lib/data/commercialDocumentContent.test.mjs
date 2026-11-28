@@ -175,8 +175,14 @@ test("large document parts group writes and reads and recover a lost batch ackno
     expect(await store.read(part)).toEqual(original);
     expect(readBatches.map((batch) => batch.length)).toEqual([4, 3]);
 
-    fixture.objects.delete(writes[1][0]);
+    const missing = writes[1][0];
+    const saved = fixture.objects.get(missing);
+    expect(saved).toBeDefined();
+    fixture.objects.delete(missing);
     await expect(store.read(part)).rejects.toThrow();
+
+    fixture.objects.set(missing, saved);
+    expect(await store.read(part)).toEqual(original);
   } finally {
     store.close();
   }

@@ -8,6 +8,7 @@ import type {
   GaebXmlPartition,
   GaebXmlProcessor,
 } from "@sortsys/gaeb";
+import { readCachedPromise } from "@sortsys/zerotrust";
 import {
   base64,
   bytes,
@@ -30,6 +31,7 @@ import {
   utf8,
 } from "@sortsys/zerotrust/sortsys";
 import { captureAccountScope, type UnlockedAccount } from "../crypto/session";
+import { groupBy } from "../groupBy";
 import {
   commitProtectedWrites,
   type DocumentPublication,
@@ -81,15 +83,11 @@ type PreparationOptions = {
   livePositions?: LivePositions;
   liveReplay?: LiveReplay;
 };
+
 function fragmentsByFacet(fragments: readonly GaebXmlFragment[]) {
-  const groups = new Map<GaebPrivateFacet, GaebXmlFragment[]>();
-  for (const fragment of fragments) {
-    const group = groups.get(fragment.facet) ?? [];
-    group.push(fragment);
-    groups.set(fragment.facet, group);
-  }
-  return groups;
+  return groupBy(fragments, (fragment) => fragment.facet);
 }
+
 const envelopeHash = (input: unknown) => objectPacketHash(encryptedObject(input));
 const token = () =>
   [...randomSecret().slice(0, 16)]
@@ -174,7 +172,7 @@ function openDocumentStore(
   // Signed part references point to immutable ciphertext. Reuse only small
   // verified JSON values within this store, returning a separate copy to each
   // caller. Closing the store discards both cached and pending reads.
-  const cachedParts = new Map<string, Promise<unknown>>();
+  const cachedParts = new Map<string, ReturnType<typeof readPart>>();
   const initialized = new Set<CommercialFacet>();
   function collection(facet: CommercialFacet) {
     live();
@@ -387,31 +385,19 @@ function openDocumentStore(
   }
   async function read(part: DocumentPart): Promise<unknown> {
     live();
+
     const binding = structuredClone(part);
     const key = JSON.stringify(binding);
-    let pending = cachedParts.get(key);
-    if (!pending) {
-      if (cachedParts.size >= MAX_CACHED_PARTS) {
-        cachedParts.delete(cachedParts.keys().next().value!);
-      }
-      const loaded: Promise<unknown> = readPart(binding).then(
-        (result) => {
-          if (!result.cacheable && cachedParts.get(key) === loaded) {
-            cachedParts.delete(key);
-          }
-          return result.value;
-        },
-        (error) => {
-          if (cachedParts.get(key) === loaded) cachedParts.delete(key);
-          throw error;
-        },
-      );
-      cachedParts.set(key, loaded);
-      pending = loaded;
+    const pending = readCachedPromise(cachedParts, key, MAX_CACHED_PARTS, () =>
+      readPart(binding),
+    );
+    const result = await pending;
+    if (!result.cacheable && cachedParts.get(key) === pending) {
+      cachedParts.delete(key);
     }
-    const value = await pending;
+
     live();
-    return structuredClone(value);
+    return structuredClone(result.value);
   }
   async function readPart(part: DocumentPart, maxBytes = MAX_BYTES) {
     live();
