@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Button, Loading } from "@sortsys/react-components";
+import { useFileInspection } from "~/hooks/useFileInspection";
 import {
   inspectImportHistory,
   type ImportHistorySelection,
@@ -16,38 +17,16 @@ export function BackupHistoryPicker({
   const fileInput = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [tenant, setTenant] = useState("");
-  const [state, setState] = useState<{
-    file: File;
-    tenants: Awaited<ReturnType<typeof inspectImportHistory>> | null;
-    error: string | null;
-  } | null>(null);
-  const current = state?.file === file ? state : null;
-  const selected = current?.tenants?.find((value) => value.tenant === tenant);
-  useEffect(() => {
-    if (!file) return;
-    const controller = new AbortController();
-    void inspectImportHistory(file, controller.signal).then(
-      (tenants) => {
-        if (!controller.signal.aborted)
-          setState({ file, tenants, error: null });
-      },
-      (error) => {
-        if (!controller.signal.aborted)
-          setState({
-            file,
-            tenants: null,
-            error:
-              error instanceof Error
-                ? error.message
-                : uiText(
-                    "Der Einleseverlauf konnte nicht gelesen werden.",
-                    "The import history could not be read.",
-                  ),
-          });
-      },
-    );
-    return () => controller.abort();
-  }, [file]);
+  const { data: tenants, error, loading } = useFileInspection(
+    file,
+    inspectImportHistory,
+    uiText(
+      "Der Einleseverlauf konnte nicht gelesen werden.",
+      "The import history could not be read.",
+    ),
+  );
+  const selected = tenants?.find((value) => value.tenant === tenant);
+
   useEffect(() => {
     if (!file) onChange(null);
     else if (selected) onChange({ file, tenant: selected.tenant });
@@ -86,7 +65,7 @@ export function BackupHistoryPicker({
           {uiText("Einleseverlauf weglassen", "Omit import history")}
         </Button>
       )}
-      {file && !current && (
+      {loading && (
         <Loading
           active
           description={uiText(
@@ -95,8 +74,8 @@ export function BackupHistoryPicker({
           )}
         />
       )}
-      {current?.error && <MyCallout color="red">{current.error}</MyCallout>}
-      {current?.tenants && (
+      {error && <MyCallout color="red">{error}</MyCallout>}
+      {tenants && (
         <>
           <label
             htmlFor={`${id}-tenant`}
@@ -115,7 +94,7 @@ export function BackupHistoryPicker({
               <option value="">
                 {uiText("Organisation auswählen", "Select organization")}
               </option>
-              {current.tenants.map((value) => (
+              {tenants.map((value) => (
                 <option key={value.tenant} value={value.tenant}>
                   {value.tenant} ({value.entries})
                 </option>

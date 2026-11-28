@@ -75,12 +75,7 @@ test("backup history selection requires an explicit source organization and clea
         mimeType: "application/sql",
         buffer: Buffer.from(files.sql),
       });
-    await page.waitForFunction(
-      () =>
-        ![...document.querySelectorAll("button")].find(
-          (button) => button.textContent === "Übernahme starten",
-        )?.disabled,
-    );
+    await start.and(page.locator(":enabled")).waitFor({ timeout: 15_000 });
     const historyFile = page.getByLabel(
       "Einleseverlauf aus Verwaltungsdatenbank (optional)",
       { exact: true },
@@ -132,6 +127,59 @@ test("backup history selection requires an explicit source organization and clea
     assert.equal(await start.isEnabled(), true);
     assert.deepEqual(errors, []);
     assert.deepEqual(external, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("switching the SQL backup clears the previous attachment directory and history", async () => {
+  const { context, page } = await open();
+  try {
+    await page.evaluate(() => window.cryptoFixture.showBackupSelection());
+    const files = await page.evaluate(() =>
+      window.cryptoFixture.backupSelectionFiles(),
+    );
+    const sql = page.getByLabel("Vorhandene Sicherung übernehmen (optional)", {
+      exact: true,
+    });
+    const selected = page.getByLabel("Ausgewählte Sicherung");
+
+    await sql.setInputFiles({
+      name: "tenant.sql",
+      mimeType: "application/sql",
+      buffer: Buffer.from(files.sql),
+    });
+    await page
+      .getByLabel("Zugehöriger Dateiordner", { exact: true })
+      .evaluate((input) => {
+        const transfer = new DataTransfer();
+        transfer.items.add(new File(["first backup"], "original.txt"));
+        input.files = transfer.files;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    await page
+      .getByLabel("Einleseverlauf aus Verwaltungsdatenbank (optional)", { exact: true })
+      .setInputFiles({
+        name: "administration.sql",
+        mimeType: "application/sql",
+        buffer: Buffer.from(files.history),
+      });
+    await page
+      .getByRole("combobox", { name: "Bisherige Organisation im Einleseverlauf" })
+      .selectOption("old-tenant");
+    await selected.filter({ hasText: '"historyTenant":"old-tenant"' }).waitFor();
+    assert.equal(JSON.parse(await selected.textContent()).attachmentCount, 1);
+
+    await sql.setInputFiles({
+      name: "replacement.sql",
+      mimeType: "application/sql",
+      buffer: Buffer.from(files.replacement),
+    });
+    await selected.filter({ hasText: '"username":"replacement"' }).waitFor();
+    const replacement = JSON.parse(await selected.textContent());
+
+    assert.equal(replacement.attachmentCount, 0, "old directory must be discarded");
+    assert.equal(replacement.historyTenant, null);
   } finally {
     await context.close();
   }

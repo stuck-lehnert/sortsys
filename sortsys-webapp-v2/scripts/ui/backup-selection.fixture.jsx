@@ -21,6 +21,7 @@ export function showBackupSelection(root) {
               ? {
                   ownerId: selection.ownerId,
                   username: selection.username,
+                  attachmentCount: selection.files.length,
                   historyTenant: selection.history?.tenant ?? null,
                 }
               : null,
@@ -35,6 +36,15 @@ export function showBackupSelection(root) {
         id: "87",
         username: "owner",
         first_name: "Anna",
+        contract_type: "internal",
+        ui_locale: "de",
+      }),
+    ]),
+    replacement: sourceSql([
+      row("users", {
+        id: "88",
+        username: "replacement",
+        first_name: "Maria",
         contract_type: "internal",
         ui_locale: "de",
       }),

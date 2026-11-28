@@ -1,8 +1,8 @@
 import { useEffect, useId, useState } from "react";
 import { Loading } from "@sortsys/react-components";
+import { useFileInspection } from "~/hooks/useFileInspection";
 import {
   inspectBackup,
-  type BackupOwner,
   type BackupSelection,
 } from "~/lib/backups/selection";
 import { uiText } from "~/lib/i18n";
@@ -18,42 +18,27 @@ export function BackupPicker({
   const id = useId();
   const [sql, setSql] = useState<File | null>(null);
   const [files, setFiles] = useState<File[]>([]);
-  const [owners, setOwners] = useState<BackupOwner[] | null>(null);
   const [ownerId, setOwnerId] = useState("");
-  const [error, setError] = useState<string | null>(null);
   const [history, setHistory] = useState<
     ImportHistorySelection | null | undefined
   >(null);
-  useEffect(() => {
-    const controller = new AbortController();
-    setError(null);
-    setOwners(null);
-    if (!sql) return;
-    void inspectBackup(sql, controller.signal)
-      .then((values) => {
-        if (controller.signal.aborted) return;
-        setOwners(values);
-        setOwnerId(values[0]!.id);
-      })
-      .catch((error) => {
-        if (!controller.signal.aborted)
-          setError(
-            error instanceof Error
-              ? error.message
-              : uiText(
-                  "Die Sicherung konnte nicht gelesen werden.",
-                  "The backup could not be read.",
-                ),
-          );
-      });
-    return () => controller.abort();
-  }, [sql]);
+  const { data: owners, error, loading } = useFileInspection(
+    sql,
+    inspectBackup,
+    uiText(
+      "Die Sicherung konnte nicht gelesen werden.",
+      "The backup could not be read.",
+    ),
+  );
+  const owner = ownerId
+    ? owners?.find((candidate) => candidate.id === ownerId)
+    : owners?.[0];
+
   useEffect(() => {
     if (!sql) {
       onChange(null);
       return;
     }
-    const owner = owners?.find((owner) => owner.id === ownerId);
     onChange(
       owner && history !== undefined
         ? {
@@ -65,7 +50,7 @@ export function BackupPicker({
           }
         : undefined,
     );
-  }, [sql, files, owners, ownerId, history, onChange]);
+  }, [sql, files, owner, history, onChange]);
   return (
     <div className="flex flex-col gap-4">
       <label htmlFor={`${id}-sql`} className="flex flex-col gap-2 text-sm">
@@ -78,12 +63,14 @@ export function BackupPicker({
           type="file"
           accept=".sql,.gz"
           onChange={(event) => {
+            setFiles([]);
+            setOwnerId("");
             setHistory(null);
             setSql(event.target.files?.[0] ?? null);
           }}
         />
       </label>
-      {sql && !owners && !error && (
+      {loading && (
         <Loading
           active
           description={uiText(
@@ -104,7 +91,7 @@ export function BackupPicker({
             </label>
             <select
               id={`${id}-owner`}
-              value={ownerId}
+              value={owner?.id ?? ""}
               onChange={(event) => setOwnerId(event.target.value)}
               className="rounded-md border border-border bg-field px-3 py-2 text-foreground"
             >
