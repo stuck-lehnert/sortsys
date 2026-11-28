@@ -40,6 +40,7 @@ import {
 } from "~/lib/blankProjectFiles";
 import { client } from "~/lib/client";
 import { attachmentPreviewKind } from "~/lib/attachmentPreview";
+import { projectFileHref } from "~/lib/projectFileLinks";
 import {
   isGaebAttachment,
   isDwgAttachment,
@@ -381,7 +382,9 @@ export default function ProjectFilesPage() {
   const attachmentDownloadUrl = (file: ProjectFileEntry) =>
     file.downloadAttachmentUrl || file.downloadUrl || null;
 
-  const activeImageResource = useFileResource(activeImage?.downloadUrl);
+  const activeImageResource = useFileResource(
+    activeImage?.downloadUrl || activeImage?.downloadAttachmentUrl,
+  );
   const activeVideoResource = useFileResource(
     activeVideo?.downloadUrl || activeVideo?.downloadAttachmentUrl,
   );
@@ -1085,6 +1088,28 @@ export default function ProjectFilesPage() {
       });
     }
   }
+
+  function mediaActions(file: ProjectFileEntry) {
+    const download = attachmentDownloadUrl(file);
+    if (!download) return [];
+
+    const href = projectFileHref({ projectId: project.id, fileId: file.id });
+    return [
+      {
+        label: uiText("Original öffnen"),
+        // The new tab resolves its own authorized file lease, not a blob URL.
+        onClick: () => {
+          window.open(href, "_blank", "noopener,noreferrer");
+        },
+      },
+      {
+        label: uiText("Herunterladen", "Download"),
+        renderIcon: Icons.Download,
+        onClick: () => void downloadResource(download, file.fileName),
+      },
+    ];
+  }
+
   function downloadBrowserFile(file: ProjectFileBrowserFile) {
     const attachment = attachments.find(
       (candidate) => candidate.id === file.id,
@@ -1716,23 +1741,7 @@ export default function ProjectFilesPage() {
                 </span>
               </div>
 
-              <MyDropdown
-                items={[
-                  {
-                    label: uiText("Herunterladen", "Download"),
-                    renderIcon: Icons.Download,
-                    hideIf:
-                      !activeVideo.downloadAttachmentUrl &&
-                      !activeVideo.downloadUrl,
-                    onClick: () => {
-                      const url =
-                        activeVideo.downloadAttachmentUrl ||
-                        activeVideo.downloadUrl;
-                      if (url) void downloadResource(url, activeVideo.fileName);
-                    },
-                  },
-                ]}
-              />
+              <MyDropdown items={mediaActions(activeVideo)} />
             </div>
 
             <div className="project-files-video-stage">
@@ -1803,23 +1812,7 @@ export default function ProjectFilesPage() {
                 </span>
               </div>
 
-              <MyDropdown
-                items={[
-                  {
-                    label: uiText("Herunterladen", "Download"),
-                    renderIcon: Icons.Download,
-                    hideIf:
-                      !activeImage.downloadAttachmentUrl &&
-                      !activeImage.downloadUrl,
-                    onClick: () => {
-                      const url =
-                        activeImage.downloadAttachmentUrl ||
-                        activeImage.downloadUrl;
-                      if (url) void downloadResource(url, activeImage.fileName);
-                    },
-                  },
-                ]}
-              />
+              <MyDropdown items={mediaActions(activeImage)} />
             </div>
 
             {activeImageResource.loading ? (

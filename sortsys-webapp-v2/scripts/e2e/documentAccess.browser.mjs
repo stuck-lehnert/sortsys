@@ -13,6 +13,49 @@ const server = await applicationServer(
   endpoints[1],
 );
 const expect = playwrightExpect.configure({ timeout: 20_000 });
+
+async function openAndDownloadMedia(
+  page,
+  file,
+  viewerName,
+  fixturePath,
+  mediaLocator,
+  checkDecoded,
+) {
+  const viewerFor = (tab) => tab.getByRole("dialog", { name: viewerName, exact: true });
+  const fileUrl = `${server.origin}/projects/${fixture.projectId}/files/${file.id}`;
+  await page.goto(fileUrl);
+
+  const viewer = viewerFor(page);
+  await expect(mediaLocator(viewer)).toBeVisible();
+
+  const actions = viewer.getByRole("button", { name: "Aktionen", exact: true });
+  const menu = page.getByRole("menu", { name: "Aktionen", exact: true });
+  await actions.click();
+  const [original] = await Promise.all([
+    page.context().waitForEvent("page", { timeout: 20_000 }),
+    menu.getByRole("menuitem", { name: "Original öffnen", exact: true }).click(),
+  ]);
+  await expect(original).toHaveURL(fileUrl);
+  const originalMedia = mediaLocator(viewerFor(original));
+  await expect(originalMedia).toBeVisible();
+  await checkDecoded(originalMedia);
+
+  await actions.click();
+  const [download] = await Promise.all([
+    page.waitForEvent("download", { timeout: 20_000 }),
+    menu.getByRole("menuitem", { name: "Herunterladen", exact: true }).click(),
+  ]);
+  assert.equal(download.suggestedFilename(), file.name);
+  assert.deepEqual(
+    await readFile(await download.path()),
+    await readFile(new URL(fixturePath, import.meta.url)),
+  );
+
+  // Revocation must remove both the original and any thumbnails in the tab.
+  return mediaLocator(original);
+}
+
 let browser;
 try {
   browser = await chromium.launch({
@@ -182,6 +225,32 @@ try {
     .toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
+  const originalImage = await openAndDownloadMedia(
+    page,
+    fixture.image,
+    "Bilder",
+    "../../public/icon-192x192.png",
+    (scope) => scope.getByRole("img", { name: fixture.image.name, exact: true }),
+    async (image) => {
+      await expect.poll(() => image.evaluate((img) => img.naturalWidth)).toBe(192);
+    },
+  );
+  const originalVideo = await openAndDownloadMedia(
+    page,
+    fixture.video,
+    "Video",
+    "./fixtures/media-sample.webm",
+    (scope) => scope.getByLabel(fixture.video.name, { exact: true }),
+    async (video) => {
+      await expect.poll(() => video.evaluate((element) => element.videoWidth)).toBe(64);
+      await video.evaluate(async (element) => {
+        element.muted = true;
+        await element.play();
+      });
+      await expect.poll(() => video.evaluate((element) => element.currentTime)).toBeGreaterThan(0);
+    },
+  );
+
   await page.goto(documentsPage);
   await search.fill(fileNameQuery);
   await search.press("Enter");
@@ -193,6 +262,8 @@ try {
   process.send("revoke-document-search");
   const [message] = await acknowledgement;
   assert.equal(message, "document-search-revoked");
+  await expect(originalImage).toHaveCount(0);
+  await expect(originalVideo).toHaveCount(0);
   await expect(hit).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => window.documentSearchStops))
     .toBeGreaterThan(initialStops);

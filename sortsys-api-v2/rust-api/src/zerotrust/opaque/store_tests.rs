@@ -242,7 +242,13 @@ async fn browser_with_tenant(
     } else {
         Duration::from_secs(90)
     };
-    let deadline = if mode == "owner-content-preparation" {
+    let deadline = if mode == "document-search"
+        && std::env::var("SORTSYS_NATIVE_BROWSER").as_deref() == Ok("1")
+    {
+        // The browser scenario runs after the native document matrix. Give
+        // both scenarios time to finish without relaxing any UI deadline.
+        Duration::from_secs(600)
+    } else if mode == "owner-content-preparation" {
         let factor = std::env::var("SORTSYS_NATIVE_TEST_TIMEOUT_FACTOR")
             .unwrap_or_else(|_| "1".into())
             .parse::<u32>()

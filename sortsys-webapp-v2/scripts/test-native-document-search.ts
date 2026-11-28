@@ -807,6 +807,29 @@ try {
           "Suchfenster",
       }),
     });
+    const imageName = "Medienprobe.png";
+    const imageBytes = await readFile(
+      new URL("../public/icon-192x192.png", import.meta.url),
+    );
+    const imageId = await ownerBusiness.files.upload({
+      projectId: visible.id,
+      name: imageName,
+      mime: "image/png",
+      blob: new Blob([imageBytes], { type: "image/png" }),
+    });
+
+    const videoName = "Medienprobe.webm";
+    // Synthetic 64 × 48 VP8 clip of two alternating solid colors.
+    const videoBytes = await readFile(
+      new URL("./e2e/fixtures/media-sample.webm", import.meta.url),
+    );
+    const videoId = await ownerBusiness.files.upload({
+      projectId: visible.id,
+      name: videoName,
+      mime: "video/webm",
+      blob: new Blob([videoBytes], { type: "video/webm" }),
+    });
+
     const revisionProject = await required(
       ownerBusiness.mutate("projects.create", {
         title: "Baustelle für den Versionsvergleich",
@@ -834,6 +857,8 @@ try {
       projectTitle: visibleTitle,
       fileId,
       fileName,
+      image: { id: imageId, name: imageName },
+      video: { id: videoId, name: videoName },
       pagedFileId: pagedResults[0],
       deniedProjectId: hidden.id,
       deniedFileId: forbidden,
