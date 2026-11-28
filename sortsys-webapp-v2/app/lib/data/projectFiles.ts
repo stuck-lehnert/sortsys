@@ -185,7 +185,7 @@ export function createProtectedProjectFiles(
     await database?.close();
   }
 
-  function* fileRows(candidate: Iterable<Store>): Iterable<BusinessRow> {
+  function* fileRows(candidate: Iterable<Store>): IterableIterator<BusinessRow> {
     for (const store of candidate) {
       for (const { file } of store.files.values()) {
         if (file) yield file;
@@ -197,6 +197,10 @@ export function createProtectedProjectFiles(
   }
 
   async function validateFileRows(candidate: Map<string, Store>) {
+    // The signed pages and object bindings were checked before this projection.
+    // With no rows there are no SQL constraints to evaluate.
+    if (fileRows(candidate.values()).next().done) return;
+
     const opening = (validationDatabase ??= Promise.resolve(driver?.()).then(
       createBusinessDatabase,
     ));
