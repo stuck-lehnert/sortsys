@@ -13,26 +13,49 @@ export async function createDuckDriver(): Promise<DuckDriver> {
   });
   const worker = new Worker(bundle.mainWorker!);
   const db = new duckdb.AsyncDuckDB(new duckdb.VoidLogger(), worker);
-  const startup = new AbortController();
+  const lifetime = new AbortController();
+  const { signal } = lifetime;
+  let terminating: Promise<void> | undefined;
+
+  function terminate() {
+    return (terminating ??= db.terminate());
+  }
+
   // DuckDB clears pending requests on a worker error without rejecting them.
-  const failed = new Promise<never>((_, reject) => {
-    const fail = () =>
-      reject(
-        new Error(
-          uiText(
-            "Die lokale Datenbank konnte nicht gestartet werden.",
-            "The local database could not be started.",
-          ),
-        ),
-      );
-    const options = { once: true, signal: startup.signal };
-    worker.addEventListener("error", fail, options);
-    worker.addEventListener("messageerror", fail, options);
-  });
+  function fail() {
+    lifetime.abort(
+      new Error(uiText(
+        "Die lokale Datenbank ist ausgefallen.",
+        "The local database has stopped responding.",
+      )),
+    );
+    void terminate().catch(() => undefined);
+  }
+
+  worker.addEventListener("error", fail, { signal });
+  worker.addEventListener("messageerror", fail, { signal });
+
+  async function run<T>(operation: () => Promise<T>): Promise<T> {
+    signal.throwIfAborted();
+
+    let rejectOnAbort!: () => void;
+    const stopped = new Promise<never>((_, reject) => {
+      rejectOnAbort = () => reject(signal.reason);
+      signal.addEventListener("abort", rejectOnAbort, { once: true });
+    });
+
+    try {
+      const request = (async () => operation())();
+      return await Promise.race([stopped, request]);
+    } finally {
+      signal.removeEventListener("abort", rejectOnAbort);
+    }
+  }
+
   try {
-    const connect = async () => {
-      await db.instantiate(bundle.mainModule, bundle.pthreadWorker);
-      await db.open({
+    await run(() => db.instantiate(bundle.mainModule, bundle.pthreadWorker));
+    await run(() =>
+      db.open({
         path: ":memory:",
         allowUnsignedExtensions: false,
         arrowLosslessConversion: false,
@@ -41,24 +64,31 @@ export async function createDuckDriver(): Promise<DuckDriver> {
           castDecimalToDouble: false,
           castTimestampToDate: true,
         },
-      });
-      return db.connect();
-    };
-    const connection = await Promise.race([connect(), failed]);
+      }),
+    );
+    const connection = await run(() => db.connect());
+
     return {
-      connection,
+      connection: {
+        query: (sql) => run(() => connection.query(sql)),
+        async prepare(sql) {
+          const statement = await run(() => connection.prepare(sql));
+          return {
+            query: (...parameters) => run(() => statement.query(...parameters)),
+            close: () => run(() => statement.close()),
+          };
+        },
+      },
       async close() {
-        try {
-          await connection.close();
-        } finally {
-          await db.terminate();
-        }
+        // This worker owns the entire in-memory database. No disconnect RPC
+        // is needed, including after a failure that made RPCs unavailable.
+        lifetime.abort();
+        await terminate();
       },
     };
   } catch (error) {
-    await db.terminate();
+    lifetime.abort();
+    await terminate();
     throw error;
-  } finally {
-    startup.abort();
   }
 }
