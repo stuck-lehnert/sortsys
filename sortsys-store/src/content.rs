@@ -19,8 +19,9 @@ use crate::{
     MAX_CIPHERTEXT_BYTES, StoreError, content_id, metadata, snapshot_id, sql_string, witness,
 };
 
-const PAGE_SIZE: usize = 32;
-const COLLECTIONS_PER_STEP: usize = 16;
+const RESET_PAGE_SIZE: usize = 32;
+const METADATA_PAGE_SIZE: usize = 96;
+const COLLECTIONS_PER_STEP: usize = 32;
 const VALUE_BUDGET: usize = 4 * 1024 * 1024;
 const PREPARATIONS: &str = "zt-content-preparations";
 const OPERATIONS: &str = "zt-content-preparation-operations";
@@ -376,7 +377,7 @@ impl CopyPlan {
                 namespace_record(&sample, &self.input.number).map_err(|_| StoreError::Integrity)?;
             let page =
                 self.source
-                    .rows(&source.collection, state.after.clone(), PAGE_SIZE - rows)?;
+                    .rows(&source.collection, state.after.clone(), METADATA_PAGE_SIZE - rows)?;
 
             for row in page.records {
                 let value = row.value.ok_or(StoreError::Integrity)?;
@@ -406,7 +407,7 @@ impl CopyPlan {
             }
             state.collection += 1;
             state.after = None;
-            if rows == PAGE_SIZE || bytes == VALUE_BUDGET {
+            if rows == METADATA_PAGE_SIZE || bytes == VALUE_BUDGET {
                 break;
             }
         }
@@ -563,7 +564,7 @@ pub(crate) fn advance(
         match state.phase {
             Phase::Reset => {
                 let prefix = format!("zt-data:{}:", state.number);
-                let mut statement = connection.prepare(&format!("SELECT collection,record_key,version FROM {catalog}.metadata_records WHERE starts_with(collection,?) ORDER BY collection,record_key LIMIT {PAGE_SIZE}")).map_err(database)?;
+                let mut statement = connection.prepare(&format!("SELECT collection,record_key,version FROM {catalog}.metadata_records WHERE starts_with(collection,?) ORDER BY collection,record_key LIMIT {RESET_PAGE_SIZE}")).map_err(database)?;
                 let rows = statement
                     .query_map([&prefix], |row| {
                         Ok((
@@ -780,7 +781,8 @@ mod tests {
     #[test]
     fn closed_snapshot_copy_is_unpublished_resumable_and_preserves_current_control_and_blobs() {
         let fixture = Fixture::new();
-        let records = (0..80)
+        let row_count = 2 * METADATA_PAGE_SIZE + 5;
+        let records = (0..row_count)
             .map(|number| {
                 (
                     key("documents", &format!("d-{number:03}")),
@@ -829,9 +831,15 @@ mod tests {
         );
         let request = input(&source, selection.clone(), "copy-one");
         let plan = source.plan(request.clone()).unwrap();
-        for _ in 0..3 {
+        for _ in 0..2 {
             advance(&fixture.connection, "tenant", &plan).unwrap();
         }
+
+        let partial = advance(&fixture.connection, "tenant", &plan).unwrap();
+        let cursor = format!("d-{:03}", METADATA_PAGE_SIZE - 1);
+        assert_eq!(partial.phase, Phase::Metadata);
+        assert_eq!(partial.records, METADATA_PAGE_SIZE.to_string());
+        assert_eq!(partial.after.as_deref(), Some(cursor.as_str()));
         assert_eq!(
             fixture.read(key("documents", "d-000")).as_deref(),
             Some("999")
@@ -840,7 +848,16 @@ mod tests {
 
         let reopened = fixture.open(&selection).plan(request).unwrap();
         let ready = complete(&fixture, &reopened);
-        assert_eq!(ready.records, "80");
+        assert_eq!(ready.records, row_count.to_string());
+
+        let last_record = key("documents", &format!("d-{:03}", row_count - 1));
+        let last_value = (row_count - 1).to_string();
+        assert_eq!(
+            fixture
+                .read(namespace_record(&last_record, "1").unwrap())
+                .as_deref(),
+            Some(last_value.as_str())
+        );
         assert_eq!(ready.ciphertexts, "2");
         assert_eq!(
             fixture
