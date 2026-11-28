@@ -8,7 +8,7 @@ import {
 import { projectRequest, projectSearchFields, wireProject } from "./projectData";
 import { projectAccessDomain } from "./projectScope";
 import { readableCollections } from "./readableAreas";
-import type { DataRuntime } from "./runtime/runtime";
+import type { DataRuntime, DataView } from "./runtime/runtime";
 
 export async function readDeliveryProjectOptions(
   client: Client,
@@ -57,7 +57,7 @@ export async function readDeliveryProjectOptions(
   const requests = [...masters, ...labels].map(({ request }) => request);
   const matches = createPrefixMatcher(search);
 
-  return runtime.read(requests, (view) => {
+  function collectOptions(view: DataView) {
     const options: ReturnType<typeof deliveryProjectOption>[] = [];
     for (const { id, request } of masters) {
       const value = view.documents(request)[0]?.value;
@@ -79,5 +79,9 @@ export async function readDeliveryProjectOptions(
       a.title.localeCompare(b.title, undefined, { sensitivity: "base" }) ||
       a.id.localeCompare(b.id),
     );
+  }
+
+  return runtime.read(requests, collectOptions, undefined, {
+    batchDirectory: true,
   });
 }
