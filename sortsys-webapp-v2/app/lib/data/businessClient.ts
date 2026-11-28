@@ -336,15 +336,6 @@ export function createBusinessClient(
   );
   const { get: logoStore } = logo;
 
-  const vendors = sessionStore(async (signal) =>
-    (await import("./vendors")).createProtectedVendors(
-      base,
-      signal,
-      options.productDriver,
-    ),
-  );
-  const { get: vendorStore } = vendors;
-
   const { get: priceStore } = sessionStore(async (signal) =>
     (await import("./prices")).createProtectedPrices(
       base,
@@ -473,6 +464,17 @@ export function createBusinessClient(
   }
   const adapters = createAdapterRegistry(
     [
+      {
+        queries: VENDOR_QUERIES,
+        mutations: VENDOR_MUTATIONS,
+        affected: (domain) => domain === VENDOR_COLLECTION.domain,
+        open: async (signal) =>
+          (await import("./vendors")).createProtectedVendors(
+            base,
+            signal,
+            options.productDriver,
+          ),
+      },
       {
         queries: REMARK_QUERIES,
         mutations: REMARK_MUTATIONS,
@@ -686,7 +688,6 @@ export function createBusinessClient(
       (organizationChanged && ORGANIZATION_QUERIES.has(path)) ||
       (preferencesChanged && PREFERENCE_QUERIES.has(path)) ||
       (deliveriesChanged && DELIVERY_QUERIES.has(path)) ||
-      (domains.has(VENDOR_COLLECTION.domain) && VENDOR_QUERIES.has(path)) ||
       (domains.has(PRINT_COLLECTION.domain) &&
         (TEMPLATE_QUERIES.has(path) || LOGO_QUERIES.has(path))) ||
       toolQueryAffected(path, domains) ||
@@ -970,8 +971,6 @@ export function createBusinessClient(
       if (TOOL_QUERIES.has(path)) return await queryStore(toolStore, path, input);
       if (DELIVERY_QUERIES.has(path))
         return await queryStore(deliveryStore, path, input);
-      if (VENDOR_QUERIES.has(path))
-        return await queryStore(vendorStore, path, input, limit);
       if (PREFERENCE_QUERIES.has(path)) {
         if (input !== undefined && input !== null) throw unavailable();
         const signal = controller.signal,
@@ -1132,7 +1131,12 @@ export function createBusinessClient(
       await synchronized();
       if (adapters.owns(path, true)) {
         const value = await adapters.mutate(path, input, options?.signal);
-        notify((query) => adapters.related(query, path));
+        notify(
+          (query) =>
+            adapters.related(query, path) ||
+            (path === "products.vendors.delete" &&
+              query === "products.priceRecords.list"),
+        );
         return [value, null];
       }
       if (TOOL_MUTATIONS.has(path)) {
@@ -1142,19 +1146,6 @@ export function createBusinessClient(
         if (closed || signal.aborted) throw unavailable();
         // The confirmed encrypted publication already announces its exact
         // domains. A second broad refresh would discard those in-flight reads.
-        return [value, null];
-      }
-      if (VENDOR_MUTATIONS.has(path)) {
-        options?.signal?.throwIfAborted();
-        const signal = controller.signal;
-        const value = await (await vendorStore()).mutate(path, input);
-        if (closed || signal.aborted) throw unavailable();
-        notify(
-          (query) =>
-            VENDOR_QUERIES.has(query) ||
-            (path === "products.vendors.delete" &&
-              query === "products.priceRecords.list"),
-        );
         return [value, null];
       }
       if (path === "products.priceImports.apply") {
@@ -1473,8 +1464,6 @@ export function createBusinessClient(
     )
       await invalidateStore(deliveryNotes.getIfOpen(), DELIVERY_QUERIES);
 
-    if (VENDOR_QUERIES.has(path) || VENDOR_MUTATIONS.has(path))
-      await invalidateStore(vendors.getIfOpen(), VENDOR_QUERIES);
     if (PREFERENCE_QUERIES.has(path) || PREFERENCE_MUTATIONS.has(path))
       await invalidateStore(preferences.getIfOpen(), PREFERENCE_QUERIES);
 
