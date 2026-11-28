@@ -79,39 +79,43 @@ export function createProtectedPersonalHistory(
       const limit = data.limit ?? (kind === "visits" ? 20 : 100);
       if (typeof limit !== "number" || !Number.isSafeInteger(limit))
         throw new InvalidProtectedData();
-      const result = await runtime.read([selected], (view) => {
-        const object = view
-          .documents(selected)
-          .find(
-            (doc) =>
-              doc.id === historyObject(selected.subject, pins ? "pins" : kind),
-          );
-        if (pins)
-          return (
-            (object?.value as PinsPayload | undefined)?.entries.map((pin) => ({
+
+      const id = historyObject(selected.subject, pins ? "pins" : kind);
+      const result = await runtime.read(
+        [selected],
+        (view) => {
+          const document = view.documents(selected).find((doc) => doc.id === id);
+          if (pins) {
+            const entries = (document?.value as PinsPayload | undefined)?.entries ?? [];
+            return entries.map((pin) => ({
               ...pin,
               visitedAt: new Date(pin.visitedAt),
-            })) ?? []
-          );
-        const rows = (object?.value as HistoryPayload | undefined)?.rows ?? [];
-        return rows
-          .slice(0, Math.max(1, Math.min(limit, HISTORY_LIMITS[kind])))
-          .map((row) => ({
-            id: publicId(row.values.id),
-            ...(kind === "visits"
-              ? {
-                  path: row.values.path as string,
-                  title: row.values.title as string | null,
-                  visitedAt: new Date(row.values.visited_at as string),
-                }
-              : {
-                  actionId: row.values.action_id as string,
-                  label: row.values.label as string,
-                  href: row.values.href as string | null,
-                  usedAt: new Date(row.values.used_at as string),
-                }),
-          }));
-      });
+            }));
+          }
+
+          const rows = (document?.value as HistoryPayload | undefined)?.rows ?? [];
+          return rows
+            .slice(0, Math.max(1, Math.min(limit, HISTORY_LIMITS[kind])))
+            .map((row) => ({
+              id: publicId(row.values.id),
+              ...(kind === "visits"
+                ? {
+                    path: row.values.path as string,
+                    title: row.values.title as string | null,
+                    visitedAt: new Date(row.values.visited_at as string),
+                  }
+                : {
+                    actionId: row.values.action_id as string,
+                    label: row.values.label as string,
+                    href: row.values.href as string | null,
+                    usedAt: new Date(row.values.used_at as string),
+                  }),
+            }));
+        },
+        undefined,
+        // These lists only project verified documents; they do not use SQL.
+        { batchDirectory: true },
+      );
       live();
       return result;
     },

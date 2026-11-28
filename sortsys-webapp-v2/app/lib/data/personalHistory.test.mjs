@@ -15,6 +15,7 @@ import {
 import { gaebViewCollection, gaebViewObject } from "./preferenceData";
 import { copyPersonalHistory } from "./migratePersonalHistory";
 import { importLegacyDashboardPins } from "./legacyDashboardPins";
+import { acquireDataRuntime } from "./runtime/session";
 import { protectedTenant } from "./testing/protectedTenant.mjs";
 import { duckDriver } from "./testing/duckDriver.mjs";
 import { fixtureTimeout } from "./testing/fixtureTimeout.mjs";
@@ -106,6 +107,76 @@ test("visits, quick actions and dashboard pins share the encrypted personal area
   } finally {
     preferences.close();
     f.store.close();
+  }
+}, fixtureTimeout(30_000));
+
+test("warm dashboard history reads finish while unrelated data work is pending", async () => {
+  const f = await fixture();
+  const lease = acquireDataRuntime(f.client, f.controller.signal);
+  const entered = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  let holder;
+  let reads;
+  let timer;
+
+  const history = () =>
+    Promise.all([
+      f.store.query("personalization.visits.list", { limit: 30 }),
+      f.store.query("personalization.actions.list", { limit: 100 }),
+      f.store.query("personalization.dashboard.pins.get", {}),
+    ]);
+
+  try {
+    await f.store.mutate("personalization.visits.append", {
+      path: "/projects/3",
+    });
+    await f.store.mutate("personalization.actions.append", {
+      actionId: "offers.create",
+      label: "Angebot erstellen",
+    });
+    await f.store.mutate("personalization.dashboard.pins.pin", pin("3"));
+    const expected = await history();
+    expect(expected[0][0]?.path).toBe("/projects/3");
+    expect(expected[1][0]?.actionId).toBe("offers.create");
+    expect(expected[2]).toEqual([pin("3")]);
+
+    holder = lease.runtime.read([], async () => {
+      entered.resolve();
+      await release.promise;
+    });
+    await entered.promise;
+
+    const rpcCount = f.calls.length;
+    reads = history();
+    const deadline = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        reject(new Error("Dashboard history waited for unrelated data"));
+      }, 2_000);
+    });
+    expect(await Promise.race([reads, deadline])).toEqual(expected);
+    expect(f.calls.slice(rpcCount).map((call) => call.path)).toEqual([
+      "auth.sessionInfo",
+      "auth.sessionInfo",
+      "auth.sessionInfo",
+    ]);
+
+    release.resolve();
+    await holder;
+
+    await f.store.mutate("personalization.dashboard.pins.unpin", {
+      path: "/projects/3",
+    });
+    expect((await history())[2]).toEqual([]);
+
+    lockCryptoSession();
+    await expect(history()).rejects.toThrow();
+  } finally {
+    clearTimeout(timer);
+    release.resolve();
+    await holder;
+    await reads?.catch(() => undefined);
+    f.store.close();
+    lease.close();
   }
 }, fixtureTimeout(30_000));
 
