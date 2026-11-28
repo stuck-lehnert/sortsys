@@ -1,19 +1,36 @@
 //! DuckDB 2.0 CONNECT routing supports direct queries, but not the prepared
 //! statements used internally by duckdb-rs. Keep the small C-API boundary here.
-use std::{ffi::CString, ptr};
+use std::{
+    ffi::CString,
+    ptr,
+    sync::{Arc, Mutex},
+};
 
 use duckdb::ffi;
 
 use super::{MAX_CIPHERTEXT_BYTES, QuackConfig, StoreError, VERSION, sql_string};
 
-pub(super) struct Remote {
+pub(super) const REMOTE_CONNECTIONS: usize = 4;
+
+pub(super) struct RemoteEngine {
     database: ffi::duckdb_database,
-    connection: ffi::duckdb_connection,
+    control: Session,
+    in_use: [bool; REMOTE_CONNECTIONS],
 }
 
-// Connections move between blocking workers, with exclusive ownership. Neither
-// the handles nor any result/buffer is shared or accessed concurrently.
-unsafe impl Send for Remote {}
+pub(super) struct Remote {
+    pub session: Session,
+    engine: Arc<Mutex<Option<RemoteEngine>>>,
+    slot: usize,
+}
+
+pub(super) struct Session(ffi::duckdb_connection);
+
+// The engine handle is controlled by one mutex and the C API gives each
+// connection its own client context. Sessions move between workers, but each
+// handle and its results have exactly one owner at a time.
+unsafe impl Send for RemoteEngine {}
+unsafe impl Send for Session {}
 
 struct ResultHandle(ffi::duckdb_result);
 impl Drop for ResultHandle {
@@ -32,41 +49,118 @@ impl Drop for StringHandle {
     }
 }
 
-impl Remote {
-    pub fn open(config: &QuackConfig) -> Result<Self, StoreError> {
-        let mut remote = Self {
+impl RemoteEngine {
+    fn open(config: &QuackConfig) -> Result<Self, StoreError> {
+        let mut engine = Self {
             database: ptr::null_mut(),
-            connection: ptr::null_mut(),
+            control: Session(ptr::null_mut()),
+            in_use: [false; REMOTE_CONNECTIONS],
         };
-        // SAFETY: null path opens an in-memory engine; both out-pointers are
-        // initialized and owned by remote, whose Drop handles partial startup.
+        // SAFETY: null path opens an in-memory engine; the initialized
+        // out-pointer remains owned by engine even on partial startup.
         unsafe {
-            if ffi::duckdb_open(ptr::null(), &mut remote.database) != ffi::DuckDBSuccess {
+            if ffi::duckdb_open(ptr::null(), &mut engine.database) != ffi::DuckDBSuccess {
                 return Err(StoreError::Unavailable("engine"));
             }
-            if ffi::duckdb_connect(remote.database, &mut remote.connection) != ffi::DuckDBSuccess {
-                return Err(StoreError::Unavailable("engine-connect"));
-            }
         }
-        if remote.string("SELECT version()", "version")?.as_deref() != Some(VERSION) {
+
+        engine.control = Session::connect(engine.database)?;
+        if engine
+            .control
+            .string("SELECT version()", "version")?
+            .as_deref()
+            != Some(VERSION)
+        {
             return Err(StoreError::Configuration("DuckDB 2.0.0 is required"));
         }
+
         let extensions = config
             .extensions
             .to_str()
             .ok_or(StoreError::Configuration("extension directory"))?;
-        remote.execute(
+        engine.control.execute(
             &format!(
                 "SET threads=1; SET memory_limit='256MB'; SET extension_directory={}; \
                  SET autoinstall_known_extensions=false; SET autoload_known_extensions=false; \
-                 LOAD httpfs; LOAD quack; ATTACH {} AS remote(TOKEN {},DISABLE_SSL {}); CONNECT remote;",
-                sql_string(extensions), sql_string(&config.uri),
-                sql_string(&config.token), config.disable_ssl
+                 LOAD httpfs; LOAD quack;",
+                sql_string(extensions)
+            ),
+            "engine-extensions",
+        )?;
+
+        Ok(engine)
+    }
+}
+
+impl Remote {
+    pub fn open(
+        engine: Arc<Mutex<Option<RemoteEngine>>>,
+        config: &QuackConfig,
+    ) -> Result<Self, StoreError> {
+        let mut guard = engine
+            .lock()
+            .map_err(|_| StoreError::Unavailable("engine"))?;
+        if guard.is_none() {
+            // Verify and load both extensions once, before opening concurrent
+            // Quack sessions. Opening an engine per session repeats the work.
+            *guard = Some(RemoteEngine::open(config)?);
+        }
+
+        let shared = guard.as_mut().ok_or(StoreError::Unavailable("engine"))?;
+        let slot = shared
+            .in_use
+            .iter()
+            .position(|in_use| !in_use)
+            .ok_or(StoreError::Unavailable("engine-slots"))?;
+        let alias = format!("remote_{slot}");
+
+        // Attachments live on the engine, not the C connection. Independent
+        // aliases are required for independent Quack transactions. A failed
+        // session has already disconnected before its slot can be reused.
+        shared
+            .control
+            .execute(&format!("DETACH IF EXISTS {alias}"), "remote-detach")?;
+        let mut session = Session::connect(shared.database)?;
+        session.execute(
+            &format!(
+                "ATTACH {} AS {alias}(TOKEN {},DISABLE_SSL {}); CONNECT {alias};",
+                sql_string(&config.uri),
+                sql_string(&config.token),
+                config.disable_ssl
             ),
             "remote-connect",
         )?;
-        Ok(remote)
+        shared.in_use[slot] = true;
+        drop(guard);
+
+        Ok(Self {
+            session,
+            engine,
+            slot,
+        })
     }
+}
+
+impl Session {
+    fn connect(database: ffi::duckdb_database) -> Result<Self, StoreError> {
+        let mut session = Self(ptr::null_mut());
+        // SAFETY: callers hold the owner of the live database for the
+        // connection's lifetime. The initialized out-pointer is ours.
+        if unsafe { ffi::duckdb_connect(database, &mut session.0) } != ffi::DuckDBSuccess {
+            return Err(StoreError::Unavailable("engine-connect"));
+        }
+
+        Ok(session)
+    }
+
+    fn disconnect(&mut self) {
+        if !self.0.is_null() {
+            // SAFETY: this session exclusively owns the initialized handle.
+            unsafe { ffi::duckdb_disconnect(&mut self.0) }
+            self.0 = ptr::null_mut();
+        }
+    }
+
     fn query(&mut self, sql: &str, stage: &'static str) -> Result<ResultHandle, StoreError> {
         let sql = CString::new(sql).map_err(|_| StoreError::Integrity)?;
         // SAFETY: duckdb_result is a C POD struct whose initial null/zero fields
@@ -74,7 +168,7 @@ impl Remote {
         // results before returning. SQL and the exclusively owned connection
         // stay alive throughout the call. The guard also destroys error results.
         let mut result = ResultHandle(unsafe { std::mem::zeroed() });
-        let status = unsafe { ffi::duckdb_query(self.connection, sql.as_ptr(), &mut result.0) };
+        let status = unsafe { ffi::duckdb_query(self.0, sql.as_ptr(), &mut result.0) };
         if status != ffi::DuckDBSuccess {
             // Native error strings can contain SQL, including the service
             // credential. Never propagate them into responses or logs.
@@ -144,17 +238,32 @@ impl Remote {
         }
     }
 }
+impl Drop for Session {
+    fn drop(&mut self) {
+        self.disconnect();
+    }
+}
+
 impl Drop for Remote {
     fn drop(&mut self) {
-        // SAFETY: this object uniquely owns both handles; disconnect before
-        // closing the engine. Partial initialization leaves null handles.
-        unsafe {
-            if !self.connection.is_null() {
-                ffi::duckdb_disconnect(&mut self.connection);
+        self.session.disconnect();
+
+        if let Ok(mut guard) = self.engine.lock() {
+            if let Some(shared) = guard.as_mut() {
+                shared.in_use[self.slot] = false;
             }
-            if !self.database.is_null() {
-                ffi::duckdb_close(&mut self.database);
-            }
+        }
+    }
+}
+
+impl Drop for RemoteEngine {
+    fn drop(&mut self) {
+        self.control.disconnect();
+
+        if !self.database.is_null() {
+            // SAFETY: the last owner is closing the database after the last
+            // session and the control connection have disconnected.
+            unsafe { ffi::duckdb_close(&mut self.database) }
         }
     }
 }

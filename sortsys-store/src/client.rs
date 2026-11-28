@@ -9,7 +9,9 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Semaphore;
 
 use super::{
-    MAX_CIPHERTEXT_BYTES, QuackConfig, StoreError, content_id, remote::Remote, tenant_id, valid_id,
+    MAX_CIPHERTEXT_BYTES, QuackConfig, StoreError, content_id,
+    remote::{REMOTE_CONNECTIONS, Remote, RemoteEngine, Session},
+    tenant_id, valid_id,
 };
 
 mod reads;
@@ -25,6 +27,7 @@ struct Inner {
     http: reqwest::Client,
     slots: Arc<Semaphore>,
     connections: Mutex<Vec<Remote>>,
+    remote_engine: Arc<Mutex<Option<RemoteEngine>>>,
     tenants: Mutex<HashSet<String>>,
     reads: Mutex<reads::ReadQueue>,
 }
@@ -102,8 +105,9 @@ impl CipherStore {
         Ok(Self(Arc::new(Inner {
             config,
             http,
-            slots: Arc::new(Semaphore::new(4)),
+            slots: Arc::new(Semaphore::new(REMOTE_CONNECTIONS)),
             connections: Mutex::new(Vec::new()),
+            remote_engine: Arc::default(),
             tenants: Mutex::new(HashSet::new()),
             reads: Mutex::default(),
         })))
@@ -146,7 +150,7 @@ impl CipherStore {
     }
     async fn connection<T: Send + 'static>(
         &self,
-        operation: impl FnOnce(&mut Remote) -> Result<T, StoreError> + Send + 'static,
+        operation: impl FnOnce(&mut Session) -> Result<T, StoreError> + Send + 'static,
     ) -> Result<T, StoreError> {
         let permit = self
             .0
@@ -165,9 +169,9 @@ impl CipherStore {
                 .pop();
             let mut connection = match cached {
                 Some(connection) => connection,
-                None => Remote::open(&inner.config)?,
+                None => Remote::open(Arc::clone(&inner.remote_engine), &inner.config)?,
             };
-            let result = operation(&mut connection);
+            let result = operation(&mut connection.session);
             if result.is_ok() {
                 inner
                     .connections
