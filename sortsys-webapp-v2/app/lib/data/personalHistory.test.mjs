@@ -110,23 +110,35 @@ test("visits, quick actions and dashboard pins share the encrypted personal area
   }
 }, fixtureTimeout(30_000));
 
-test("warm dashboard history reads finish while unrelated data work is pending", async () => {
+test("warm dashboard and GAEB views finish while unrelated data work is pending", async () => {
   const f = await fixture();
   const lease = acquireDataRuntime(f.client, f.controller.signal);
+  const preferences = createProtectedPreferences(
+    f.client,
+    f.controller.signal,
+    duckDriver,
+  );
   const entered = Promise.withResolvers();
   const release = Promise.withResolvers();
   let holder;
   let reads;
   let timer;
 
-  const history = () =>
+  const personalViews = () =>
     Promise.all([
       f.store.query("personalization.visits.list", { limit: 30 }),
       f.store.query("personalization.actions.list", { limit: 100 }),
       f.store.query("personalization.dashboard.pins.get", {}),
+      preferences.get(),
     ]);
 
   try {
+    const savedView = { ...DEFAULT_GAEB_VIEW, outlineWidth: 400 };
+    await f.seed(gaebViewCollection("user:1"), gaebViewObject("user:1"), {
+      format: "sortsys-preferences-v1",
+      subject: "user:1",
+      view: savedView,
+    });
     await f.store.mutate("personalization.visits.append", {
       path: "/projects/3",
     });
@@ -135,10 +147,11 @@ test("warm dashboard history reads finish while unrelated data work is pending",
       label: "Angebot erstellen",
     });
     await f.store.mutate("personalization.dashboard.pins.pin", pin("3"));
-    const expected = await history();
+    const expected = await personalViews();
     expect(expected[0][0]?.path).toBe("/projects/3");
     expect(expected[1][0]?.actionId).toBe("offers.create");
     expect(expected[2]).toEqual([pin("3")]);
+    expect(expected[3]).toEqual(savedView);
 
     holder = lease.runtime.read([], async () => {
       entered.resolve();
@@ -147,10 +160,10 @@ test("warm dashboard history reads finish while unrelated data work is pending",
     await entered.promise;
 
     const rpcCount = f.calls.length;
-    reads = history();
+    reads = personalViews();
     const deadline = new Promise((_, reject) => {
       timer = setTimeout(() => {
-        reject(new Error("Dashboard history waited for unrelated data"));
+        reject(new Error("Personal views waited for unrelated data"));
       }, 2_000);
     });
     expect(await Promise.race([reads, deadline])).toEqual(expected);
@@ -158,6 +171,8 @@ test("warm dashboard history reads finish while unrelated data work is pending",
       "auth.sessionInfo",
       "auth.sessionInfo",
       "auth.sessionInfo",
+      "auth.sessionInfo",
+      "zerotrust.domains.list",
     ]);
 
     release.resolve();
@@ -166,15 +181,16 @@ test("warm dashboard history reads finish while unrelated data work is pending",
     await f.store.mutate("personalization.dashboard.pins.unpin", {
       path: "/projects/3",
     });
-    expect((await history())[2]).toEqual([]);
+    expect((await personalViews())[2]).toEqual([]);
 
     lockCryptoSession();
-    await expect(history()).rejects.toThrow();
+    await expect(personalViews()).rejects.toThrow();
   } finally {
     clearTimeout(timer);
     release.resolve();
     await holder;
     await reads?.catch(() => undefined);
+    preferences.close();
     f.store.close();
     lease.close();
   }

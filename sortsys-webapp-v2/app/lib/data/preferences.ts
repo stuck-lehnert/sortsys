@@ -108,6 +108,8 @@ export function createProtectedPreferences(
         [selected],
         (view) =>
           view.documents(selected)[0]?.value.view ?? { ...DEFAULT_GAEB_VIEW },
+        undefined,
+        { batchDirectory: true },
       );
       lease.live();
       return value;

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DEFAULT_GAEB_VIEW, type GaebViewPreferences } from "@sortsys/gaeb";
+import { createSerialQueue } from "@sortsys/zerotrust";
 import { client, projectFiles } from "~/lib/client";
 import { uiText } from "~/lib/i18n";
 import { useProtectedDataContext } from "./useProtectedDataContext";
@@ -18,41 +19,42 @@ export function useGaebViewPreferences(retry: number) {
   const latest = useRef<PendingView | undefined>(undefined);
   const pending = useRef<PendingView | undefined>(undefined);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const queue = useRef(Promise.resolve());
+  const [queue] = useState(createSerialQueue);
+
   const flush = useCallback(() => {
     clearTimeout(timer.current);
     const entry = pending.current;
-    if (!entry || entry.context !== context) return queue.current;
+    if (!entry || entry.context !== context) return queue.drained();
+
     pending.current = undefined;
     const active = () => !context.aborted && projectFiles.context() === context;
-    if (!active()) return queue.current;
-    queue.current = queue.current
-      .then(async () => {
-        if (!active()) return;
+    if (!active()) return queue.drained();
+
+    return queue.run(async () => {
+      if (!active()) return;
+
+      try {
         const [, failure] = await client.mutate(
           "personalization.gaebView.set",
           entry.value,
         );
-        if (!active()) return;
-        if (failure) {
-          if (latest.current !== entry) return;
-          pending.current ??= entry;
-          setError(
-            uiText(
-              "Die Ansichtseinstellungen konnten nicht gespeichert werden.",
-              "View preferences could not be saved.",
-            ),
-          );
-        } else setError("");
-      })
-      .catch(() => {
-        if (active() && latest.current === entry) {
-          pending.current ??= entry;
-          setError(uiText("Die Ansichtseinstellungen konnten nicht gespeichert werden.", "View preferences could not be saved."));
-        }
-      });
-    return queue.current;
-  }, [context]);
+        if (failure) throw failure;
+
+        if (active()) setError("");
+      } catch {
+        if (!active() || latest.current !== entry) return;
+
+        pending.current ??= entry;
+        setError(
+          uiText(
+            "Die Ansichtseinstellungen konnten nicht gespeichert werden.",
+            "View preferences could not be saved.",
+          ),
+        );
+      }
+    });
+  }, [context, queue]);
+
   useEffect(() => {
     let active = true;
     setPreferences(null); setError(""); latest.current = undefined; pending.current = undefined;
