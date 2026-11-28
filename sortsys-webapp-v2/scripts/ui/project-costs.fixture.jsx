@@ -1,16 +1,18 @@
 import React from "react";
 import { Observable } from "rxjs";
-import { MemoryRouter, Outlet, Route, Routes } from "react-router";
+import { MemoryRouter, Route, Routes } from "react-router";
 import { I18nProvider } from "../../app/lib/i18n";
 import { client } from "../../app/lib/client";
 import { MyModalsProvider } from "../../app/hooks/useMyModals";
 import { SessionInfoProvider } from "../../app/hooks/useSessionInfo";
 import { createContentAccess } from "../../app/lib/data/menuAccess";
+import { deliveryCollection } from "../../app/lib/data/deliveryNoteData";
 import { projectCollection } from "../../app/lib/data/projectData";
 import { financialCollection } from "../../app/lib/data/projectFinancialData";
 import { protectedTenant } from "../../app/lib/data/testing/protectedTenant.mjs";
 import ProjectCostsOverview from "../../app/routes/(shell)/projects.costs";
 import ProjectDetailCosts from "../../app/routes/(shell)/projects.$id.costs";
+import ProjectDetailShell from "../../app/routes/(shell)/projects.$id.shell";
 
 export function showCostOverview(root) {
   const rows = [
@@ -61,12 +63,12 @@ export function showCostOverview(root) {
 
 export async function showCostDetail(
   root,
-  { pending = false, labor = false } = {},
+  { pending = false, labor = false, withDeliveryNote = false } = {},
 ) {
-  const tenant = await protectedTenant(
-    [projectCollection("1"), financialCollection("1", "invoice")],
-    () => ["read"],
-  );
+  const areas = [projectCollection("1"), financialCollection("1", "invoice")];
+  if (withDeliveryNote) areas.push(deliveryCollection("1"));
+
+  const tenant = await protectedTenant(areas, () => ["read"]);
   const controller = new AbortController();
   const access = createContentAccess(tenant.client, () => controller.signal);
   const raw = {
@@ -87,10 +89,13 @@ export async function showCostDetail(
   };
   const day = new Date("2026-02-02T12:00:00Z");
   const emptyBucket = { baseCost: 0, overheadCost: 0, totalCost: 0 };
+  const deliveryNotes = withDeliveryNote
+    ? [{ noteId: "1", autoId: 1, effectiveTimestamp: day, totalCost: 0 }]
+    : [];
   const costs = {
     offers: [],
     invoices: [],
-    deliveryNotes: [],
+    deliveryNotes,
     products: [],
     specialRecords: [],
     toolTrackings: [],
@@ -158,8 +163,19 @@ export async function showCostDetail(
     };
   }
 
+  const project = { id: "1", title: "Fenstersanierung" };
+  const reads = [];
   client.streamQuery = (path) =>
     new Observable((subscriber) => {
+      reads.push(path);
+      if (path === "projects.get") {
+        subscriber.next([project, null]);
+        return;
+      }
+      if (path === "deliveryNotes.list") {
+        subscriber.next([deliveryNotes.map(({ noteId }) => ({ id: noteId })), null]);
+        return;
+      }
       if (path !== "projects.costs.get")
         throw new Error(`Unexpected project-cost detail query: ${path}`);
       if (labor) subscriber.next([costs, null]);
@@ -174,22 +190,16 @@ export async function showCostDetail(
   const retried = [];
   client.invalidateCascading = async (path) => retried.push(path);
   window.cryptoFixture.costRetries = () => retried;
-  function ProjectContext() {
-    return (
-      <Outlet context={{ project: { id: "1", title: "Fenstersanierung" } }} />
-    );
-  }
+  window.cryptoFixture.costReads = () => reads;
+
   root.render(
     <I18nProvider>
       <MemoryRouter initialEntries={["/projects/1/costs"]}>
         <SessionInfoProvider sessionClient={raw} access={access}>
           <MyModalsProvider>
             <Routes>
-              <Route element={<ProjectContext />}>
-                <Route
-                  path="/projects/1/costs"
-                  element={<ProjectDetailCosts />}
-                />
+              <Route path="/projects/:id" element={<ProjectDetailShell />}>
+                <Route path="costs" element={<ProjectDetailCosts />} />
               </Route>
             </Routes>
           </MyModalsProvider>

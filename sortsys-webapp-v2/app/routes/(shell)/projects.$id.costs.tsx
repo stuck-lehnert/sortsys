@@ -1,6 +1,7 @@
 import { showCommercialWorkspace } from "~/modals/commercial";
 import { uiText } from "~/lib/i18n";
 import { useOutletContext } from "react-router";
+import type { QueryOutput, RpcClientError } from "@sortsys/v2-client";
 import { AttrList } from "~/components/AttrList";
 import { MyButton } from "~/components/MyButton";
 import { MyCallout } from "~/components/MyCallout";
@@ -9,7 +10,6 @@ import { MyExpandable } from "~/components/MyExpandable";
 import { MyLink } from "~/components/MyLink";
 import { MyTable, type MyTableColumn } from "~/components/MyTable";
 import { useState } from "react";
-import { useClientStream } from "~/hooks/useClientStream";
 import { useMyModals } from "~/hooks/useMyModals";
 import { useSessionInfo } from "~/hooks/useSessionInfo";
 import { useShortcut } from "~/hooks/useShortcut";
@@ -92,7 +92,11 @@ function GainOrLossText({
 }
 
 export default function ProjectDetailCosts() {
-  const { project } = useOutletContext<{ project: Project }>();
+  const { project, costs, costsError } = useOutletContext<{
+    project: Project;
+    costs: QueryOutput<"projects.costs.get"> | null;
+    costsError: RpcClientError | null;
+  }>();
   const modals = useMyModals();
   const sessionInfo = useSessionInfo();
   const financialAccess = (
@@ -105,10 +109,6 @@ export default function ProjectDetailCosts() {
       action,
     );
 
-  const [costs, costsError] = useClientStream(
-    () => client.streamQuery("projects.costs.get", { projectId: project.id }),
-    [project.id],
-  );
   const [isPdfExporting, setIsPdfExporting] = useState(false);
   const [pdfExportErr, setPdfExportErr] = useState<string | null>(null);
 

@@ -88,12 +88,23 @@ function ProjectDetail({ id }: { id: string }) {
         : from([[null, null] as [null, null]]),
     [id, canReadProject],
   );
-  const [deliveryNotes] = useClientStream(
+  const readCosts = isCostsTab && canReadProject && !err && project?.id === id;
+  const [costs, costsError] = useClientStream(
     () =>
-      canReadDeliveryNotes
+      readCosts
+        ? client.streamQuery("projects.costs.get", { projectId: id })
+        : from([[null, null] as [null, null]]),
+    [id, readCosts],
+  );
+
+  // The export is also available when the full cost calculation is not.
+  const readExportNotes = readCosts && canReadDeliveryNotes && costsError !== null;
+  const [exportNotes] = useClientStream(
+    () =>
+      readExportNotes
         ? client.streamQuery("deliveryNotes.list", { projectId: id })
         : from([[null, null] as [null, null]]),
-    [id, canReadDeliveryNotes],
+    [id, readExportNotes],
   );
   const [regieReports, regieReportsError] = useClientStream(
     () =>
@@ -188,7 +199,8 @@ function ProjectDetail({ id }: { id: string }) {
   const archivedAt =
     (project as any).archivedAt ?? (project as any).archivedSince ?? null;
   const hasRegieReports = (regieReports?.length ?? 0) > 0;
-  const hasDeliveryNotes = (deliveryNotes?.length ?? 0) > 0;
+  const exportableNotes = costsError ? exportNotes : costs?.deliveryNotes;
+  const hasDeliveryNotes = (exportableNotes?.length ?? 0) > 0;
 
   return (
     <>
@@ -376,7 +388,7 @@ function ProjectDetail({ id }: { id: string }) {
       )}
 
       <TabbedOutlet scope="project.content" tabs={tabs}>
-        <Outlet context={{ project, regieReports, regieReportsError }} />
+        <Outlet context={{ project, costs, costsError, regieReports, regieReportsError }} />
       </TabbedOutlet>
     </>
   );

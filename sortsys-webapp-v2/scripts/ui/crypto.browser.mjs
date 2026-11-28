@@ -4930,6 +4930,25 @@ test("project-cost detail indicates a pending response instead of an empty view"
   }
 });
 
+test("project-cost detail only reads a separate delivery list when the calculation fails", async () => {
+  for (const labor of [true, false]) {
+    const { context, page } = await open();
+    try {
+      await page.evaluate((labor) =>
+        window.cryptoFixture.showCostDetail({ labor, withDeliveryNote: true }), labor);
+      await page.getByRole("button", { name: "Aktionen", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Lieferscheine Excel (Zeitraum)", exact: true })
+        .waitFor();
+
+      const reads = await page.evaluate(() => window.cryptoFixture.costReads());
+      assert.equal(reads.filter((path) => path === "projects.costs.get").length, 1);
+      assert.equal(reads.filter((path) => path === "deliveryNotes.list").length, labor ? 0 : 1);
+    } finally {
+      await context.close();
+    }
+  }
+});
+
 test("project-cost detail shows both labor groups with their member links and costs", async () => {
   const { context, page } = await open();
   try {
