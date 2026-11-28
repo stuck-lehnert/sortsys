@@ -472,6 +472,8 @@ export function showCreateDeliveryNoteModal(
 export function showModifyDeliveryNoteModal(modals: MyModalsInterface, note: DeliveryNote) {
   const quantities = deliveryCollection(note.projectId);
   const pricing = deliveryCollection(note.projectId, true);
+  let readyToSave = false;
+
   modals.showForm({
     content: ({ context }) => {
       const session = useSessionInfo();
@@ -479,6 +481,9 @@ export function showModifyDeliveryNoteModal(modals: MyModalsInterface, note: Del
       const canWritePrices = session.canAccess(pricing.scope, pricing.facet, "update");
       const canMove = !!note.revision && canSeePrices && canWritePrices &&
         session.canAccess(quantities.scope, quantities.facet, "update");
+      const [phase, setPhase] = useState<
+        "loading" | "initializing" | "ready" | "failed"
+      >("loading");
       const [recordIds, setRecordIds] = useState<string[]>([]);
       const [specialRecordIds, setSpecialRecordIds] = useState<string[]>([]);
       const createEntityAction = useCreateEntityAction(modals);
@@ -489,8 +494,87 @@ export function showModifyDeliveryNoteModal(modals: MyModalsInterface, note: Del
         unit: string | null;
       }>>({}).current;
       const initialSpecialRecordValues = useRef<Record<string, SpecialLineValues>>({}).current;
+      const initialProject = useRef<{
+        access: AbortSignal;
+        option: ReturnType<typeof deliveryProjectOption>;
+      } | null>(null);
 
       const forceUpdate = useForceUpdate();
+      readyToSave = phase === "ready";
+
+      useEffect(() => {
+        let active = true;
+        const access = contentAccess.context();
+        const productIds = [...new Set(note.records.map((record) => record.productId))];
+
+        const products = mapConcurrent(productIds, 4, async (id) => {
+          const [product] = await client.query(
+            "products.get",
+            { id },
+            { strategy: "cache-first" },
+          );
+          return [id, product] as const;
+        });
+        const projects = canMove ? deliveryProjectOptions("", true, note.projectId) : [];
+
+        void Promise.all([products, projects]).then(([items, [option]]) => {
+          if (!active) return;
+
+          if (option) initialProject.current = { access, option };
+
+          const productsById = new Map(items);
+          const recordIdList = note.records.map((record) => {
+            const id = record.id ?? generateId();
+            const product = productsById.get(record.productId) ?? null;
+            const [amount, unit] = product
+              ? quantityInUnit(product, record.quantity, record.unit)
+              : [record.quantity, null];
+            initialRecordValues[id] = { product, amount, unit };
+            return id;
+          });
+
+          const specialRecordIdList = note.specialRecords.map((record) => {
+            const id = record.id;
+            initialSpecialRecordValues[id] = {
+              name: record.name,
+              unit: record.unit,
+              amount: record.amount,
+              pricePerUnit: record.pricePerUnit ?? null,
+            };
+            return id;
+          });
+
+          setRecordIds(recordIdList);
+          setSpecialRecordIds(specialRecordIdList);
+          setPhase("initializing");
+        }).catch(() => {
+          if (active) setPhase("failed");
+        });
+
+        return () => {
+          active = false;
+        };
+      }, []);
+
+      if (phase === "loading") {
+        return (
+          <p role="status">
+            {uiText("Lieferschein wird geladen …", "Loading delivery note…")}
+          </p>
+        );
+      }
+
+      if (phase === "failed") {
+        return (
+          <MyCallout
+            kind="warning"
+            title={uiText(
+              "Lieferschein konnte nicht geladen werden.",
+              "Delivery note could not be loaded.",
+            )}
+          />
+        );
+      }
 
       return (
         <>
@@ -511,65 +595,24 @@ export function showModifyDeliveryNoteModal(modals: MyModalsInterface, note: Del
               context.setValues({
                 [prefix + "amount"]: initial.amount,
                 ...(initial.product ? { [prefix + "product"]: [initial.product] } : {}),
+                ...(initial.unit ? { [prefix + "unit"]: initial.unit } : {}),
               });
-              if (initial.unit) {
-                window.setTimeout(
-                  () => context.setValues({ [prefix + "unit"]: initial.unit }),
-                  0,
-                );
-              }
             }}
           />
 
           <NotifyLoaded
-            onLoad={async () => {
+            onLoad={() => {
               context.setValues({ comment: note.comment ?? "" });
 
-              async function prefillProject() {
-                if (!canMove) return;
-
-                const [project] = await deliveryProjectOptions("", true, note.projectId);
-                if (project) context.setValues({ project: [project] });
+              const project = initialProject.current;
+              if (
+                canMove && project && !project.access.aborted &&
+                project.access === contentAccess.context()
+              ) {
+                context.setValues({ project: [project.option] });
               }
 
-              const productIds = new Set(note.records.map((record) => record.productId));
-              const [products] = await Promise.all([
-                mapConcurrent([...productIds], 4, async (id) => {
-                  const [product] = await client.query(
-                    "products.get",
-                    { id },
-                    { strategy: "cache-first" },
-                  );
-                  return [id, product] as const;
-                }),
-                prefillProject(),
-              ]);
-
-              const productsById = new Map(products);
-              const recordIdList = note.records.map((record) => {
-                const id = record.id ?? generateId();
-                const product = productsById.get(record.productId) ?? null;
-                const [amount, unit] = product
-                  ? quantityInUnit(product, record.quantity, record.unit)
-                  : [record.quantity, null];
-                initialRecordValues[id] = { product, amount, unit };
-                return id;
-              });
-
-              const specialRecordIdList: string[] = [];
-              note.specialRecords?.forEach((record) => {
-                const id = record.id;
-                specialRecordIdList.push(id);
-                initialSpecialRecordValues[id] = {
-                  name: record.name,
-                  unit: record.unit,
-                  amount: record.amount,
-                  pricePerUnit: record.pricePerUnit ?? null,
-                };
-              });
-
-              setRecordIds(recordIdList);
-              setSpecialRecordIds(specialRecordIdList);
+              setPhase("ready");
             }}
           />
         </>
@@ -681,6 +724,7 @@ export function showModifyDeliveryNoteModal(modals: MyModalsInterface, note: Del
       modalHeading: uiText("Lieferschein bearbeiten"),
       modalLabel: `#${note.autoId}`,
       primaryButtonText: uiText("Speichern"),
+      primaryButtonDisabled: !readyToSave,
     }),
   });
 }

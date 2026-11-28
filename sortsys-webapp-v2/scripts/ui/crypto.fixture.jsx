@@ -305,6 +305,10 @@ window.cryptoFixture = {
     const { showCommonCosts } = await import("./common-costs.fixture.jsx");
     await showCommonCosts(root, options);
   },
+  async showDeliveryEdit() {
+    const { showDeliveryEdit } = await import("./delivery-edit.fixture.jsx");
+    await showDeliveryEdit(root);
+  },
   async showSharedActivity(options) {
     const { showSharedActivity } =
       await import("./shared-activity.fixture.jsx");
