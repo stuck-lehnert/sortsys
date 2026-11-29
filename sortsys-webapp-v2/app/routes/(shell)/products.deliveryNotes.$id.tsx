@@ -37,23 +37,11 @@ import {
   showDeleteDeliveryNoteModal,
   showModifyDeliveryNoteModal,
 } from "~/modals/deliveryNotes";
-import { deliverBlob, type BlobTarget, upmatchUnit } from "~/lib/utils";
+import { deliverBlob, quantityInUnit, type BlobTarget } from "~/lib/utils";
 import { prepareExcelExport } from "~/lib/officeExports";
 import { workbookSections } from "~/lib/workbookSections";
 import { readExportReferences } from "~/lib/exportReferences";
 import { deliveryCollection } from "~/lib/data/deliveryNoteData";
-
-function quantityInUnit(
-  product: NonNullable<QueryResult<"products.get">>,
-  baseQuantity: number,
-  unit: string | null | undefined,
-): [number, string] {
-  if (!unit) return upmatchUnit(product, baseQuantity);
-  if (unit === product.baseUnit) return [baseQuantity, unit];
-  const factor = product.otherUnits?.[unit];
-  if (!factor) return upmatchUnit(product, baseQuantity);
-  return [baseQuantity / factor, unit];
-}
 
 function indexProductCosts(costs: QueryResult<"deliveryNotes.costs.get"> | null | undefined) {
   const byRecord = new Map<string, number | null>();

@@ -28,7 +28,7 @@ import {
   type DeliveryNotePrefill,
 } from "~/lib/data/deliveryScanPrefill";
 import { Icons } from "~/lib/icons";
-import { generateId, parseFloatCustom, upmatchUnit } from "~/lib/utils";
+import { generateId, parseFloatCustom, quantityInUnit } from "~/lib/utils";
 import type { DeliveryNote, Product, Project } from "~/type-helpers";
 
 function DeliveryProjectPicker({
@@ -94,14 +94,6 @@ function DeliveryProjectPicker({
       }}
     />
   );
-}
-
-function quantityInUnit(product: Product, baseQuantity: number, unit: string | null | undefined): [number, string | null] {
-  if (!unit) return upmatchUnit(product, baseQuantity);
-  if (unit === product.baseUnit) return [baseQuantity, unit];
-  const factor = product.otherUnits?.[unit];
-  if (!factor) return upmatchUnit(product, baseQuantity);
-  return [baseQuantity / factor, unit];
 }
 
 type LineIds = [ids: string[], setIds: Dispatch<SetStateAction<string[]>>];

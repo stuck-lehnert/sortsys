@@ -74,7 +74,12 @@ export function endOfDay(date: Date) {
   return newDate;
 }
 
-export function upmatchUnit(product: Product, inBaseUnits: number): [number, string] {
+type ProductUnits = Pick<Product, "baseUnit" | "otherUnits">;
+
+export function upmatchUnit(
+  product: ProductUnits,
+  inBaseUnits: number,
+): [number, string] {
   if (!product || !inBaseUnits || isNaN(inBaseUnits)) {
     return [inBaseUnits, product?.baseUnit ?? ''];
   }
@@ -92,4 +97,19 @@ export function upmatchUnit(product: Product, inBaseUnits: number): [number, str
   }
 
   return [inBaseUnits, product.baseUnit];
+}
+
+export function quantityInUnit(
+  product: ProductUnits,
+  baseQuantity: number,
+  unit: string | null | undefined,
+): [number, string] {
+  if (!unit) return upmatchUnit(product, baseQuantity);
+
+  if (unit === product.baseUnit) return [baseQuantity, unit];
+
+  const factor = product.otherUnits?.[unit];
+  if (factor) return [baseQuantity / factor, unit];
+
+  return upmatchUnit(product, baseQuantity);
 }
