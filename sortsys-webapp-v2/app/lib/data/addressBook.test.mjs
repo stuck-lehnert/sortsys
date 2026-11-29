@@ -150,7 +150,9 @@ test("offer labels share the first verified load and warm customer names do not 
     });
     announceDataChanges(client, new Set([CUSTOMER_COLLECTION.domain]));
 
-    expect(await directory.customerNames([customerId])).toEqual(new Map());
+    expect(await directory.customerNames([customerId])).toEqual(
+      new Map([[customerId, null]]),
+    );
   } finally {
     clearTimeout(timeout);
     release.resolve();
@@ -341,6 +343,58 @@ test("address details and forward links open only the selected objects", async (
     });
   } finally {
     store.close();
+    lockCryptoSession();
+  }
+}, fixtureTimeout(30_000));
+
+test("project conversion clears an absent customer reference only from a readable directory", async () => {
+  const area = CUSTOMER_COLLECTION;
+  const { client, seed } = await protectedTenant([area], () => ["read"]);
+  const directory = createProtectedAddressBook(client, new AbortController().signal, duckDriver);
+  const address = {
+    streetAddress: "Musterstraße 12",
+    city: "Nürnberg",
+    country: null,
+    zip: null,
+  };
+  const value = customer();
+  value.row.values.address = JSON.stringify(address);
+
+  try {
+    await seed(area, "customer:34", value);
+    const current = await directory.customerReferenceForProject("34");
+    expect(current).toEqual({
+      customerId: "34",
+      address,
+      head: { domain: area.domain, sequence: expect.any(String) },
+    });
+
+    await seed(area, "customer:34", { ...value, row: null, links: [] });
+    await directory.refresh();
+    const deleted = await directory.customerReferenceForProject("34");
+    expect(deleted).toEqual({
+      customerId: null,
+      address: null,
+      head: { domain: area.domain, sequence: expect.any(String) },
+    });
+    expect(deleted.head.sequence).not.toBe(current.head.sequence);
+
+    expect(await directory.customerReferenceForProject("35")).toEqual(deleted);
+  } finally {
+    directory.close();
+    lockCryptoSession();
+  }
+}, fixtureTimeout(30_000));
+
+test("a directory without read access cannot clear a project customer reference", async () => {
+  const { client } = await protectedTenant([CUSTOMER_COLLECTION], () => []);
+  const directory = createProtectedAddressBook(client, new AbortController().signal, duckDriver);
+
+  try {
+    await expect(directory.customerReferenceForProject("34")).rejects.toThrow();
+    await expect(directory.customerNames(["34"])).rejects.toThrow();
+  } finally {
+    directory.close();
     lockCryptoSession();
   }
 }, fixtureTimeout(30_000));

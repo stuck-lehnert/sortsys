@@ -518,14 +518,18 @@ export function createProtectedAddressBook(
     close: lease.close,
     async customerNames(
       ids: readonly string[],
-    ): Promise<ReadonlyMap<string, string>> {
+    ): Promise<ReadonlyMap<string, string | null>> {
       lease.live();
 
       const selected = addressObjects("customers", ids);
       const names = await runtime.read(
         [selected],
         (view) => {
-          const result = new Map<string, string>();
+          if (!view.can(selected, "read")) throw new InvalidProtectedData();
+
+          const result = new Map<string, string | null>(
+            ids.map((id) => [id, null]),
+          );
 
           for (const { value } of view.documents(selected)) {
             if (value.row) {
@@ -562,6 +566,32 @@ export function createProtectedAddressBook(
           throw new InvalidProtectedData();
 
         return view.head(selected);
+      });
+      lease.live();
+      return result;
+    },
+    async customerReferenceForProject(id: string): Promise<{
+      customerId: string | null;
+      address: Customer["address"];
+      head: { domain: string; sequence: string };
+    }> {
+      lease.live();
+      const selection = addressObjects("customers", [id]);
+      runtime.revalidate();
+
+      const result = await runtime.read([selection], (view) => {
+        if (!view.can(selection, "read")) throw new InvalidProtectedData();
+
+        // The current read omits deleted records. Only absence in a readable
+        // collection may clear the link; retain its head for the joint write.
+        const value = view.documents(selection)[0]?.value;
+        const customer = value?.row ? wire({ ...value, row: value.row }) : null;
+
+        return {
+          customerId: customer?.id ?? null,
+          address: customer?.address ?? null,
+          head: view.head(selection),
+        };
       });
       lease.live();
       return result;

@@ -653,7 +653,7 @@ export function createProtectedCommercial(
     current: ReturnType<typeof wireCommercialCase>,
     visible: ReadonlySet<string>,
     projectTitles: ReadonlyMap<string, string>,
-    customerNames: ReadonlyMap<string, string>,
+    customerNames: ReadonlyMap<string, string | null>,
   ) {
     const customerId = visibleCustomerId(current.customerId, visible);
     const customerName = customerId ? customerNames.get(customerId) : null;
@@ -667,6 +667,8 @@ export function createProtectedCommercial(
 
     return {
       ...current,
+      customerId:
+        customerId && customerName === null ? null : current.customerId,
       customerName,
       projectTitle,
     };
@@ -719,7 +721,7 @@ export function createProtectedCommercial(
       const visibleId = visibleCustomerId(customerId, basis.visible);
       if (visibleId) ids.add(visibleId);
     }
-    if (!ids.size) return new Map<string, string>();
+    if (!ids.size) return new Map<string, string | null>();
 
     const names = await (await directory()).customerNames([...ids]);
     if ([...ids].some((id) => !names.has(id))) throw new InvalidProtectedData();
@@ -2331,23 +2333,18 @@ export function createProtectedCommercial(
       }
       before.set(current.parentCaseId, parent);
     }
-    const book = await directory();
-    let address: QueryResult<"customers.get">["address"] = null;
-    if (current.customerId) {
-      guards.push(await book.references("customers", [current.customerId]));
-      address = (
-        (await book.query("customers.get", {
-          id: current.customerId,
-        })) as QueryResult<"customers.get">
-      ).address;
-    }
+    const customer = current.customerId
+      ? await (await directory()).customerReferenceForProject(current.customerId)
+      : null;
+    if (customer) guards.push(customer.head);
+
     const prepared = await (
       await projects()
     ).prepareCreate(
       {
         title: current.title,
-        customerId: current.customerId,
-        address,
+        customerId: customer?.customerId ?? null,
+        address: customer?.address ?? null,
         orderReceivedAt: current.acceptedAt,
       },
       {
