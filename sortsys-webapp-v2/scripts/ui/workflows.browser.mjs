@@ -5573,26 +5573,43 @@ test("delivery note detail shows product costs when they arrive without pricing 
 });
 
 test("the delivery note form offers authorized project changes and keeps quantity-only edits available", async () => {
-  const source = { id: "c", title: "Baustelle Nord", finishedAt: null };
-  const target = { id: "f", title: "Werkstatt Süd", finishedAt: null };
-  api.respond("projects.get", source);
-  api.respond("projects.list", (input) => input.search === "werkstatt" ? [target] : [source, target]);
+  const source = { id: "c", title: "Baustelle Nord" };
+  const target = { id: "f", title: "Werkstatt Süd" };
+  api.respond("fixture.deliveryProjects.options", ({ id, move, search }) => {
+    assert.equal(move, true);
+    if (id === source.id) return [source];
+
+    return search.toLowerCase() === "werkstatt" ? [target] : [source, target];
+  });
+  api.respond("deliveryNotes.update", ({ id }) => ({ id }));
+
   await openApplication("/fixtures/forms", "de");
   await page.getByRole("button", { name: "Edit delivery note", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Lieferschein bearbeiten" });
-  await dialog.getByText(source.title, { exact: true }).waitFor();
+  await dialog.getByText("00000012 · Baustelle Nord", { exact: true }).waitFor();
   await dialog.getByRole("button", { name: "Auswahl entfernen" }).click();
   await dialog.getByRole("combobox", { name: "Projekt" }).fill("Werkstatt");
-  await page.getByRole("option", { name: target.title }).click();
-  await dialog.getByText(target.title, { exact: true }).waitFor();
+  await page.getByRole("option", { name: "00000015 · Werkstatt Süd", exact: true }).click();
+  await dialog.getByText("00000015 · Werkstatt Süd", { exact: true }).waitFor();
+  await dialog.getByRole("button", { name: "Speichern", exact: true }).click();
+  await dialog.waitFor({ state: "hidden" });
+
+  const writes = api.requests.filter(({ path }) => path === "deliveryNotes.update");
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].input.data.projectId, target.id);
 
   api.setRoles(["manage:deliveryNotes"]);
   await openApplication("/fixtures/forms", "de");
+  const optionRequests = () =>
+    api.requests.filter(({ path }) => path === "fixture.deliveryProjects.options").length;
+  const reads = optionRequests();
   await page.getByRole("button", { name: "Edit delivery note", exact: true }).click();
   const comment = dialog.getByRole("textbox", { name: "Kommentar" });
   await comment.fill("Korrigierter Kommentar");
+
   assert.equal(await comment.inputValue(), "Korrigierter Kommentar");
   assert.equal(await dialog.getByText("Projekt", { exact: true }).count(), 0);
+  assert.equal(optionRequests(), reads);
 });
 
 test("project editing leaves unreadable and pending assignments untouched", async () => {
@@ -8837,7 +8854,7 @@ test("added delivery-note products and special items focus the new field without
 });
 
 test("editing a delivery note loads distinct products together and keeps line order and units", async () => {
-  api.respond("projects.get", { id: "c", title: "Fixture project" });
+  api.respond("fixture.deliveryProjects.options", [{ id: "c", title: "Fixture project" }]);
   api.respond("products.get", ({ id }) => ({
     id,
     customId: id === "p" ? 1 : 2,
@@ -8885,7 +8902,7 @@ test("editing a delivery note loads distinct products together and keeps line or
 });
 
 test("editing a delivery note adds and removes special items without losing other entries", async () => {
-  api.respond("projects.get", { id: "c", title: "Fixture project" });
+  api.respond("fixture.deliveryProjects.options", [{ id: "c", title: "Fixture project" }]);
   await openApplication("/fixtures/forms", "en");
   await page.getByRole("button", { name: "Edit delivery note", exact: true }).click();
   const dialog = page.getByRole("dialog");

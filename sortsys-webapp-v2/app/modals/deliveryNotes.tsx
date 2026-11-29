@@ -19,7 +19,7 @@ import { useSessionInfo } from "~/hooks/useSessionInfo";
 import { useCreateEntityAction } from "~/hooks/useCreateEntityAction";
 import { useForceUpdate } from "~/hooks/useForceUpdate";
 import type { MyModalsInterface } from "~/hooks/useMyModals";
-import { client, contentAccess, deliveryProjectOptions } from "~/lib/client";
+import { client, contentAccess, deliveryProjects } from "~/lib/client";
 import { deliveryCollection } from "~/lib/data/deliveryNoteData";
 import { deliveryProjectOption } from "~/lib/data/deliveryProjectLabel";
 import { mapConcurrent } from "~/lib/data/runtime/concurrentReads";
@@ -50,7 +50,7 @@ function DeliveryProjectPicker({
   const [selectionAccess, setSelectionAccess] = useState(access);
   const selectionCurrent = selectionAccess === access && !access.aborted;
   const loadOptions = useCallback(
-    ({ query }: { query: string }) => deliveryProjectOptions(query, move),
+    ({ query }: { query: string }) => deliveryProjects.options(query, move),
     [move],
   );
 
@@ -522,7 +522,9 @@ export function showModifyDeliveryNoteModal(modals: MyModalsInterface, note: Del
           );
           return [id, product] as const;
         });
-        const projects = canMove ? deliveryProjectOptions("", true, note.projectId) : [];
+        const projects = canMove
+          ? deliveryProjects.options("", true, note.projectId)
+          : [];
 
         void Promise.all([products, projects]).then(([items, [option]]) => {
           if (!active) return;

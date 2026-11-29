@@ -2,6 +2,7 @@ import { createClient } from "@sortsys/v2-client";
 import { map, Observable } from "rxjs";
 import { base64, createAccountVault, createIdentity } from "@sortsys/zerotrust";
 import { acceptVault } from "../../app/lib/crypto/session";
+import { deliveryProjectOption } from "../../app/lib/data/deliveryProjectLabel";
 import { errorHttpStatus } from "../../app/lib/errorTelemetry";
 import {
   API_ENDPOINT,
@@ -9,6 +10,7 @@ import {
   client,
   contentAccess,
   dashboardPreferences,
+  deliveryProjects,
   gaebDocuments,
   organizationSettings,
   planningProjects,
@@ -90,6 +92,14 @@ export async function installPresentationClient() {
       }),
     );
   client.mutate = transport.mutate;
+  deliveryProjects.options = async (search, move, id) => {
+    const [options, error] = await transport.queryDynamic(
+      "fixture.deliveryProjects.options",
+      { search, move, id },
+    );
+    if (error) throw error;
+    return options.map(({ id, title }) => deliveryProjectOption(id, title));
+  };
   planningProjects.stream = (excluded) =>
     client.streamQuery("projects.list", { orderBy: "activity" }).pipe(
       map(([projects, error]) => {
