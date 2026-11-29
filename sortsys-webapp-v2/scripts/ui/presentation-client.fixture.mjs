@@ -12,6 +12,7 @@ import {
   gaebDocuments,
   organizationSettings,
   planningProjects,
+  projectFiles,
   templateAssets,
   reportClientError,
 } from "../../app/lib/client";
@@ -204,15 +205,23 @@ export async function installPresentationClient() {
         "settings.offerNumbering.set",
       ),
   });
-  gaebDocuments.open = async (caseId, id) => {
+  async function openGaebDocument(path, input, signal) {
+    signal?.throwIfAborted();
     const [session, error] = await transport.query(
-      "commercial.documents.get",
-      { caseId, id },
+      path,
+      input,
       { strategy: "network-only" },
     );
+    signal?.throwIfAborted();
     if (error) throw error;
     return session;
-  };
+  }
+
+  gaebDocuments.open = (caseId, id, signal) =>
+    openGaebDocument("commercial.documents.get", { caseId, id }, signal);
+  projectFiles.xmlDocument = (projectId, fileId, signal) =>
+    openGaebDocument("projects.files.xmlContent", { projectId, fileId }, signal);
+
   // These cases test layout and ordinary editing. Native protocol tests own
   // the encrypted live transport; dedicated live cases supply their own room.
   gaebDocuments.live = async (options) => {
