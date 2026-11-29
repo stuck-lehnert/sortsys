@@ -7,6 +7,8 @@ import { CUSTOMER_COLLECTION } from "../../app/lib/data/addressBook";
 import { createBusinessClient } from "../../app/lib/data/businessClient";
 import { required } from "../../app/lib/data/protectedObjects";
 import { duckDriver } from "../../app/lib/data/testing/duckDriver.mjs";
+import { cliGaebProcessor } from "../lib/gaebProcessor";
+import { gaebWorkflowXml } from "../test-live-gaeb-workflows";
 
 assert.equal(process.env.SORTSYS_DISPOSABLE_AUTH_TEST, "1");
 const endpoint = process.env.SORTSYS_AUTH_E2E_API;
@@ -134,3 +136,85 @@ assert.deepEqual(
   [...found.objectIds].sort(),
   offers.map(({ customerId }) => CUSTOMER_COLLECTION.prefix + customerId).sort(),
 );
+
+// An accepted offer must remain usable when the customer record is deleted.
+const workflow = createBusinessClient(owner, {
+  ...options,
+  gaebProcessor: cliGaebProcessor,
+});
+const title = "Angebot nach Kundenlöschung";
+
+try {
+  await signIn(owner, credentials);
+
+  const customer = await required(workflow.mutate("customers.create", {
+    name: "Ehemaliger Angebotskunde",
+    address: { streetAddress: "Musterstraße 12", city: "Nürnberg" },
+  }));
+  const offer = await required(workflow.mutate("commercial.cases.create", {
+    title,
+    kind: "offer",
+    customerId: customer.id,
+    scopeItemIds: [],
+  }));
+  await required(workflow.mutate("commercial.documents.create", {
+    caseId: offer.id,
+    purpose: "offer",
+    fileName: "Angebot.x84",
+    xml: gaebWorkflowXml("84"),
+    netAmount: "1776.00",
+    readOnly: false,
+  }));
+  await required(workflow.mutate("commercial.cases.transition", {
+    id: offer.id,
+    expectedStatus: "draft",
+    status: "sent",
+  }));
+  await required(workflow.mutate("commercial.cases.transition", {
+    id: offer.id,
+    expectedStatus: "sent",
+    status: "accepted",
+  }));
+
+  await required(workflow.mutate("customers.delete", { id: customer.id }));
+
+  const network = { strategy: "network-only" } as const;
+  const [, customerError] = await workflow.query("customers.get", { id: customer.id }, network);
+  assert.equal(customerError?.code, "NOT_FOUND");
+
+  const rows = await required(workflow.query("commercial.cases.overview", {
+    kind: "sales",
+    search: title,
+  }, network));
+  assert.deepEqual(rows.map(({ id, customerName }) => ({ id, customerName })), [
+    { id: offer.id, customerName: null },
+  ]);
+
+  const { case: accepted } = await required(
+    workflow.query("commercial.cases.get", { id: offer.id }, network),
+  );
+  assert.equal(accepted.status, "accepted");
+  assert.equal(accepted.customerId, null);
+  assert.equal(accepted.customerName, null);
+
+  const createProject = () =>
+    required(workflow.mutate("commercial.cases.createProject", { id: offer.id }));
+  const project = await createProject();
+  const root = await required(workflow.query("projects.get", { id: project.id }, network));
+  assert.equal(root.title, title);
+  assert.equal(root.customerId, null);
+  assert.equal(root.address, null);
+  assert.ok(root.orderReceivedAt);
+
+  const { case: linked } = await required(
+    workflow.query("commercial.cases.get", { id: offer.id }, network),
+  );
+  assert.equal(linked.projectId, project.id);
+  assert.deepEqual(await createProject(), project);
+} finally {
+  workflow.dispose();
+  await lockCryptoSession();
+  owner.setToken(null);
+}
+
+console.log("Accepted offer remained visible and could be converted after customer deletion.");
