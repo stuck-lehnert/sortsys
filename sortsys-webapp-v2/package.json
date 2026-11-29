@@ -27,6 +27,7 @@
     "test:editors": "bun test app/lib/data/officeCapsule.test.mjs app/lib/data/documentEditor.test.mjs app/lib/officeDraft.test.ts",
     "test:i18n": "bun test app/lib/i18n.test.mjs app/lib/loginError.test.mjs app/components/MyCallout.test.mjs",
     "test:pdf": "bun test app/lib/pdfLayout.test.mjs",
+    "test:pdf-ocr": "node --test scripts/test-pdf-ocr.browser.mjs",
     "test:invoice-numbering": "bun test app/lib/invoiceNumbering.test.mjs",
     "test:regie-list": "bun test app/lib/regieReportList.test.mjs",
     "preview:pdf": "bun scripts/preview-pdfs.mjs",
@@ -54,6 +55,8 @@
     "@sortsys/react-components": "file:../sortsys-react-components",
     "@sortsys/v2-client": "file:../sortsys-api-v2/client",
     "@sortsys/zerotrust": "file:../sortsys-zerotrust",
+    "@tesseract.js-data/deu": "1.0.0",
+    "@tesseract.js-data/eng": "1.0.0",
     "exceljs": "^4.4.0",
     "isbot": "^5.2.2",
     "jszip": "^3.10.2",
@@ -67,7 +70,9 @@
     "react-router": "8.5.1",
     "recharts": "^3.10.1",
     "remark-gfm": "^4.0.1",
-    "rxjs": "^7.8.2"
+    "rxjs": "^7.8.2",
+    "tesseract.js": "7.0.0",
+    "tesseract.js-core": "7.0.0"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",

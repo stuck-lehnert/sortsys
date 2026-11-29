@@ -1,0 +1,46 @@
+PDF-Texterkennung
+
+Tesseract.js 7.0.0 und Tesseract.js Core 7.0.0
+Apache License, Version 2.0 (Apache-2.0); siehe Apache-2.0.txt.
+https://github.com/naptha/tesseract.js/tree/v7.0.0
+https://github.com/naptha/tesseract.js-core/tree/acffef2b66eb44a31df297e11d905f4b39001068
+
+Der Browserworker enthält die Referenz auf worker.min.js.LICENSE.txt.
+Die referenzierte Datei wird unverändert neben dem Worker ausgeliefert.
+
+Die Lizenztexte der im Browserworker gebündelten Bibliotheken liegen in js/:
+base64-js 1.5.1, bmp-js 0.1.0, buffer 6.0.3, idb-keyval 6.2.1,
+ieee754 1.2.1, is-url 1.2.4, regenerator-runtime 0.13.11,
+wasm-feature-detect 1.8.0 und zlibjs 0.3.1. Versionsquelle:
+https://github.com/naptha/tesseract.js/blob/v7.0.0/package-lock.json
+
+Lizenztexte der Bibliotheken für den WebAssembly-Build
+Die Revisionen stammen aus den Submodulen von Tesseract.js Core 7.0.0.
+Die unveränderten Lizenzdateien liegen im Verzeichnis wasm/.
+
+Tesseract: https://github.com/Balearica/tesseract/blob/2a9c1c49c360462733c386d2a44fcd22c4e21411/LICENSE
+Leptonica: https://github.com/DanBloomberg/leptonica/blob/4af068b56a9674da915debea4ed7e1b9885b17e8/leptonica-license.txt
+libjpeg: https://github.com/LuaDist/libjpeg/blob/6c0fcb8ddee365e7abc4d332662b06900612e923/README
+GIFLIB: https://github.com/mirrorer/giflib/blob/fa37672085ce4b3d62c51627ab3c8cf2dda8009a/COPYING
+libpng: https://github.com/glennrp/libpng/blob/a37d4836519517bdce6cb9d956092321eca3e73b/LICENSE
+LibTIFF: https://gitlab.com/libtiff/libtiff/-/blob/b51bb157123264e26d34c09cc673d213aea61fc7/COPYRIGHT
+libwebp: https://github.com/webmproject/libwebp/tree/20ef03ee351d4ff03fc5ff3ec4804a879d1b9d5c (COPYING, PATENTS)
+zlib: https://github.com/madler/zlib/blob/21767c654d31d2dccdde4330529775c6c5fd5389/README
+OpenLibm: https://github.com/JuliaMath/openlibm/blob/ae2d91698508701c83cab83714d42a1146dccf85/LICENSE.md
+Emscripten 4.0.15: https://github.com/emscripten-core/emscripten/blob/4.0.15/LICENSE
+
+This software is based in part on the work of the Independent JPEG Group.
+
+Sprachmodelle für Deutsch (deu) und Englisch (eng)
+Aus @tesseract.js-data/deu und @tesseract.js-data/eng, Version 1.0.0,
+jeweils 4.0.0_best_int. Ausgeliefert werden die unveränderten gzip-Dateien.
+Die Paketmetadaten nennen MIT. Für die Modell-Dateien gilt die Apache
+License, Version 2.0 aus naptha/tessdata und tesseract-ocr/tessdata_best.
+
+Quelle der Dateien:
+https://github.com/naptha/tessdata/tree/806cd9adc8c6e8abc11c782db1818c990576bebc/4.0.0_best_int
+https://github.com/tesseract-ocr/tessdata_best
+
+SHA-256 der ausgelieferten Modell-Dateien:
+deu.traineddata.gz  306c4280d0cbed46fbff727486bd43b92730181bae80f56941a091f363bdf28b
+eng.traineddata.gz  45b4cb346724ac1774f1c36f42f182b887bcdb28ebe63e6fff90ac41f3fcff91

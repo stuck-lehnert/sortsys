@@ -12,8 +12,10 @@ export async function buildServiceWorker(clientDirectory: string) {
     swDest: join(clientDirectory, "sw.js"),
     globPatterns: [...shellFiles, "assets/**/*.{css,js}", "android-chrome-*.png", "icon.svg"],
     globIgnores: [
+      "assets/ocr/**",
       "**/gaebValidation*.js",
       "**/pdf-*.js",
+      "**/pdfOcr*.js",
       "**/emailSanitizer*.js",
       "**/openjpeg_nowasm_fallback*.js",
       "**/jbig2_nowasm_fallback*.js",

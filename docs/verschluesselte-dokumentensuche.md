@@ -28,7 +28,12 @@ Dokument bleiben gewöhnlicher Text.
 ## Durchsuchbare Inhalte
 
 Beim Hochladen und beim Speichern einer neuen Version liest der Browser den
-eingebetteten Text von PDFs aus. Bei Word-Dateien (`DOCX`) erfasst er den
+eingebetteten Text von PDFs aus. Bei eingescannten Seiten erkennt er deutschen
+und englischen Text lokal. So bleibt etwa ein gescannter Lieferschein auch über
+eine Materialbezeichnung auffindbar. Seiten mit eingebettetem Text und Scans
+können in derselben Datei vorkommen. Für die Texterkennung lädt der Browser die
+Sprachmodelle bei Bedarf von derselben Anwendung. Seitenbilder und Text gehen
+dabei nicht an einen externen Dienst. Bei Word-Dateien (`DOCX`) erfasst er den
 Dokumenttext, bei PowerPoint-Dateien (`PPTX`) den Folientext. In Excel-Dateien
 (`XLSX`) liest er gespeicherte Zellwerte. `TXT` und `CSV` sind bei UTF-8-Kodierung
 ebenfalls durchsuchbar.
@@ -41,11 +46,10 @@ sind durchsuchbar, wenn diese Dateien separat als Projektanhänge abgelegt
 werden und ein unterstütztes Textformat haben.
 
 Der Browser verschlüsselt den Text mit den Metadaten der zugehörigen Version.
-Nach dem Speichern einer neuen Fassung zeigt die Suche nur deren Text. Scans
-ohne Textschicht, ältere Dateien ohne ausgelesenen Text und Dateien, deren
-Inhalt sich nicht auslesen lässt, bleiben über den Dateinamen auffindbar. Eine
-Texterkennung über ein LLM gehört zum ausdrücklich gestarteten Ablauf
-**Einlesen**.
+Nach dem Speichern einer neuen Fassung zeigt die Suche nur deren Text. Wenn die
+lokale Texterkennung fehlschlägt, bleibt bereits ausgelesener PDF-Text erhalten.
+Ältere Dateien werden nicht nachträglich im Hintergrund verarbeitet. Dateien
+ohne ausgelesenen Text bleiben weiterhin über den Dateinamen auffindbar.
 
 Eine Dateifreigabe öffnet keine Projektstammdaten. Fehlt deren Leserecht, erscheint
 der Treffer ohne Projektbezeichnung. Ein Klick auf den Treffer öffnet die Datei

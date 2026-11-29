@@ -1,6 +1,7 @@
 import { InvalidProtectedData } from "@sortsys/zerotrust/sortsys";
 import { attachmentPreviewKind, MAX_EMAIL_BYTES } from "./attachmentPreview";
 import { MAX_DOCUMENT_ARCHIVE_BYTES } from "./boundedZip";
+import type { createPdfOcr } from "./pdfOcr";
 
 export type FileInspection = {
   thumbnail?: Blob;
@@ -15,6 +16,7 @@ export type FileInspection = {
 type FileDetails = { name: string; mime: string };
 type TextFormat = "pdf" | "docx" | "xlsx" | "pptx" | "txt" | "csv";
 const MAX_TEXT_BYTES = 4 * 1024 * 1024;
+const SHORT_PDF_TEXT_LENGTH = 80;
 
 const textFormats = new Map<string, TextFormat>([
   ["application/pdf", "pdf"],
@@ -116,11 +118,26 @@ async function inspectPdf(
     void destroy();
   };
   signal?.addEventListener("abort", abort, { once: true });
+
+  let ocr: ReturnType<typeof createPdfOcr> | undefined;
+  let recognizedText = false;
+  let recognitionFailed = false;
+
   try {
     const pdf = await task.promise;
     signal?.throwIfAborted();
     if (pdf.numPages > 1000) return { textFailed: true };
+
     const lines = textLines();
+    const rasterOperations = new Set([
+      pdfjs.OPS.paintImageXObject,
+      pdfjs.OPS.paintImageXObjectRepeat,
+      pdfjs.OPS.paintInlineImageXObject,
+      pdfjs.OPS.paintInlineImageXObjectGroup,
+      pdfjs.OPS.paintImageMaskXObject,
+      pdfjs.OPS.paintImageMaskXObjectRepeat,
+      pdfjs.OPS.paintImageMaskXObjectGroup,
+    ]);
     for (let index = 1; index <= pdf.numPages; index++) {
       signal?.throwIfAborted();
       const page = await pdf.getPage(index);
@@ -128,19 +145,56 @@ async function inspectPdf(
         const content = await page.getTextContent();
         const text = content.items
           .map((item) => ("str" in item ? item.str : ""))
-          .join(" ");
+          .join(" ")
+          .trim();
         lines.add(text);
+
+        if (recognitionFailed || text.length >= SHORT_PDF_TEXT_LENGTH) {
+          continue;
+        }
+
+        try {
+          // A page label or stamp can coexist with a scan of the actual content.
+          if (text) {
+            const { fnArray } = await page.getOperatorList();
+            signal?.throwIfAborted();
+            const hasRaster = fnArray.some((operation) => rasterOperations.has(operation));
+            if (!hasRaster) continue;
+          }
+
+          if (!ocr) {
+            const { createPdfOcr } = await import("./pdfOcr");
+            signal?.throwIfAborted();
+            ocr = createPdfOcr(signal);
+          }
+
+          const recognized = (await ocr.recognizePage(page)).trim();
+          lines.add(recognized);
+          recognizedText ||= recognized.length > 0;
+        } catch {
+          signal?.throwIfAborted();
+          recognitionFailed = true;
+          ocr?.close();
+          ocr = undefined;
+        }
       } finally {
         page.cleanup();
       }
     }
     signal?.throwIfAborted();
+
+    const text = lines.text();
+    if (recognitionFailed && !text.trim()) {
+      return { pages: pdf.numPages, textFailed: true };
+    }
+
     return {
-      text: lines.text(),
-      textMethod: "pdfjs-browser",
+      text,
+      textMethod: recognizedText ? "pdfjs-tesseract-browser" : "pdfjs-browser",
       pages: pdf.numPages,
     };
   } finally {
+    ocr?.close();
     signal?.removeEventListener("abort", abort);
     await destroy();
   }

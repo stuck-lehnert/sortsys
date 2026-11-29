@@ -107,8 +107,8 @@ export default function DocumentsPage() {
           <Icons.DocumentAdd aria-hidden="true" />
           <p>
             {uiText(
-              "Die Suche berücksichtigt freigegebene Dateinamen und ausgelesene Dokumenttexte. Scans ohne Textschicht sind über ihren Dateinamen auffindbar.",
-              "Search covers accessible file names and extracted document text. Scans without a text layer can be found by their file name.",
+              "Die Suche berücksichtigt freigegebene Dateinamen und erkannte Dokumenttexte. Bei neu hochgeladenen PDF-Scans versucht der Browser, den Text zu erkennen.",
+              "Search covers accessible file names and extracted document text. The browser tries to recognize text in newly uploaded PDF scans.",
             )}
           </p>
         </Tile>

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <title>PDF-Texterkennung prüfen</title>
+  </head>
+  <body>
+    <script type="module">
+      import { inspectProjectFile } from "../../../app/lib/fileInspection";
+
+      window.inspectPdfFixture = (bytes) => {
+        const controller = new AbortController();
+        window.cancelPdfFixture = () => controller.abort();
+        const file = new File([Uint8Array.from(bytes)], "scan.pdf", {
+          type: "application/pdf",
+        });
+        return inspectProjectFile(file, controller.signal);
+      };
+    </script>
+  </body>
+</html>

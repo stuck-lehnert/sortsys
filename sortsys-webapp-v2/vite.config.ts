@@ -4,6 +4,7 @@ import { defineConfig } from "vite";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { pdfjsViewerPlugin } from "./scripts/pdfjsViewerPlugin";
+import { pdfOcrAssetsPlugin } from "./scripts/pdfOcrAssetsPlugin.ts";
 import { scriptClientTypesPlugin } from "./scripts/scriptClientTypesPlugin.mjs";
 import { gaebLicensePlugin } from "../sortsys-gaeb/scripts/licensePlugin";
 
@@ -129,6 +130,7 @@ export default defineConfig({
     tailwindcss(),
     reactRouter(),
     pdfjsViewerPlugin(),
+    pdfOcrAssetsPlugin(),
     scriptClientTypesPlugin(),
     gaebLicensePlugin(),
   ],

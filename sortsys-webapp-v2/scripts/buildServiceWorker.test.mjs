@@ -18,6 +18,8 @@ test("the service worker is built beside the rendered shell and precaches only p
     "assets/entry-A1.js": "export {};",
     "assets/entry-B2.css": "body {}",
     "assets/gaebValidation-C3.js": "export {};",
+    "assets/pdfOcr-C3.js": "export {};",
+    "assets/ocr/tesseract-test/worker.min.js": "/* only requested for scans */",
     "pdfjs/build/pdf.js": "export {};",
     "api/v2/response.js": "export {};",
   };
@@ -39,6 +41,6 @@ test("the service worker is built beside the rendered shell and precaches only p
   assert.match(worker, /precacheAndRoute\(/);
   assert.match(worker, /index\.html/);
   assert.match(worker, /assets\/entry-A1\.js/);
-  assert.doesNotMatch(worker, /pdf\.js|response\.js|gaebValidation/);
+  assert.doesNotMatch(worker, /pdf\.js|response\.js|gaebValidation|pdfOcr|assets\/ocr\//);
   await assert.rejects(readFile(join(output, "sw.js")), { code: "ENOENT" });
 });
