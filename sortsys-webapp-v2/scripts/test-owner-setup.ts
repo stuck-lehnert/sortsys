@@ -363,7 +363,9 @@ try {
     const browserOwner = process.env.SORTSYS_NATIVE_BROWSER === "1"
       ? { username: draft.username, password: draft.password, tenant }
       : undefined;
-    await exerciseNativeDeliveryRole(owner, peer, endpoints[0], browserOwner);
+    await exerciseNativeDeliveryRole(
+      owner, peer, endpoints[0], { operator, tenant }, browserOwner,
+    );
   } else if (mode === "owner-delivery-move") {
     const { initializeTenant } = await import("../app/lib/crypto/initializeTenant");
     await initializeTenant(owner, new AbortController().signal, duckDriver);

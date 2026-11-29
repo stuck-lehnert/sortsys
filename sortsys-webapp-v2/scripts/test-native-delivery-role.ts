@@ -5,6 +5,11 @@ import { join } from "node:path";
 import { createClient, type Client } from "@sortsys/v2-client";
 import { DELIVERY_NOTES_ROLE } from "@sortsys/zerotrust/sortsys";
 import {
+  activatePreparedContent,
+  approvePreparedContent,
+  inspectPreparedContent,
+} from "../app/lib/backups/contentRestore";
+import {
   approveMemberInvitation,
   createMemberInvitation,
   signInMemberInvitation,
@@ -91,6 +96,7 @@ export async function exerciseNativeDeliveryRole(
   owner: Client,
   peer: Client,
   memberEndpoint: string,
+  backup: { operator: Client; tenant: string },
   browserOwner?: BrowserOwner,
 ) {
   const signal = new AbortController().signal;
@@ -346,6 +352,11 @@ export async function exerciseNativeDeliveryRole(
       id: created.id, expectedRevision: detail.revision,
     }))[1]);
 
+    const snapshot = await required(backup.operator.mutate(
+      "admin.storage.snapshots.create",
+      { tenant: backup.tenant, operation: crypto.randomUUID() },
+    ));
+
     console.log("Delivery role: publishing a title change by a separately authorized project editor.");
     await select(admin);
     editor = await enroll("delivery.project-editor", false);
@@ -368,6 +379,44 @@ export async function exerciseNativeDeliveryRole(
     ]);
     assert.deepEqual(await member.client.deliveryProjectOptions(privateProject), []);
     assert.ok((await member.client.query("projects.get", { id: existing.id }, fresh))[1]);
+
+    console.log("Delivery role: restoring the original title without changing permissions.");
+    await select(admin);
+
+    const prepared = await required(peer.mutate("zerotrust.content.prepare", {
+      snapshotOperation: snapshot.id,
+      operation: crypto.randomUUID(),
+    }));
+    const approved = await approvePreparedContent(peer, prepared, signal);
+    const { review } = await inspectPreparedContent(peer, approved, signal);
+    await activatePreparedContent(peer, { ...approved, review }, signal);
+
+    const excludedNote = await required(
+      peer.query("deliveryNotes.get", { id: denied.id }, fresh),
+    );
+    assert.equal(excludedNote.projectId, excluded.id);
+
+    await select(member.account);
+    await member.client.clearCache();
+
+    assert.deepEqual(
+      await list(member.client),
+      [first.id, second.id, third.id, created.id].sort(),
+    );
+    assert.equal((await read()).specialRecords[0]?.pricePerUnit, 12.5);
+    assert.deepEqual(await member.client.deliveryProjectOptions(number), [
+      { id: existing.id, number, title: privateProject },
+    ]);
+
+    assert.deepEqual(await member.client.deliveryProjectOptions(deniedProject), []);
+    const [, excludedError] = await member.client.query(
+      "deliveryNotes.get", { id: denied.id }, fresh,
+    );
+    const [, masterDataError] = await member.client.query(
+      "projects.get", { id: existing.id }, fresh,
+    );
+    assert.ok(excludedError);
+    assert.ok(masterDataError);
 
     console.log("Delivery role: retaining one manual grant and removing the role.");
     await select(admin);
