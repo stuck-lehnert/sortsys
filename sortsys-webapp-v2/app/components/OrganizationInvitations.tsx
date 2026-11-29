@@ -113,6 +113,7 @@ export default function OrganizationInvitations({
   const [members, setMembers] = useState<Member[] | null>(null);
   const [selected, setSelected] = useState<Member | null>(null);
   const [memberSearch, setMemberSearch] = useState("");
+  const [roleSource, setRoleSource] = useState<Member | null>(null);
   const [invitations, setInvitations] = useState<PendingInvitation[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
@@ -130,6 +131,9 @@ export default function OrganizationInvitations({
     const roles = emptyOrganizationRoles();
     return { original: roles, value: roles };
   });
+
+  const roleSources =
+    members?.filter((member) => member.certified && member.id !== selected?.id) ?? [];
   const roleEdits: OrganizationRolePatch = {};
   for (const role of organizationRoles) {
     if (roleDraft.value[role] !== roleDraft.original[role])
@@ -180,6 +184,7 @@ export default function OrganizationInvitations({
   useEffect(() => {
     const current = new AbortController();
     setEditing(false);
+    setRoleSource(null);
     loadAccess(initialAccess());
     if (!selected?.certified) {
       setLoadingAccess(false);
@@ -197,7 +202,7 @@ export default function OrganizationInvitations({
   }, [selected?.id, selected?.certified]);
   async function act(
     operation: (signal: AbortSignal) => Promise<unknown>,
-    update: (signal: AbortSignal) => Promise<void> = refresh,
+    update: ((signal: AbortSignal) => Promise<void>) | null = refresh,
   ) {
     const signal = controller.current?.signal;
     if (!signal || signal.aborted || busy) return;
@@ -205,12 +210,27 @@ export default function OrganizationInvitations({
     setError(false);
     try {
       await operation(signal);
-      await update(signal);
+      await update?.(signal);
     } catch {
       if (!signal.aborted) setError(true);
     } finally {
       if (!signal.aborted) setBusy(false);
     }
+  }
+
+  function copyRoleDraft() {
+    if (!editing || !roleSource?.certified || roleSource.id === selected?.id) {
+      return;
+    }
+
+    const subject = `user:${roleSource.id}`;
+    void act(async (signal) => {
+      const state = await memberAccessState(client, subject, signal);
+      signal.throwIfAborted();
+      if (!state) throw new Error("Role source is no longer available");
+
+      setRoleDraft((draft) => ({ ...draft, value: state.roles }));
+    }, null);
   }
 
   function saveAccess() {
@@ -353,12 +373,49 @@ export default function OrganizationInvitations({
             {uiText("Fachrollen", "Business roles")}
           </legend>
           {editing && (
-            <p className="text-sm text-muted">
-              {uiText(
-                "Ausdrückliche Sperren in den Einzelfreigaben gelten auch mit Fachrolle.",
-                "Explicit denials in individual permissions also apply to role members.",
+            <>
+              <p className="text-sm text-muted">
+                {uiText(
+                  "Ausdrückliche Sperren in den Einzelfreigaben gelten auch mit Fachrolle.",
+                  "Explicit denials in individual permissions also apply to role members.",
+                )}
+              </p>
+              {roleSources.length > 0 && (
+                <div className="flex flex-wrap items-end gap-2">
+                  <div className="min-w-0 flex-1">
+                    <ComboBox
+                      key={selected.id}
+                      titleText={uiText(
+                        "Vorlage für Fachrollen",
+                        "Business role template",
+                      )}
+                      helperText={uiText(
+                        "Nur Fachrollen werden ersetzt. Die Änderung wird erst beim Speichern wirksam.",
+                        "Only business roles are replaced. Changes take effect when saved.",
+                      )}
+                      items={roleSources}
+                      itemToString={(member: Member) => member.username}
+                      disabled={busy || loadingAccess}
+                      onInputChange={(value: string) => {
+                        setRoleSource((source) =>
+                          source?.username === value ? source : null,
+                        );
+                      }}
+                      onChange={({ selectedItem }: { selectedItem: Member | null }) => {
+                        setRoleSource(selectedItem);
+                      }}
+                    />
+                  </div>
+                  <MyButton
+                    kind="secondary"
+                    disabled={busy || loadingAccess || !roleSource}
+                    onClick={copyRoleDraft}
+                  >
+                    {uiText("In Entwurf übernehmen", "Copy to draft")}
+                  </MyButton>
+                </div>
               )}
-            </p>
+            </>
           )}
           {organizationRoles.map((role) => (
             <Checkbox

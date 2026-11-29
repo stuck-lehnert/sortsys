@@ -2740,6 +2740,65 @@ test("business roles can be selected for a new invitation and stay with the sele
   }
 });
 
+test("copying business roles only changes the draft until access is saved", async () => {
+  const { context, page } = await open();
+  try {
+    await page.evaluate(() =>
+      window.cryptoFixture.showUserAccess(false, false, true),
+    );
+    const people = page.getByRole("combobox", { name: "Benutzerkonto" });
+    await people.fill("frank");
+    await page.getByRole("option", { name: "frank.doe", exact: true }).click();
+    await waitForClosedListboxes(page);
+
+    const roles = page.getByRole("group", { name: "Fachrollen", exact: true });
+    const office = roles.getByRole("checkbox", { name: /^Büro/ });
+    const purchasing = roles.getByRole("checkbox", { name: /^Einkauf/ });
+    await purchasing.press("Space");
+    assert.equal(await purchasing.isChecked(), true);
+    assert.equal(await office.isChecked(), false);
+
+    const template = roles.getByRole("combobox", {
+      name: "Vorlage für Fachrollen",
+    });
+    await template.fill("vorlage");
+    await page.getByRole("option", { name: "vorlage.buero", exact: true }).click();
+    await waitForClosedListboxes(page);
+    assert.equal(await office.isChecked(), false);
+
+    await roles.getByRole("button", { name: "In Entwurf übernehmen" }).click();
+    await office.and(page.locator(":checked")).waitFor();
+    assert.equal(await purchasing.isChecked(), false);
+    assert.deepEqual(
+      await page.evaluate(() => window.cryptoFixture.accessSaves()),
+      [],
+    );
+
+    const save = page.getByRole("button", {
+      name: "Berechtigungen speichern",
+      exact: true,
+    });
+    await save.click();
+    await waitForAccessSave(page, save);
+
+    const { initial, saves } = await page.evaluate(() => ({
+      initial: window.cryptoFixture.initialAccessRules(),
+      saves: window.cryptoFixture.accessSaves(),
+    }));
+    assert.equal(saves.length, 1);
+    const copied = (rule) =>
+      rule.subject === "user:2" && rule.origin === "organization-office";
+    const expectedRoles = initial
+      .filter((rule) => rule.subject === "user:5" && rule.origin === "organization-office")
+      .map((rule) => ({ ...rule, subject: "user:2" }));
+    assert.ok(expectedRoles.length > 0);
+    assert.deepEqual(saves[0].rules.filter(copied), expectedRoles);
+    assert.deepEqual(saves[0].rules.filter((rule) => !copied(rule)), initial);
+  } finally {
+    await context.close();
+  }
+});
+
 test("project value and subcontract grants remain independent in the actual access form", async () => {
   const { context, page } = await open();
   try {

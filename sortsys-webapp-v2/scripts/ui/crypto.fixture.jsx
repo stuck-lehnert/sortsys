@@ -17,6 +17,7 @@ import {
   importSigningKey,
   openAccountVault,
   openAccountVaultWithKey,
+  organizationRoleRules,
   publicIdentity,
   publicSigningKey,
   rememberDeviceVault,
@@ -3095,13 +3096,22 @@ window.cryptoFixture = {
       new Blob([new Uint8Array(data)], { type: "application/pdf" }),
     );
   },
-  async showUserAccess(asDialog = false, onlyCommercial = false) {
+  async showUserAccess(
+    asDialog = false,
+    onlyCommercial = false,
+    withRoleTemplate = false,
+  ) {
     const { client, gaebDocuments, toolResources } =
       await import("../../app/lib/client");
     client.loggedIn = () => true;
     const { acceptVault } = await import("../../app/lib/crypto/session");
     const { PRODUCT_COLLECTION, PRICE_COLLECTION } =
       await import("../../app/lib/data/products");
+    const { CUSTOMER_COLLECTION, CONTACT_COLLECTION } =
+      await import("../../app/lib/data/addressBook");
+    const templateAreas = withRoleTemplate
+      ? [CUSTOMER_COLLECTION, CONTACT_COLLECTION]
+      : [];
     const { privateLlmCollection } =
       await import("../../app/lib/data/privateLlm");
     const { PERSONNEL_FACETS, personnelCollection } =
@@ -3143,6 +3153,7 @@ window.cryptoFixture = {
         scopes: [
           PRODUCT_COLLECTION,
           PRICE_COLLECTION,
+          ...templateAreas,
           personal,
           ...personnel,
           ...projectAreas,
@@ -3167,6 +3178,18 @@ window.cryptoFixture = {
         version: "2",
         rules: [
           ...setup.policy.rules,
+          ...(withRoleTemplate
+            ? [
+                ...organizationRoleRules("organization-office", "user:5"),
+                {
+                  subject: "user:5",
+                  scope: "project:4",
+                  facet: "master-data",
+                  actions: ["delete"],
+                  effect: "allow",
+                },
+              ]
+            : []),
           ...["tool:8", "tool-tracking:a"].flatMap((scope) => [
             {
               subject: "user:2",
@@ -3303,6 +3326,7 @@ window.cryptoFixture = {
       [
         PRODUCT_COLLECTION,
         PRICE_COLLECTION,
+        ...templateAreas,
         personal,
         memberPersonal,
         ...personnel,
@@ -3336,9 +3360,24 @@ window.cryptoFixture = {
           ).definition,
       ),
     );
+    const certificates = [setup.owner, certificate];
+    if (withRoleTemplate) {
+      const identity = await createIdentity();
+      const template = await certifyIdentity(
+        {
+          tenant: "test",
+          generation: "1",
+          user: "user:5",
+          ...(await publicIdentity(identity)),
+        },
+        authorityKey.privateKey,
+      );
+      certificates.push(template);
+    }
+
     const history = {
       authorities: [{ certificate: setup.authority, transition: null }],
-      identities: [setup.owner, certificate],
+      identities: certificates,
     };
     const members = [
       {
@@ -3370,6 +3409,15 @@ window.cryptoFixture = {
         roles: [],
       },
     ];
+    if (withRoleTemplate) {
+      members.push({
+        id: "5",
+        username: "vorlage.buero",
+        enrolled: true,
+        certified: true,
+        roles: [":admin"],
+      });
+    }
     const replies = {
       "commercial.cases.list": [
         {
@@ -3423,7 +3471,7 @@ window.cryptoFixture = {
       "zerotrust.policy.get": permissions,
       "zerotrust.members.list": { rows: members, after: null },
       "zerotrust.invitations.list": [],
-      "zerotrust.identities.list": [setup.owner, certificate].map((cert) => ({
+      "zerotrust.identities.list": certificates.map((cert) => ({
         subject: cert.user,
         encryptionKey: cert.encryptionKey,
         signingKey: cert.signingKey,
