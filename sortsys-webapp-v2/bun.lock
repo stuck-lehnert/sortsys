@@ -48,7 +48,7 @@
         "tailwindcss": "4.3.4",
         "typescript": "^5.9.2",
         "vite": "^8.3.5",
-        "vite-plugin-pwa": "^2.0.0",
+        "workbox-build": "7.4.1",
       },
     },
   },
