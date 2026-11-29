@@ -25,6 +25,7 @@ import { MyDropdown } from "~/components/MyDropdown";
 import { Icons } from "~/lib/icons";
 import { renderStructuredPdf } from "~/lib/pdf";
 import { buildRegieReportPdfDocument } from "~/lib/regieReportPdf";
+import { editableRegieReportParts } from "~/lib/regieReportForm";
 import { appendRegieMaterials, appendRegieWorkHours } from "~/lib/regieWorkbook";
 import { readRegieExportReferences } from "~/lib/exportReferences";
 import type { RegieReport } from "~/type-helpers";
@@ -69,6 +70,15 @@ export default function RegieReportDetailPage() {
     [id],
   );
 
+  function canEdit(current: RegieReport) {
+    const { material, hours } = editableRegieReportParts(
+      current,
+      sessionInfo.canAccess,
+    );
+
+    return material || hours;
+  }
+
   useTitle(
     () =>
       report
@@ -80,26 +90,14 @@ export default function RegieReportDetailPage() {
     [report?.day],
   );
 
-  useShortcut("Control+e", (e) => {
-    if (
-      !report ||
-      !(
-        sessionInfo.canAccess(
-          `project:${report.projectId}:regie-reports`,
-          "master-data",
-          "update",
-        ) ||
-        sessionInfo.canAccess(
-          `project:${report.projectId}:regie-reports`,
-          "personnel",
-          "update",
-        )
-      )
-    )
-      return;
-    e.preventDefault();
+  function openEditor(event?: KeyboardEvent) {
+    if (!report || !canEdit(report)) return;
+
+    event?.preventDefault();
     showModifyRegieReportModal(modals, report);
-  });
+  }
+
+  useShortcut("Control+e", openEditor);
 
   useShortcut("Control+p", (e) => {
     if (!report || !sessionInfo.canDo("view:regieReports")) return;
@@ -257,19 +255,8 @@ export default function RegieReportDetailPage() {
               {
                 label: uiText("Bearbeiten"),
                 renderIcon: Icons.Edit,
-                hideIf: !(
-                  sessionInfo.canAccess(
-                    `project:${report.projectId}:regie-reports`,
-                    "master-data",
-                    "update",
-                  ) ||
-                  sessionInfo.canAccess(
-                    `project:${report.projectId}:regie-reports`,
-                    "personnel",
-                    "update",
-                  )
-                ),
-                onClick: () => showModifyRegieReportModal(modals, report),
+                hideIf: !canEdit(report),
+                onClick: () => openEditor(),
               },
               {
                 label: uiText("Löschen"),

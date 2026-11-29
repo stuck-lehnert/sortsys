@@ -14,7 +14,7 @@ import { client, contentAccess } from "~/lib/client";
 import { useSessionInfo } from "~/hooks/useSessionInfo";
 import { newProductRowId, publicId } from "~/lib/data/products";
 import { mapConcurrent } from "~/lib/data/runtime/concurrentReads";
-import { regieReportForm } from "~/lib/regieReportForm";
+import { editableRegieReportParts, regieReportForm } from "~/lib/regieReportForm";
 import { validateReportDate } from "~/lib/reportForm";
 import { Icons } from "~/lib/icons";
 import { SmallProjectTile } from "~/lib/tiles";
@@ -479,19 +479,10 @@ export function showModifyRegieReportModal(
     displayed = { material: false, hours: false };
   modals.showForm({
     content: ({ context }) => {
-      const session = useSessionInfo(),
-        scope = `project:${report.projectId}:regie-reports`;
-      const canMaterial = session.canAccess(scope, "master-data", "update");
-      const canHours =
-        report.workHoursAvailable !== false &&
-        session.canAccess(
-          scope,
-          "personnel",
-          report.hoursRevision && report.hoursRevision !== "0"
-            ? "update"
-            : "create",
-        );
-      displayed = { material: canMaterial, hours: canHours };
+      const session = useSessionInfo();
+      displayed = editableRegieReportParts(report, session.canAccess);
+
+      const { material: canMaterial, hours: canHours } = displayed;
       const [recordIds, setRecordIds] = useState<string[]>([]);
       const [specialRecordIds, setSpecialRecordIds] = useState<string[]>([]);
       const [workHourIds, setWorkHourIds] = useState<string[]>([]);
@@ -691,18 +682,9 @@ export function showModifyRegieReportModal(
     onSubmit: async ({ context, hide }) => {
       const values = context.getValues();
 
-      const access = await contentAccess.read(),
-        scope = `project:${report.projectId}:regie-reports`;
-      const material = access?.can(scope, "master-data", "update") === true;
-      const hours =
-        report.workHoursAvailable !== false &&
-        access?.can(
-          scope,
-          "personnel",
-          report.hoursRevision && report.hoursRevision !== "0"
-            ? "update"
-            : "create",
-        ) === true;
+      const access = await contentAccess.read();
+      const { material, hours } = editableRegieReportParts(report, access?.can);
+
       if (!material && !hours)
         throw new Error(
           uiText(

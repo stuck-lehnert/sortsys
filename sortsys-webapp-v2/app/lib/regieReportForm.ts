@@ -7,6 +7,28 @@ import {
 } from "./week";
 
 type Editable = { material: boolean; hours: boolean };
+type CanEditPart = (
+  scope: string,
+  facet: "master-data" | "personnel",
+  action: "create" | "update",
+) => boolean;
+
+export function editableRegieReportParts(
+  report: Pick<RegieReport, "projectId" | "workHoursAvailable" | "hoursRevision">,
+  can: CanEditPart | undefined,
+): Editable {
+  const scope = `project:${report.projectId}:regie-reports`;
+  const hasHours = !!report.hoursRevision && report.hoursRevision !== "0";
+  const hoursAction = hasHours ? "update" : "create";
+
+  return {
+    material: can?.(scope, "master-data", "update") === true,
+    hours:
+      report.workHoursAvailable !== false &&
+      can?.(scope, "personnel", hoursAction) === true,
+  };
+}
+
 type ProductLine = {
   id?: string;
   productId: string;
