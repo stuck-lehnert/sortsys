@@ -1089,7 +1089,7 @@ export default function ProjectFilesPage() {
     }
   }
 
-  function mediaActions(file: ProjectFileEntry) {
+  function viewerActions(file: ProjectFileEntry) {
     const download = attachmentDownloadUrl(file);
     if (!download) return [];
 
@@ -1671,27 +1671,7 @@ export default function ProjectFilesPage() {
                 </div>
               </div>
 
-              <MyDropdown
-                items={[
-                  {
-                    label: uiText("Herunterladen"),
-                    renderIcon: Icons.Download,
-                    hideIf:
-                      !activeDwgFile.downloadAttachmentUrl &&
-                      !activeDwgFile.downloadUrl,
-                    onClick: () => {
-                      const attachmentUrl =
-                        activeDwgFile.downloadAttachmentUrl ||
-                        activeDwgFile.downloadUrl;
-                      if (!attachmentUrl) return;
-                      void downloadResource(
-                        attachmentUrl,
-                        activeDwgFile.fileName,
-                      );
-                    },
-                  },
-                ]}
-              />
+              <MyDropdown items={viewerActions(activeDwgFile)} />
             </div>
 
             <div className="project-files-dwg-canvas">
@@ -1741,7 +1721,7 @@ export default function ProjectFilesPage() {
                 </span>
               </div>
 
-              <MyDropdown items={mediaActions(activeVideo)} />
+              <MyDropdown items={viewerActions(activeVideo)} />
             </div>
 
             <div className="project-files-video-stage">
@@ -1812,7 +1792,7 @@ export default function ProjectFilesPage() {
                 </span>
               </div>
 
-              <MyDropdown items={mediaActions(activeImage)} />
+              <MyDropdown items={viewerActions(activeImage)} />
             </div>
 
             {activeImageResource.loading ? (

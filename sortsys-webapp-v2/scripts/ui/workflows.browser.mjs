@@ -2874,6 +2874,34 @@ test("project files load the plan viewer and office editor only when opened", as
   assert.deepEqual(await layouts.locator("option").allTextContents(), ["Model"]);
   await planDialog.locator(".ss-dwgviewer-canvas").waitFor();
   assert.deepEqual(viewerRequests, ["plan"]);
+
+  const actions = planDialog.getByRole("button", { name: "Actions", exact: true });
+  const menu = page.getByRole("menu", { name: "Actions", exact: true });
+  const openOriginal = menu.getByRole("menuitem", {
+    name: "Open original",
+    exact: true,
+  });
+  await actions.click();
+  await openOriginal.waitFor();
+  const [original] = await Promise.all([
+    context.waitForEvent("page", { timeout: 6000 }),
+    openOriginal.click(),
+  ]);
+  try {
+    await original.waitForURL(`${server.origin}/projects/c/files/plan-file`);
+    assert.equal(await original.evaluate(() => window.opener === null), true);
+  } finally {
+    await original.close();
+  }
+
+  await actions.click();
+  const [download] = await Promise.all([
+    page.waitForEvent("download", { timeout: 6000 }),
+    menu.getByRole("menuitem", { name: "Download", exact: true }).click(),
+  ]);
+  assert.equal(download.suggestedFilename(), "Ground floor.dwg");
+  assert.deepEqual(await readFile(await download.path()), plan);
+
   await planDialog.getByRole("button", { name: "Close", exact: true }).click();
 
   const releaseOffice = Promise.withResolvers();
