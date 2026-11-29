@@ -11,6 +11,7 @@ import { I18nProvider } from "../../app/lib/i18n";
 import { showModifyDeliveryNoteModal } from "../../app/modals/deliveryNotes";
 
 export async function showDeliveryEdit(root) {
+  const unavailableProduct = new URLSearchParams(location.search).has("unavailableProduct");
   const note = {
     id: "1", autoId: 1, projectId: "2", comment: "Vorhandener Lieferschein",
     revision: "1", priceRevision: null,
@@ -42,7 +43,10 @@ export async function showDeliveryEdit(root) {
   client.query = async (path) => {
     if (path !== "products.get") throw new Error(`Unexpected read: ${path}`);
     return new Promise((resolve) => {
-      window.cryptoFixture.releaseDeliveryProduct = () => resolve([product, null]);
+      window.cryptoFixture.releaseDeliveryProduct = () => resolve([
+        unavailableProduct ? null : product,
+        unavailableProduct ? { code: "FORBIDDEN" } : null,
+      ]);
     });
   };
 

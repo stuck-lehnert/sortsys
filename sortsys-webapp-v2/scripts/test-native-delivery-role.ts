@@ -294,7 +294,8 @@ export async function exerciseNativeDeliveryRole(
     }
 
     console.log("Delivery role: provisioning a project after assignment.");
-    const later = await project(peer, "Nach Rollenzuweisung angelegte Baustelle");
+    const laterTitle = "Nach Rollenzuweisung angelegte Baustelle";
+    const later = await project(peer, laterTitle);
     const second = await note(owner, later.id, "Lieferung nach Rollenzuweisung");
     console.log("Delivery role: enrolling a member with the role and delegated creation.");
     delegate = await enroll("delivery.creator", true);
@@ -346,11 +347,83 @@ export async function exerciseNativeDeliveryRole(
       }, fresh));
     }
 
-    const created = await note(member.client, later.id, "Ohne Stammakte erfasste Lieferung");
-    const detail = await required(member.client.query("deliveryNotes.get", { id: created.id }, fresh));
-    assert.ok((await member.client.mutate("deliveryNotes.delete", {
-      id: created.id, expectedRevision: detail.revision,
-    }))[1]);
+    const created = await note(
+      member.client,
+      existing.id,
+      "Ohne Stammakte erfasste Lieferung",
+    );
+    const readCreated = () => required(
+      member.client.query("deliveryNotes.get", { id: created.id }, fresh),
+    );
+
+    const createdDetail = await readCreated();
+    await select(admin);
+    const catalogueProduct = await required(owner.mutate("products.create", {
+      customId: 4711,
+      name: "Internes Befestigungsmaterial",
+      baseUnit: "Stk",
+      otherUnits: { Paket: 12 },
+    }));
+    await required(owner.mutate("deliveryNotes.update", {
+      id: created.id,
+      expectedRevision: createdDetail.revision,
+      expectedPriceRevision: createdDetail.priceRevision,
+      data: {
+        records: [{
+          productId: catalogueProduct.id,
+          quantity: 24,
+          unit: "Paket",
+          comment: "Zwei ungeöffnete Pakete",
+        }],
+      },
+    }));
+
+    await select(member.account);
+    const [unreadableProduct] = await member.client.query("products.get", { id: catalogueProduct.id }, fresh);
+    assert.ok(!unreadableProduct, "the delivery role must not open the product catalogue");
+    const detail = await readCreated();
+    assert.equal(detail.records.length, 1);
+    assert.equal(detail.records[0].comment, "Zwei ungeöffnete Pakete");
+
+    console.log("Delivery role: correcting the project while keeping the receipt number and price.");
+    const laterNumber = projectNumberFromId(later.id);
+    const targets = await member.client.deliveryProjectOptions(laterNumber, true);
+    assert.deepEqual(targets, [{ id: later.id, number: laterNumber, title: laterTitle }]);
+    assert.deepEqual(await member.client.deliveryProjectOptions(deniedProject, true), []);
+
+    const moveCreated = (projectId: string) =>
+      member.client.mutate("deliveryNotes.update", {
+        id: created.id,
+        expectedRevision: detail.revision,
+        expectedPriceRevision: detail.priceRevision,
+        data: {
+          projectId,
+          records: detail.records.map(({ id, productId, quantity, unit }) => ({
+            id,
+            productId,
+            quantity,
+            unit,
+          })),
+        },
+      });
+
+    const [, deniedMove] = await moveCreated(excluded.id);
+    assert.ok(deniedMove, "the role must not move a note into an explicitly denied project");
+    assert.equal((await readCreated()).projectId, existing.id);
+
+    await required(moveCreated(later.id));
+    const moved = await readCreated();
+    assert.equal(moved.projectId, later.id);
+    assert.equal(moved.autoId, detail.autoId);
+    assert.equal(moved.specialRecords[0]?.pricePerUnit, 12.5);
+    assert.deepEqual(moved.records, detail.records);
+
+    const [, deleteDenied] = await member.client.mutate("deliveryNotes.delete", {
+      id: created.id,
+      expectedRevision: moved.revision,
+    });
+    assert.ok(deleteDenied, "permission to move a note does not allow deleting it");
+    assert.equal((await list(member.client)).filter((id) => id === created.id).length, 1);
 
     const snapshot = await required(backup.operator.mutate(
       "admin.storage.snapshots.create",
@@ -404,6 +477,13 @@ export async function exerciseNativeDeliveryRole(
       [first.id, second.id, third.id, created.id].sort(),
     );
     assert.equal((await read()).specialRecords[0]?.pricePerUnit, 12.5);
+
+    const restoredMove = await readCreated();
+    assert.equal(restoredMove.projectId, later.id);
+    assert.equal(restoredMove.autoId, detail.autoId);
+    assert.equal(restoredMove.specialRecords[0]?.pricePerUnit, 12.5);
+    assert.deepEqual(restoredMove.records, detail.records);
+
     assert.deepEqual(await member.client.deliveryProjectOptions(number), [
       { id: existing.id, number, title: privateProject },
     ]);

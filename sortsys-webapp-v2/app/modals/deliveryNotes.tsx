@@ -107,6 +107,7 @@ function quantityInUnit(product: Product, baseQuantity: number, unit: string | n
 type LineIds = [ids: string[], setIds: Dispatch<SetStateAction<string[]>>];
 
 type SpecialLineValues = DeliveryNotePrefill["specialRecords"][number];
+type DeliveryProductLine = DeliveryNote["records"][number];
 
 function DeliveryNoteLines({
   products: [recordIds, setRecordIds],
@@ -117,6 +118,7 @@ function DeliveryNoteLines({
   onProductChange,
   canSeePrices,
   canWritePrices,
+  retainedProducts,
   includeLineComments = false,
 }: {
   products: LineIds;
@@ -127,6 +129,7 @@ function DeliveryNoteLines({
   onProductChange: () => void;
   canSeePrices: boolean;
   canWritePrices: boolean;
+  retainedProducts?: ReadonlyMap<string, DeliveryProductLine>;
   includeLineComments?: boolean;
 }) {
   const context = MyForm.$useContext();
@@ -146,6 +149,17 @@ function DeliveryNoteLines({
       </p>
 
       {recordIds.map((id) => {
+        if (retainedProducts?.has(id)) {
+          return (
+            <p key={id} className="mb-4 light">
+              {uiText(
+                "Produktstammdaten nicht verfügbar. Die Position bleibt unverändert.",
+                "Product details are unavailable. This line will remain unchanged.",
+              )}
+            </p>
+          );
+        }
+
         const prefix = `record:${id}:`;
 
         return (
@@ -472,6 +486,7 @@ export function showCreateDeliveryNoteModal(
 export function showModifyDeliveryNoteModal(modals: MyModalsInterface, note: DeliveryNote) {
   const quantities = deliveryCollection(note.projectId);
   const pricing = deliveryCollection(note.projectId, true);
+  const retainedProducts = new Map<string, DeliveryProductLine>();
   let readyToSave = false;
 
   modals.showForm({
@@ -524,12 +539,17 @@ export function showModifyDeliveryNoteModal(modals: MyModalsInterface, note: Del
 
           const productsById = new Map(items);
           const recordIdList = note.records.map((record) => {
-            const id = record.id ?? generateId();
-            const product = productsById.get(record.productId) ?? null;
-            const [amount, unit] = product
-              ? quantityInUnit(product, record.quantity, record.unit)
-              : [record.quantity, null];
-            initialRecordValues[id] = { product, amount, unit };
+            const { id, productId, quantity, unit } = record;
+            if (!id) throw new Error("Missing delivery record identifier");
+
+            const product = productsById.get(productId);
+            if (!product) {
+              retainedProducts.set(id, record);
+              return id;
+            }
+
+            const [amount, displayUnit] = quantityInUnit(product, quantity, unit);
+            initialRecordValues[id] = { product, amount, unit: displayUnit };
             return id;
           });
 
@@ -588,6 +608,7 @@ export function showModifyDeliveryNoteModal(modals: MyModalsInterface, note: Del
             onProductChange={forceUpdate}
             canSeePrices={canSeePrices}
             canWritePrices={canWritePrices}
+            retainedProducts={retainedProducts}
             prefillProduct={(id, prefix) => {
               const initial = initialRecordValues[id];
               if (!initial) return;
@@ -653,7 +674,26 @@ export function showModifyDeliveryNoteModal(modals: MyModalsInterface, note: Del
         specialRecordIds.add(id);
       });
 
-      recordIds.forEach(id => {
+      const submittedProductIds: ReadonlySet<string> = recordIds;
+      const originalIds = new Set(
+        note.records.flatMap(({ id }) => typeof id === "string" ? [id] : []),
+      );
+      const orderedIds = new Set([...originalIds, ...submittedProductIds]);
+
+      for (const id of orderedIds) {
+        const retained = retainedProducts.get(id);
+        if (retained) {
+          records.push({
+            id,
+            productId: retained.productId,
+            quantity: retained.quantity,
+            unit: retained.unit,
+          });
+          continue;
+        }
+
+        if (!submittedProductIds.has(id)) continue;
+
         const product = values[`record:${id}:product`]?.at(0);
         if (!product?.id) throw new Error();
 
@@ -670,8 +710,13 @@ export function showModifyDeliveryNoteModal(modals: MyModalsInterface, note: Del
           inBaseUnits *= product.otherUnits[unit];
         }
 
-        records.push({ ...(note.records.some(record => record.id === id) ? { id } : {}), productId: product.id, quantity: inBaseUnits, unit });
-      });
+        records.push({
+          ...(originalIds.has(id) ? { id } : {}),
+          productId: product.id,
+          quantity: inBaseUnits,
+          unit,
+        });
+      }
 
       const access = await contentAccess.read();
       const mayWritePrices = access?.can(pricing.scope, pricing.facet, "update") === true;
