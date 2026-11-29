@@ -9392,6 +9392,33 @@ test("project data sheet opens a PDF without an external connection", async () =
   assert.equal(bytes.subarray(0, 5).toString(), "%PDF-");
 });
 
+for (const code of [null, "NOT_FOUND", "FORBIDDEN"]) {
+  test(`contact project tile distinguishes a ${code ?? "successful"} customer read`, async () => {
+    api.respond("contacts.get", existingContact);
+    api.respond("contacts.customers.list", []);
+    api.respond("contacts.projects.list", [
+      { id: "c", title: "Fixture linked project", customerId: "b", address: null },
+    ]);
+    if (code) api.fail("customers.get", "Fixture customer not readable", code);
+
+    await openApplication(`/contacts/${existingContact.id}`, "de");
+    const customerResponse = page.waitForResponse((response) =>
+      new URL(response.url()).pathname.includes("customers.get"),
+    );
+    await page.getByRole("button", { name: "Projekte (1)", exact: true }).click();
+    await page.getByRole("link", { name: "Fixture linked project" }).waitFor();
+    await (await customerResponse).finished();
+
+    if (code === "NOT_FOUND") {
+      await page.getByText("Kunde", { exact: true }).waitFor({ state: "hidden" });
+    } else if (code === "FORBIDDEN") {
+      await page.getByText("Unbekannt", { exact: true }).waitFor();
+    } else {
+      await page.getByRole("link", { name: "Fixture Customer" }).waitFor();
+    }
+  });
+}
+
 for (const code of ["NOT_FOUND", "FORBIDDEN"]) {
   test(`project overview distinguishes a ${code} customer read`, async () => {
     api.respond("projects.contacts.list", [existingContact]);

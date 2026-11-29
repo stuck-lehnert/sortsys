@@ -13,6 +13,7 @@ import GlobalAdminDatabasesPage from "../../app/routes/(admin)/__admin.databases
 import GlobalAdminLlmPage from "../../app/routes/(admin)/__admin.llm";
 import GlobalAdminTenantsPage from "../../app/routes/(admin)/__admin.tenants";
 import ClientScriptsPage from "../../app/routes/(shell)/scripts";
+import ContactPage from "../../app/routes/(shell)/contacts.$id";
 import CustomerPage from "../../app/routes/(shell)/customers.$id";
 import ProductDetailPage from "../../app/routes/(shell)/products.$id";
 import DeliveryNoteDetailPage from "../../app/routes/(shell)/products.deliveryNotes.$id";
@@ -296,6 +297,7 @@ export function ApplicationFixture() {
           <CommercialLinkHandler />
           <ApplicationFrame>
             <Routes>
+              <Route path="/contacts/:id" element={<ContactPage />} />
               <Route path="/customers/:id" element={<CustomerPage />} />
               <Route path="/products/:id" element={<ProductDetailPage />} />
               <Route path="/products/deliveryNotes/:id" element={<DeliveryNoteDetailPage />} />

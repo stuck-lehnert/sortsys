@@ -8,6 +8,7 @@ import {
 } from "~/components/ContactDetailsList";
 import { MyLink } from "~/components/MyLink";
 import { TrackingToolReference } from "~/components/trackingToolReference";
+import { useClientStream } from "~/hooks/useClientStream";
 import { client } from "~/lib/client";
 import {
   contactName,
@@ -300,6 +301,30 @@ export function RegieReportTile({
   );
 }
 
+function ProjectTileCustomer({ id }: { id: string }) {
+  const [customer, error] = useClientStream(
+    () => client.streamQuery("customers.get", { id }),
+    [id],
+  );
+
+  if (!customer && (!error || error.code === "NOT_FOUND")) return null;
+
+  return (
+    <AttrList.Attr
+      name={uiText("Kunde")}
+      value={
+        customer ? (
+          <MyLink to={`/customers/${customer.id}`}>
+            {customerName(customer)}
+          </MyLink>
+        ) : (
+          uiText("Unbekannt", "Unknown")
+        )
+      }
+    />
+  );
+}
+
 export function ProjectTile({
   project,
   omit,
@@ -326,26 +351,7 @@ export function ProjectTile({
         )}
 
         {!!project.customerId && !omit.includes("customer") && (
-          <AttrList.Attr
-            name={uiText("Kunde")}
-            value={
-              <Awaited
-                promise={async () => {
-                  const [customer] = await client.query(
-                    "customers.get",
-                    { id: project.customerId! },
-                    { strategy: "cache-first" },
-                  );
-                  if (!customer) return "Unbekannt";
-                  return (
-                    <MyLink to={`/customers/${customer.id}`}>
-                      {customerName(customer)}
-                    </MyLink>
-                  );
-                }}
-              />
-            }
-          />
+          <ProjectTileCustomer id={project.customerId} />
         )}
       </AttrList>
     </Tile>
