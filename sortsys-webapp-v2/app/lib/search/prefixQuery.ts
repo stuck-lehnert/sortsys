@@ -108,6 +108,7 @@ export function createPrefixMatcher(search: string | null | undefined) {
 export function buildPrefixSearch<Row>(
   orderedRows: readonly Row[],
   fields: (row: Row) => readonly unknown[],
+  numberOf?: (row: Row) => number,
 ) {
   const entries = orderedRows.map<{ row: Row; text?: SearchText }>((row) => ({
     row,
@@ -118,16 +119,35 @@ export function buildPrefixSearch<Row>(
     limit = Infinity,
   ): Row[] => {
     const matches = compilePrefixQuery(search);
+    const term = search?.trim();
+    let exact: (typeof entries)[number] | undefined;
+
+    // An exact catalogue number must not be crowded out by text matches.
+    if (
+      numberOf &&
+      Number.isFinite(limit) &&
+      limit > 0 &&
+      term &&
+      /^[0-9]+$/.test(term)
+    ) {
+      exact = entries.find(({ row }) =>
+        String(numberOf(row)) === term && eligible(row),
+      );
+    }
+
     const rows: Row[] = [];
+    if (exact) rows.push(exact.row);
+
     for (const entry of entries) {
       if (rows.length === limit) break;
-      if (!eligible(entry.row)) continue;
+      if (entry === exact || !eligible(entry.row)) continue;
       if (matches) {
         const text = (entry.text ??= searchText(fields(entry.row)));
         if (!matches(text)) continue;
       }
       rows.push(entry.row);
     }
+
     return structuredClone(rows);
   };
 }

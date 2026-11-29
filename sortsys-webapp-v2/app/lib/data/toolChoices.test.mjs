@@ -223,6 +223,54 @@ test("tool lists join costs by resource without opening an unshared cost area", 
   }
 });
 
+test("an exact tool number stays visible without opening unshared tools", async () => {
+  const exact = 4711;
+  const similar = Array.from({ length: 9 }, (_, index) => index + 1);
+  const tools = [...similar, exact].map((number) => ({
+    number,
+    area: toolCollection("tool", publicId(String(number)), "master-data"),
+  }));
+  const hidden = toolCollection("tool", publicId("4712"), "master-data");
+  const tenant = await protectedTenant(
+    [...tools.map(({ area }) => area), hidden],
+    (area) => (area.domain === hidden.domain ? [] : ["read"]),
+  );
+  const store = createProtectedTools(
+    tenant.client,
+    new AbortController().signal,
+    async () => {
+      throw new Error("Tool search must not open project data");
+    },
+    duckDriver,
+  );
+
+  try {
+    for (const { number, area } of [...tools, { number: 4712, area: hidden }]) {
+      const id = String(number);
+      const tool = row("tools", {
+        id,
+        custom_id: id,
+        brand: "Muster",
+        category: "Bohrhammer",
+        label: number < exact ? "Modell 4711" : "Nordflügel",
+      });
+      await tenant.seed(
+        area,
+        area.prefix,
+        toolPart("tool", publicId(id), "master-data", [tool]),
+      );
+    }
+
+    const hits = await store.searchChoices("4711", 8);
+    expect(hits.map(({ customId }) => customId)).toEqual([
+      exact, ...similar.slice(0, 7),
+    ]);
+    expect(await store.searchChoices("4712", 8)).toEqual([]);
+  } finally {
+    store.close();
+  }
+});
+
 test("tool and booking choices read only permitted master data and reuse one access snapshot per read", async () => {
   const master = toolCollection("tool", "34", "master-data");
   const cost = toolCollection("tool", "34", "procurement");

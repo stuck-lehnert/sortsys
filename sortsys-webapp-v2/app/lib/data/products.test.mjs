@@ -52,6 +52,54 @@ test("local product search includes descriptions and combines word prefixes", ()
   expect(createProductMatcher("Fenst Innen")(product)).toBe(false);
 });
 
+test("an exact article number stays visible in a bounded catalogue search", async () => {
+  const fixture = await protectedTenant([PRODUCT_COLLECTION]);
+  const catalogue = openProtectedProducts(
+    fixture.client,
+    new AbortController().signal,
+    duckDriver,
+  );
+  const exact = 4711;
+  const accessories = Array.from({ length: 9 }, (_, index) => index + 1);
+
+  try {
+    for (const number of [...accessories, exact]) {
+      const id = String(number);
+      const product = row("products", {
+        id,
+        custom_id: id,
+        name: number === exact ? "Anschlussprofil" : "Zubehör für Profil 4711",
+      });
+      const categories = number === exact
+        ? []
+        : [row("product_categories", { product_id: id, category: "Zubehör" })];
+
+      await fixture.seed(PRODUCT_COLLECTION, `product:${publicId(id)}`, {
+        format: "sortsys-product-v1",
+        product,
+        categories,
+      });
+    }
+
+    const numbers = (items) => items.map(({ customId }) => customId);
+    expect(numbers(await catalogue.list({ search: "4711" }, 8))).toEqual([
+      exact, ...accessories.slice(0, 7),
+    ]);
+    const categoryHits = await catalogue.list({ search: "4711", category: "Zubehör" }, 8);
+    expect(numbers(categoryHits)).toEqual(accessories.slice(0, 8));
+
+    expect(numbers(await catalogue.list({ search: "4711 Zubehör" }, 8))).toEqual(
+      accessories.slice(0, 8),
+    );
+    expect(numbers(await catalogue.list({ search: "4711" }))).toEqual([
+      ...accessories, exact,
+    ]);
+  } finally {
+    await catalogue.close();
+    await lockCryptoSession();
+  }
+});
+
 test("opening the catalogue leaves the first protected read to the requested operation", async () => {
   const fixture = await protectedTenant([PRODUCT_COLLECTION]);
   const product = row("products", {

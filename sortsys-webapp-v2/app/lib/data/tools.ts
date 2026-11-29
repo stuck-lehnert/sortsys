@@ -559,6 +559,7 @@ export function createProtectedTools(
             buildPrefixSearch(
               toolChoices(view, selected).sort((a, b) => a.customId - b.customId),
               (tool) => [tool.customId, tool.brand, tool.category, tool.label],
+              (tool) => tool.customId,
             ),
           );
           return find(term, undefined, limit);

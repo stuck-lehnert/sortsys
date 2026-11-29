@@ -482,6 +482,7 @@ export function openProtectedProducts(
                 .map(({ value }) => wireProduct(value))
                 .sort((a, b) => a.customId - b.customId),
               productSearchFields,
+              (product) => product.customId,
             ),
           );
           return search(
