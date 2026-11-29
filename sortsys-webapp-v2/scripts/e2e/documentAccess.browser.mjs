@@ -14,17 +14,96 @@ const server = await applicationServer(
 );
 const expect = playwrightExpect.configure({ timeout: 20_000 });
 
+async function signIn(page, username, password) {
+  await page.goto(`${server.origin}/auth/login`);
+  await page.getByRole("textbox", { name: /^Nutzername/ }).fill(
+    `${username}@${fixture.tenant}`,
+  );
+  await page.getByLabel(/^Passwort/).fill(password);
+  await page.getByRole("button", { name: "Anmelden", exact: true }).click();
+  await expect(page.getByRole("link", { name: "Einstellungen", exact: true }))
+    .toBeVisible();
+}
+
+async function uploadMedia(browser) {
+  const page = await browser.newPage({ locale: "de-DE" });
+  const image = {
+    name: "Medienprobe.png",
+    mimeType: "image/png",
+    path: "../../public/icon-192x192.png",
+  };
+  const video = {
+    name: "Medienprobe.webm",
+    mimeType: "video/webm",
+    path: "./fixtures/media-sample.webm",
+  };
+  const filesUrl = `${server.origin}/projects/${fixture.projectId}/files`;
+
+  async function openFromList(entry) {
+    await entry.click();
+    await page.waitForURL((url) => url.href.startsWith(`${filesUrl}/`), {
+      timeout: 20_000,
+    });
+    return page.url();
+  }
+
+  try {
+    await signIn(
+      page,
+      process.env.SORTSYS_E2E_OWNER_USER,
+      process.env.SORTSYS_E2E_OWNER_PASSWORD,
+    );
+    await page.goto(filesUrl);
+    const upload = page.getByRole("button", { name: "Dateien hochladen", exact: true });
+    await expect(upload).toBeEnabled();
+
+    const [chooser] = await Promise.all([
+      page.waitForEvent("filechooser", { timeout: 20_000 }),
+      upload.click(),
+    ]);
+    const selected = await Promise.all(
+      [image, video].map(async ({ name, mimeType, path }) => ({
+        name,
+        mimeType,
+        buffer: await readFile(new URL(path, import.meta.url)),
+      })),
+    );
+    await chooser.setFiles(selected);
+    await expect(page.getByText("2 Dateien hochgeladen", { exact: true }))
+      .toBeVisible({ timeout: 45_000 });
+
+    const tile = page.getByRole("img", { name: image.name, exact: true });
+    const videoRow = page.getByRole("button", { name: video.name, exact: true });
+    await expect(tile).toBeVisible();
+    await expect(videoRow).toBeVisible();
+
+    await page.reload();
+    await expect(tile).toBeVisible();
+    await expect.poll(() => tile.evaluate((img) => img.naturalWidth))
+      .toBeGreaterThan(0);
+    const imageUrl = await openFromList(tile);
+
+    await page.goto(filesUrl);
+    const videoUrl = await openFromList(videoRow);
+
+    return {
+      image: { ...image, url: imageUrl },
+      video: { ...video, url: videoUrl },
+    };
+  } finally {
+    await page.close();
+  }
+}
+
 async function openAndDownloadMedia(
   page,
   file,
   viewerName,
-  fixturePath,
   mediaLocator,
   checkDecoded,
 ) {
   const viewerFor = (tab) => tab.getByRole("dialog", { name: viewerName, exact: true });
-  const fileUrl = `${server.origin}/projects/${fixture.projectId}/files/${file.id}`;
-  await page.goto(fileUrl);
+  await page.goto(file.url);
 
   const viewer = viewerFor(page);
   await expect(mediaLocator(viewer)).toBeVisible();
@@ -36,7 +115,7 @@ async function openAndDownloadMedia(
     page.context().waitForEvent("page", { timeout: 20_000 }),
     menu.getByRole("menuitem", { name: "Original öffnen", exact: true }).click(),
   ]);
-  await expect(original).toHaveURL(fileUrl);
+  await expect(original).toHaveURL(file.url);
   const originalMedia = mediaLocator(viewerFor(original));
   await expect(originalMedia).toBeVisible();
   await checkDecoded(originalMedia);
@@ -49,7 +128,7 @@ async function openAndDownloadMedia(
   assert.equal(download.suggestedFilename(), file.name);
   assert.deepEqual(
     await readFile(await download.path()),
-    await readFile(new URL(fixturePath, import.meta.url)),
+    await readFile(new URL(file.path, import.meta.url)),
   );
 
   // Revocation must remove both the original and any thumbnails in the tab.
@@ -62,6 +141,7 @@ try {
     executablePath: process.env.SORTSYS_E2E_CHROMIUM,
     args: ["--no-sandbox"],
   });
+  const { image, video } = await uploadMedia(browser);
   const page = await browser.newPage({ locale: "de-DE" });
   await page.addInitScript(() => {
     const messages = [];
@@ -88,14 +168,7 @@ try {
   page.setDefaultTimeout(20_000);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.goto(`${server.origin}/auth/login`);
-  await page.getByRole("textbox", { name: /^Nutzername/ }).fill(
-    `document.reader@${fixture.tenant}`,
-  );
-  await page.getByLabel(/^Passwort/).fill(process.env.SORTSYS_E2E_READER_PASSWORD);
-  await page.getByRole("button", { name: "Anmelden", exact: true }).click();
-  await expect(page.getByRole("link", { name: "Einstellungen", exact: true }))
-    .toBeVisible();
+  await signIn(page, "document.reader", process.env.SORTSYS_E2E_READER_PASSWORD);
   const documentsPage = `${server.origin}/documents`;
   const pagedQuery = "Pfostenanker";
   const textQuery = "Suchfenster OR Rückbau Asbest Genehmigung";
@@ -227,27 +300,25 @@ try {
 
   const originalImage = await openAndDownloadMedia(
     page,
-    fixture.image,
+    image,
     "Bilder",
-    "../../public/icon-192x192.png",
-    (scope) => scope.getByRole("img", { name: fixture.image.name, exact: true }),
-    async (image) => {
-      await expect.poll(() => image.evaluate((img) => img.naturalWidth)).toBe(192);
+    (scope) => scope.getByRole("img", { name: image.name, exact: true }),
+    async (resource) => {
+      await expect.poll(() => resource.evaluate((img) => img.naturalWidth)).toBe(192);
     },
   );
   const originalVideo = await openAndDownloadMedia(
     page,
-    fixture.video,
+    video,
     "Video",
-    "./fixtures/media-sample.webm",
-    (scope) => scope.getByLabel(fixture.video.name, { exact: true }),
-    async (video) => {
-      await expect.poll(() => video.evaluate((element) => element.videoWidth)).toBe(64);
-      await video.evaluate(async (element) => {
+    (scope) => scope.getByLabel(video.name, { exact: true }),
+    async (resource) => {
+      await expect.poll(() => resource.evaluate((element) => element.videoWidth)).toBe(64);
+      await resource.evaluate(async (element) => {
         element.muted = true;
         await element.play();
       });
-      await expect.poll(() => video.evaluate((element) => element.currentTime)).toBeGreaterThan(0);
+      await expect.poll(() => resource.evaluate((element) => element.currentTime)).toBeGreaterThan(0);
     },
   );
 
