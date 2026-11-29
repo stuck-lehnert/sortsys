@@ -33,6 +33,7 @@ import {
   isChatToolSearch,
   openChatTools,
 } from "./chatTools";
+import { readChatAssignments } from "./chatPlanning";
 import {
   chatCostPaths,
   COST_OVERVIEW,
@@ -219,12 +220,15 @@ export function createProtectedChats(
       {
         ...access,
         documents: documents !== null,
+        ownAssignments: true,
         async execute(name, input, cancellation) {
           live(cancellation);
           if (documents && name === "sortsys_search_documents")
             return documents.search(input, cancellation);
           if (documents && name === "sortsys_read_document")
             return documents.read(input, cancellation);
+          if (name === "sortsys_own_assignments")
+            return readChatAssignments(transport, currentAccess, input, cancellation);
           if (name === "sortsys_query") {
             const request = input as Record<string, unknown>;
             if (

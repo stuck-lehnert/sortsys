@@ -30,6 +30,7 @@ export type LiveLlmTools = {
   queries: readonly string[];
   mutations: readonly string[];
   documents?: boolean;
+  ownAssignments?: boolean;
   execute(
     name: string,
     arguments_: unknown,
@@ -78,7 +79,8 @@ export async function runLiveLlm(
     (tools.queries.length !== 1 ||
       tools.queries[0] !== "products.list" ||
       tools.mutations.length ||
-      tools.documents)
+      tools.documents ||
+      tools.ownAssignments)
   )
     throw new InvalidProtectedData();
   const history = await trustedHistory(client);
@@ -91,6 +93,7 @@ export async function runLiveLlm(
       queries: [...tools.queries],
       mutations: [...tools.mutations],
       ...(tools.documents ? { documents: true } : {}),
+      ...(tools.ownAssignments ? { ownAssignments: true } : {}),
     },
     { signal },
   );
@@ -223,7 +226,9 @@ export async function runLiveLlm(
           const args = value.arguments as Record<string, unknown> | undefined;
           if (!args || typeof args !== "object" || Array.isArray(args))
             throw new InvalidProtectedData();
-          if (name === "sortsys_query") {
+          if (name === "sortsys_own_assignments") {
+            if (!tools.ownAssignments) throw new InvalidProtectedData();
+          } else if (name === "sortsys_query") {
             if (
               typeof args.path !== "string" ||
               !tools.queries.includes(args.path)

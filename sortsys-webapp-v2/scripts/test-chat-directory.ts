@@ -24,11 +24,21 @@ const privateTitle = "Farnbrunnen gesperrte Baustelle";
 const finishedTitle = "Farnbrunnen Sanierung abgeschlossen";
 const vendorName = "Baustoffe West";
 const confirmed = "Adressdaten und Projektverknüpfungen geprüft";
+const assignmentTool = "sortsys_own_assignments";
+const assignmentWindow = {
+  from: "2026-11-23T00:00:00+01:00",
+  to: "2026-11-24T00:00:00+01:00",
+};
+const assignmentStart = "2026-11-23T07:00:00.000Z";
+const assignmentEnd = "2026-11-23T15:00:00.000Z";
 
 export function chatDirectoryReply(body: ChatToolRequest): Response | null {
   const prompt = body.messages.filter(({ role }) => role === "user").at(-1)?.content;
   if (typeof prompt === "string" && prompt.startsWith("PROJECT_WRITE ")) {
     return projectWriteReply(body, prompt);
+  }
+  if (typeof prompt === "string" && prompt.startsWith("OWN_ASSIGNMENTS ")) {
+    return ownAssignmentsReply(body, prompt === "OWN_ASSIGNMENTS reassigned");
   }
   if (typeof prompt !== "string" || !prompt.startsWith("DIRECTORY_FIXTURE ")) return null;
   const [, mode, customerId, contactId, projectId] = prompt.split(" ");
@@ -134,6 +144,41 @@ function projectWriteReply(body: ChatToolRequest, prompt: string): Response {
   }]);
 }
 
+function ownAssignmentsReply(body: ChatToolRequest, reassigned: boolean) {
+  const answers = body.messages.filter(({ role }) => role === "tool");
+  if (!answers.length) {
+    const properties = chatToolProperties(body, assignmentTool);
+    const queryPaths = chatToolProperties(body, "sortsys_query")?.path?.enum;
+
+    assert.deepEqual(Object.keys(properties ?? {}).sort(), ["from", "to"]);
+    assert.ok(!queryPaths?.includes("projects.deployments.list"));
+
+    return chatToolCalls([
+      { id: "own", name: assignmentTool, args: assignmentWindow },
+      { id: "other", name: assignmentTool, args: { ...assignmentWindow, userId: "1" } },
+    ]);
+  }
+
+  const output = new Map(
+    answers.map(({ tool_call_id, content }) => [tool_call_id, JSON.parse(String(content))]),
+  );
+  assert.equal(output.get("other")?.isError, true);
+
+  const own = output.get("own")?.structuredContent;
+  assert.deepEqual(Object.keys(own ?? {}).sort(), ["assignments", "truncated"]);
+  assert.equal(own.truncated, false);
+  assert.equal(own.assignments.length, reassigned ? 0 : 1);
+  if (!reassigned) {
+    const [assignment] = own.assignments;
+    assert.deepEqual(Object.keys(assignment).sort(), ["from", "project", "to"]);
+    assert.equal(assignment.project, originalTitle);
+    assert.equal(new Date(assignment.from).toISOString(), assignmentStart);
+    assert.equal(new Date(assignment.to).toISOString(), assignmentEnd);
+  }
+
+  return chatToolAnswer(reassigned ? "Kein eigener Einsatz" : "Eigener Einsatz gefunden");
+}
+
 type Account = NonNullable<ReturnType<typeof unlockedAccount>>;
 
 export async function testMemberChatDirectory(
@@ -179,9 +224,16 @@ export async function testMemberChatDirectory(
       const assignment = await required(business.mutate("projects.deployments.create", {
         projectId,
         userId: memberId,
-        from: new Date("2026-11-23T07:00:00Z"),
-        to: new Date("2026-11-23T15:00:00Z"),
-        note: null,
+        from: new Date(assignmentStart),
+        to: new Date(assignmentEnd),
+        note: "Nicht im Chat offengelegte Einsatznotiz",
+      }));
+      await required(business.mutate("projects.deployments.create", {
+        projectId: hiddenProjectId,
+        userId: administrator.vault.subject.slice(5),
+        from: new Date("2026-11-23T16:00:00Z"),
+        to: new Date("2026-11-23T17:00:00Z"),
+        note: "Fremder Einsatz",
       }));
       await required(business.mutate("products.vendors.create", {
         name: vendorName,
@@ -211,6 +263,18 @@ export async function testMemberChatDirectory(
       assert.equal(result.messages.at(-1)?.content, confirmed);
     });
   }
+
+  const checkAssignments = (reassigned: boolean) => withBusiness(async (client) => {
+    const result = await required(client.mutate("llm.messages.send", {
+      chatId,
+      content: reassigned ? "OWN_ASSIGNMENTS reassigned" : "OWN_ASSIGNMENTS mine",
+    }));
+    assert.equal(
+      result.messages.at(-1)?.content,
+      reassigned ? "Kein eigener Einsatz" : "Eigener Einsatz gefunden",
+    );
+  });
+  await checkAssignments(false);
 
   await check("customer");
   for (const read of [true, false]) {
@@ -306,7 +370,20 @@ export async function testMemberChatDirectory(
     assert.ok(final.finishedAt);
     assert.equal(final.title, finishedTitle);
   });
+
+  await asAdministrator(async () => {
+    const business = createBusinessClient(owner, { productDriver: driver });
+    try {
+      await required(business.mutate("projects.deployments.update", {
+        id: fixture.assignmentId,
+        data: { userId: administrator.vault.subject.slice(5) },
+      }));
+    } finally {
+      business.dispose();
+    }
+  });
+  await checkAssignments(true);
   console.log(
-    "Chat directory verified: scoped search, project and contact approval, hidden project denial and write revocation.",
+    "Chat directory verified: scoped search, project and contact approval, permission revocation, and own assignments before and after reassignment.",
   );
 }

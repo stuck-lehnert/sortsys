@@ -256,6 +256,21 @@ fn definitions(ticket: &Ticket) -> Vec<Value> {
                     json!(ticket.mutations);
             }
         }
+        if ticket.own_assignments {
+            tools.push(json!({
+                "name": "sortsys_own_assignments",
+                "description": "Read the current account's own shared assignments. Returns project title, start and end only. Use a time window of at most 31 days with explicit offsets.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "from": {"type": "string", "format": "date-time"},
+                        "to": {"type": "string", "format": "date-time"}
+                    },
+                    "required": ["from", "to"],
+                    "additionalProperties": false
+                }
+            }));
+        }
     }
     tools
 }
@@ -341,6 +356,27 @@ async fn tool(session: &Session, name: &str, arguments: Value) -> RpcResult<Valu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn own_assignments_require_opted_in_chat_scope() {
+        let find = |ticket: &Ticket| {
+            definitions(ticket)
+                .into_iter()
+                .find(|tool| tool["name"] == "sortsys_own_assignments")
+        };
+
+        let mut chat = super::super::tests::ticket(LiveKind::Chat);
+        assert!(find(&chat).is_none());
+        chat.own_assignments = true;
+        let tool = find(&chat).expect("own assignments in opted-in chat");
+        assert_eq!(tool["inputSchema"]["required"], json!(["from", "to"]));
+        assert_eq!(tool["inputSchema"]["additionalProperties"], json!(false));
+
+        let mut import = super::super::tests::ticket(LiveKind::DocumentImport);
+        import.own_assignments = true;
+        assert!(find(&import).is_none());
+    }
+
     #[tokio::test]
     async fn discovery_and_dispatch_never_broaden_the_browser_capabilities() {
         let ticket = super::super::tests::ticket(LiveKind::Chat);

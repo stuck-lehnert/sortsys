@@ -198,6 +198,12 @@ Stammdaten und Inventuren. Eine eigene laufende Buchung lässt sich anhand der
 darin gespeicherten Werkzeugbezeichnung finden. Für Personennamen und Projekttitel
 aus einer Buchung gelten die jeweiligen zusätzlichen Leserechte.
 
+Auf die Frage „Wo bin ich morgen eingeteilt?“ liest der Browser nur die eigenen
+freigegebenen Einsätze im abgefragten Zeitraum. Das Modell erhält den
+Projekttitel, sofern er für den Einsatz freigegeben ist, sowie Beginn und Ende.
+Notizen, Abwesenheiten und Einsätze anderer Personen sind nicht Teil der Antwort.
+Das Werkzeug steht nur im Chat zur Verfügung, nicht beim Einlesen von Dokumenten.
+
 Der Chat kann Änderungen am Produktkatalog und am Adressbuch vorschlagen. Ein
 Vorschlag kann etwa einen Auftraggeber anlegen, einem bestehenden Kunden einen
 Ansprechpartner zuordnen und Material erfassen. Welche Vorschläge möglich sind,

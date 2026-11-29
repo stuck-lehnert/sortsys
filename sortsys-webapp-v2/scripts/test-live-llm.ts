@@ -264,17 +264,19 @@ export async function testLiveLlm(
         }),
       ),
     );
-    await assert.rejects(() =>
-      required(
-        client.mutate("zerotrust.llm.open", {
-          kind: "document_import",
-          chatId: null,
-          queries: ["products.list"],
-          mutations: [],
-          documents: true,
-        }),
-      ),
-    );
+    for (const capability of [{ documents: true }, { ownAssignments: true }]) {
+      await assert.rejects(() =>
+        required(
+          client.mutate("zerotrust.llm.open", {
+            kind: "document_import",
+            chatId: null,
+            queries: ["products.list"],
+            mutations: [],
+            ...capability,
+          }),
+        ),
+      );
+    }
     await preparePrivateLlm(
       client,
       `user:${(await required(client.query("auth.sessionInfo", undefined))).user.id}`,
