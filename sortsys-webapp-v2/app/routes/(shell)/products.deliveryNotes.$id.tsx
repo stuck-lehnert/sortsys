@@ -41,6 +41,7 @@ import { deliverBlob, type BlobTarget, upmatchUnit } from "~/lib/utils";
 import { prepareExcelExport } from "~/lib/officeExports";
 import { workbookSections } from "~/lib/workbookSections";
 import { readExportReferences } from "~/lib/exportReferences";
+import { deliveryCollection } from "~/lib/data/deliveryNoteData";
 
 function quantityInUnit(
   product: NonNullable<QueryResult<"products.get">>,
@@ -80,6 +81,15 @@ export default function DeliveryNoteDetailPage() {
   const [costs] = useClientStream(() => client.streamQuery('deliveryNotes.costs.get', { id: id! }), [id]);
   const [isPdfExporting, setIsPdfExporting] = useState(false);
   const [pdfExportErr, setPdfExportErr] = useState<string | null>(null);
+
+  const deliveryArea = note ? deliveryCollection(note.projectId) : null;
+
+  function canChangeNote(action: "update" | "delete") {
+    if (!deliveryArea) return false;
+
+    const { scope, facet } = deliveryArea;
+    return sessionInfo.canAccess(scope, facet, action);
+  }
 
   const costByRecord = useMemo(() => indexProductCosts(costs), [costs]);
 
@@ -220,7 +230,7 @@ export default function DeliveryNoteDetailPage() {
   }
 
   useShortcut('Control+e', e => {
-    if (!note || !sessionInfo.canDo('manage:deliveryNotes')) return;
+    if (!note || !canChangeNote("update")) return;
     e.preventDefault();
     showModifyDeliveryNoteModal(modals, note);
   });
@@ -397,14 +407,22 @@ export default function DeliveryNoteDetailPage() {
               {
                 label: uiText("Bearbeiten"),
                 renderIcon: Icons.Edit,
-                hideIf: !sessionInfo.canDo("manage:deliveryNotes"),
-                onClick: () => showModifyDeliveryNoteModal(modals, note),
+                hideIf: !canChangeNote("update"),
+                onClick: () => {
+                  if (canChangeNote("update")) {
+                    showModifyDeliveryNoteModal(modals, note);
+                  }
+                },
               },
               {
                 label: uiText("Löschen"),
                 renderIcon: Icons.Delete,
-                hideIf: !sessionInfo.canDo("delete:deliveryNotes"),
-                onClick: () => showDeleteDeliveryNoteModal(modals, note),
+                hideIf: !canChangeNote("delete"),
+                onClick: () => {
+                  if (canChangeNote("delete")) {
+                    showDeleteDeliveryNoteModal(modals, note);
+                  }
+                },
               },
             ]}
           />

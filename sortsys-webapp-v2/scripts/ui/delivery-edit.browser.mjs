@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { chromium, expect } from "playwright/test";
 import { createFixtureServer } from "./browser-support.mjs";
 
-async function withDeliveryEdit(run, { unavailableProduct = false } = {}) {
+async function withDeliveryEdit(run, { unavailableProduct = false, scopedDetails = false } = {}) {
   const server = await createFixtureServer();
   const browser = await chromium.launch({ executablePath: process.env.SORTSYS_E2E_CHROMIUM });
 
@@ -16,10 +16,19 @@ async function withDeliveryEdit(run, { unavailableProduct = false } = {}) {
       new URL(route.request().url()).origin === server.origin ? route.continue() : route.abort(),
     );
 
-    const query = unavailableProduct ? "?unavailableProduct" : "";
-    await page.goto(`${server.origin}/crypto.html${query}`);
+    const query = new URLSearchParams();
+    if (unavailableProduct) query.set("unavailableProduct", "");
+    if (scopedDetails) query.set("scopedDetails", "");
+
+    await page.goto(`${server.origin}/crypto.html?${query}`);
     await page.waitForFunction(() => window.cryptoFixture);
     await page.evaluate(() => window.cryptoFixture.showDeliveryEdit());
+    if (scopedDetails) {
+      await run({ page });
+      assert.deepEqual(errors, []);
+      return;
+    }
+
     await page.getByRole("button", { name: "Lieferschein öffnen", exact: true }).click();
     await page.waitForFunction(() => window.cryptoFixture.releaseDeliveryProduct);
 
@@ -64,4 +73,31 @@ test("editing a delivery note preserves lines whose catalogue entries are unavai
     assert.equal(saves[0].data.comment, "Baustellenbereich korrigiert");
     assert.deepEqual(saves[0].data.records, [{ id: "3", productId: "4", quantity: 24, unit: "Paket" }]);
   }, { unavailableProduct: true });
+});
+
+test("delivery note actions follow the selected project's rights", async () => {
+  await withDeliveryEdit(async ({ page }) => {
+    const actions = page.getByRole("button", { name: "Aktionen", exact: true });
+    const edit = page.getByRole("menuitem", { name: "Bearbeiten", exact: true });
+    const remove = page.getByRole("menuitem", { name: "Löschen", exact: true });
+    const form = page.getByRole("dialog", { name: "Lieferschein bearbeiten", exact: true });
+
+    await expect(page.getByText("Lieferschein #2", { exact: true })).toBeVisible();
+    await actions.click();
+    await expect(page.getByRole("menuitem", { name: "PDF", exact: true })).toBeVisible();
+    await expect(edit).toHaveCount(0);
+    await expect(remove).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Control+e");
+    await expect(form).toHaveCount(0);
+
+    await page.getByRole("link", { name: "Zum bearbeitbaren Lieferschein" }).click();
+    await expect(page.getByText("Lieferschein #1", { exact: true })).toBeVisible();
+    await actions.click();
+    await expect(edit).toBeVisible();
+    await expect(remove).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Control+e");
+    await expect(form).toBeVisible();
+  }, { scopedDetails: true });
 });
