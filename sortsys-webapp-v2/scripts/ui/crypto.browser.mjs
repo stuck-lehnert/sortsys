@@ -5017,12 +5017,17 @@ test("project-cost detail exposes denied access and provides an explicit retry",
   }
 });
 
-test("project-cost detail indicates a pending response instead of an empty view", async () => {
+test("project-cost detail indicates pending access and then pending project costs", async () => {
   const { context, page } = await open();
   try {
     await page.evaluate(() =>
-      window.cryptoFixture.showCostDetail({ pending: true }),
+      window.cryptoFixture.showCostDetail({ pending: true, holdAccess: true }),
     );
+    await page.getByText("Projekt wird geladen …", { exact: true }).waitFor();
+    assert.equal(await page.getByRole("heading", { name: "Fenstersanierung" }).count(), 0);
+    assert.deepEqual(await page.evaluate(() => window.cryptoFixture.costReads()), []);
+
+    await page.evaluate(() => window.cryptoFixture.releaseCostAccess());
     await page
       .getByText("Projektkosten werden geladen …", { exact: true })
       .waitFor();

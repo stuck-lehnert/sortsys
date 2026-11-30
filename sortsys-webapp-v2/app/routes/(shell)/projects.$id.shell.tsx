@@ -42,6 +42,17 @@ export default function ProjectDetailShell() {
   );
 }
 
+function ProjectLoading() {
+  return (
+    <div className="flex min-h-40 items-center justify-center">
+      <Loading
+        active
+        description={uiText("Projekt wird geladen …", "Loading project…")}
+      />
+    </div>
+  );
+}
+
 function ProjectDetail({ id }: { id: string }) {
   const sessionInfo = useSessionInfo();
   const modals = useMyModals();
@@ -130,7 +141,7 @@ function ProjectDetail({ id }: { id: string }) {
     showModifyProjectModal(modals, project);
   });
 
-  if (sessionInfo.contentAccessState() === "loading") return null;
+  if (sessionInfo.contentAccessState() === "loading") return <ProjectLoading />;
   if (!canReadProject && isFilesTab && canReadFiles) {
     return (
       <>
@@ -149,16 +160,7 @@ function ProjectDetail({ id }: { id: string }) {
   ) {
     return <NotFound reason="resourceNotFound" />;
   }
-  if (!project) {
-    return (
-      <div className="flex min-h-40 items-center justify-center">
-        <Loading
-          active
-          description={uiText("Projekt wird geladen …", "Loading project…")}
-        />
-      </div>
-    );
-  }
+  if (!project) return <ProjectLoading />;
 
   const tabs = [
     {

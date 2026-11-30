@@ -63,14 +63,19 @@ export function showCostOverview(root) {
 
 export async function showCostDetail(
   root,
-  { pending = false, labor = false, withDeliveryNote = false } = {},
+  { pending = false, holdAccess = false, labor = false, withDeliveryNote = false } = {},
 ) {
   const areas = [projectCollection("1"), financialCollection("1", "invoice")];
   if (withDeliveryNote) areas.push(deliveryCollection("1"));
 
   const tenant = await protectedTenant(areas, () => ["read"]);
   const controller = new AbortController();
-  const access = createContentAccess(tenant.client, () => controller.signal);
+  const accessGate = holdAccess ? Promise.withResolvers() : null;
+  const access = createContentAccess(
+    tenant.client,
+    () => controller.signal,
+    () => accessGate?.promise ?? Promise.resolve(),
+  );
   const raw = {
     loggedIn: () => true,
     streamQuery: () =>
@@ -191,6 +196,7 @@ export async function showCostDetail(
   client.invalidateCascading = async (path) => retried.push(path);
   window.cryptoFixture.costRetries = () => retried;
   window.cryptoFixture.costReads = () => reads;
+  window.cryptoFixture.releaseCostAccess = () => accessGate?.resolve();
 
   root.render(
     <I18nProvider>
