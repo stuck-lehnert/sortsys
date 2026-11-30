@@ -106,12 +106,18 @@ function npmLicenses(lockPath) {
     const name = npmPackageName(packagePath);
     if (!name || pkg.dev === true || pkg.link === true || !pkg.version) continue;
 
+    // The OCR build ships the model files, not the npm wrapper code.
+    const shipsOcrModel = pkg.version === "1.0.0"
+      && (name === "@tesseract.js-data/deu" || name === "@tesseract.js-data/eng");
+    const metadataLicense = typeof pkg.license === "string" ? pkg.license : "UNKNOWN";
+
     entries.push({
       ecosystem: "npm",
       name,
       version: pkg.version,
-      license: typeof pkg.license === "string" ? pkg.license : "UNKNOWN",
+      license: shipsOcrModel ? "Apache-2.0" : metadataLicense,
       source: `https://www.npmjs.com/package/${encodeURIComponent(name)}/v/${encodeURIComponent(pkg.version)}`,
+      ...(shipsOcrModel && { licenseUrl: "/licenses/pdf-ocr/NOTICE.txt" }),
     });
   }
 
