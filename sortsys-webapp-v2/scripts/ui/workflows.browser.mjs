@@ -6969,9 +6969,14 @@ test("live offer text and cursors synchronize before autosave and workflow updat
   }
 });
 
-test("temporary storage errors still retry autosave and report their original cause", async () => {
+test("temporary storage errors keep the draft and retry autosave", async () => {
   const state = seedOverlayOffers(1, true);
-  api.fail("commercial.documents.save", "Temporary storage unavailable");
+  const savePath = "commercial.documents.save";
+  const original = state.documents.get("scope-0").xml;
+  const saveAttempts = () =>
+    api.requests.filter(({ path }) => path === savePath).length;
+  api.fail(savePath, "Temporary storage unavailable");
+
   await openApplication("/offers", "en");
   await page.getByText("Offer 0", { exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Offer", exact: true });
@@ -6985,16 +6990,25 @@ test("temporary storage errors still retry autosave and report their original ca
   await dialog
     .getByText("Save failed — retrying automatically", { exact: true })
     .waitFor();
+  await dialog
+    .getByRole("alert")
+    .filter({ hasText: "Your changes are preserved" })
+    .waitFor();
   assert.equal(
     await dialog
       .getByText("Saving waits for correction", { exact: true })
       .count(),
     0,
   );
-  api.recover("commercial.documents.save");
+  assert.equal(state.documents.get("scope-0").xml, original);
+  const failedAttempts = saveAttempts();
+  assert.ok(failedAttempts > 0);
+
+  api.recover(savePath);
   await dialog
     .locator('xpath=descendant-or-self::*[@data-save-state="saved"]')
-    .waitFor();
+    .waitFor({ timeout: 15_000 });
+  assert.ok(saveAttempts() > failedAttempts);
   assert.match(state.documents.get("scope-0").xml, /<Qty>9.000<\/Qty>/);
 });
 

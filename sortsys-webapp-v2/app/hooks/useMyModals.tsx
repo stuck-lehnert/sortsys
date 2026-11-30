@@ -493,12 +493,14 @@ function _Modals(props: { interfaceRef: RefObject<MyModalsInterface> }) {
 
   props.interfaceRef.current = _interface;
 
+  // Keep the history guard installed when closing a modal triggers a render.
+  // The browser can complete the traversal before passive effects run again.
   useEffect(() => {
     const listener = (e: PopStateEvent) => {
       if (closingHistory.current) {
         const expiredDocument =
           history.state?.sortsysModal === true &&
-          modals().some(
+          modalsRef.current.some(
             (modal) =>
               modal.location?.url === window.location.href &&
               !currentModalContext(modal.context),
@@ -527,7 +529,7 @@ function _Modals(props: { interfaceRef: RefObject<MyModalsInterface> }) {
         return;
       }
       let active: MyModal | null = null;
-      for (const modal of modals()) {
+      for (const modal of modalsRef.current) {
         if (modal.visible && currentModalContext(modal.context)) active = modal;
       }
 
@@ -569,7 +571,7 @@ function _Modals(props: { interfaceRef: RefObject<MyModalsInterface> }) {
     window.addEventListener("popstate", listener, { capture: true });
     return () =>
       window.removeEventListener("popstate", listener, { capture: true });
-  });
+  }, [forceUpdate]);
 
   return (
     <>
