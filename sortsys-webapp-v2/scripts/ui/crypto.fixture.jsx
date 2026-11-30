@@ -181,6 +181,10 @@ window.cryptoFixture = {
     const { showOfferNumbering } = await import("./offer-numbering.fixture.jsx");
     await showOfferNumbering(root);
   },
+  async showOfferRetirement(options) {
+    const { showOfferRetirement } = await import("./offer-retirement.fixture.jsx");
+    showOfferRetirement(root, options);
+  },
   async showAccountLanguage(options) {
     const { showAccountLanguage } =
       await import("./account-language.fixture.jsx");
