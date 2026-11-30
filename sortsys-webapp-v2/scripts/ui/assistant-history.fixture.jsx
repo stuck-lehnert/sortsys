@@ -4,7 +4,12 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { NotificationProvider } from "@sortsys/react-components/notifications";
 import { MyModalsProvider } from "../../app/hooks/useMyModals";
 import { SessionInfoProvider } from "../../app/hooks/useSessionInfo";
-import { client, contentAccess, protectedContent } from "../../app/lib/client";
+import {
+  client,
+  contentAccess,
+  deliveryProjects,
+  protectedContent,
+} from "../../app/lib/client";
 import { I18nProvider } from "../../app/lib/i18n";
 import { createBusinessClient } from "../../app/lib/data/businessClient";
 import {
@@ -20,7 +25,10 @@ import { announceDataChanges } from "../../app/lib/data/runtime/changes";
 import { lockCryptoSession } from "../../app/lib/crypto/session";
 import { normalizeScanResult } from "../../app/lib/data/scanResult";
 import { deliveryCollection } from "../../app/lib/data/deliveryNoteData";
-import { projectCollection } from "../../app/lib/data/projectData";
+import {
+  deliveryProjectLabelCollection,
+  deliveryProjectLabelValue,
+} from "../../app/lib/data/deliveryProjectLabel";
 import { projectFacetArea } from "../../app/lib/data/projectScope";
 import { partId } from "../../app/lib/data/chatStore";
 
@@ -44,9 +52,17 @@ export async function showAssistantHistory(
   document.body.dataset.ssTheme = theme;
   const own = chatCollection("user:1");
   const other = chatCollection("user:2");
+
+  // Both labels can be read, but only project 3 allows creating delivery notes.
+  const deliveryLabels = reviewDelivery
+    ? [
+        { area: deliveryProjectLabelCollection("3"), title: "Eigene Baustelle" },
+        { area: deliveryProjectLabelCollection("4"), title: "Fremde Baustelle" },
+      ]
+    : [];
   const delivery = reviewDelivery
     ? [
-        projectCollection("3"),
+        ...deliveryLabels.map(({ area }) => area),
         deliveryCollection("3"),
         reviewDelivery === "module"
           ? deliveryCollection("3", true)
@@ -70,6 +86,10 @@ export async function showAssistantHistory(
     }
   } else {
     await copyChats(tenant.client, legacyChatSources(), lifetime.signal);
+  }
+
+  for (const { area, title } of deliveryLabels) {
+    await tenant.seed(area, area.prefix, deliveryProjectLabelValue(title));
   }
 
   if (addressReview) {
@@ -235,8 +255,11 @@ export async function showAssistantHistory(
     });
   const business = createBusinessClient(tenant.client);
   const access = business.access;
+
   if (reviewDelivery || reviewPrice) Object.assign(contentAccess, access);
+  if (reviewDelivery) deliveryProjects.options = business.deliveryProjectOptions;
   Object.assign(protectedContent, business.context);
+
   let release;
   let captured = false;
   let delivered = false;
@@ -246,9 +269,6 @@ export async function showAssistantHistory(
   client.query = async (path, input, options) => {
     if (reviewPrice && path === "products.list") {
       return [[{ ...scannedProduct, otherUnits: { Sack: 25 } }], null];
-    }
-    if (reviewDelivery && path === "projects.list") {
-      return [[{ id: "3", title: "Eigene Baustelle" }, { id: "4", title: "Fremde Baustelle" }], null];
     }
     const result = await business.query(path, input, options);
     if (path === "llm.chats.get" && hold) {

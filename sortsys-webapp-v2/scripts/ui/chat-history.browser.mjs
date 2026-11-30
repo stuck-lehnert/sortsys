@@ -192,11 +192,19 @@ for (const reviewDelivery of ["module", "project"]) {
         await dialog.getByRole("textbox", { name: /^Bezeichnung/ }).evaluateAll((fields) => fields.map(({ value }) => value)),
         ["Abdeckfolie", "Farbe"],
       );
+
       await dialog.getByRole("combobox", { name: /^Projekt/ }).fill("Baustelle");
-      const project = page.getByRole("option", { name: "Eigene Baustelle" });
+      const project = page.getByRole("option", {
+        name: "00000003 · Eigene Baustelle",
+        exact: true,
+      });
       await project.waitFor();
-      assert.equal(await page.getByRole("option", { name: "Fremde Baustelle" }).count(), 0);
+      assert.equal(
+        await page.getByRole("option", { name: /Fremde Baustelle/ }).count(),
+        0,
+      );
       await project.click();
+
       const prices = dialog.getByRole("spinbutton", { name: "Preis pro Einheit" });
       if (reviewDelivery === "module") {
         await prices.first().waitFor();
