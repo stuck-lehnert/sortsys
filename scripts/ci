@@ -5,40 +5,51 @@ export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=4096}"
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-echo "Checking coordinated runtime versions"
+ci_stage="Preparing repository checks"
+
+report_failure() {
+  local status=$1
+  if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+    printf '::error title=Repository CI failed::%s (exit %s)\n' "$ci_stage" "$status"
+  fi
+  exit "$status"
+}
+trap 'report_failure "$?"' ERR
+
+section() {
+  ci_stage=$1
+  printf '\n%s\n' "$ci_stage"
+}
+
+section "Checking coordinated runtime versions"
 node ./scripts/generate-browser-schema.mjs --check
 node ./scripts/check-runtime-versions.mjs
 node --test ./scripts/check-runtime-versions.test.mjs
 
-echo "Checking branch promotion and API test orchestration"
+section "Checking branch promotion and API test orchestration"
 node --test ./scripts/promote-predeploy.test.mjs ./scripts/test-api.test.mjs \
   ./scripts/reuse-ci-success.test.mjs
 
-echo
-echo "Checking Docker contexts and Compose configurations"
+section "Checking Docker contexts and Compose configurations"
 ./scripts/test-container-contexts
 docker compose --env-file .compose-env.example -f compose.yaml config --quiet
 docker compose --env-file .compose-env.example -f ghcr-compose.yaml config --quiet
 
-echo "Checking container hardening, office deployment and JWT configuration"
+section "Checking container hardening, office deployment and JWT configuration"
 bun test ./scripts/container-hardening.test.mjs ./scripts/office-deployment.test.mjs
 
-echo
-echo "Checking development startup, storage and LLM environment loading"
+section "Checking development startup, storage and LLM environment loading"
 node --test \
   ./scripts/dev-startup.test.mjs \
   ./scripts/dev-images.test.mjs
 bun test ./scripts/dev-storage.test.mjs ./scripts/dev-llm.test.mjs
 
-echo
-
-echo "Running DWG parser checks"
+section "Running DWG parser checks"
 cargo fmt --manifest-path sortsys-dwgviewer/lib/Cargo.toml -- --check
 cargo test --manifest-path sortsys-dwgviewer/lib/Cargo.toml --locked
 cargo clippy --manifest-path sortsys-dwgviewer/lib/Cargo.toml --all-targets -- -D warnings
 
-echo
-echo "Running DWG viewer checks"
+section "Running DWG viewer checks"
 (
   cd sortsys-dwgviewer
   npm ci
@@ -47,15 +58,14 @@ echo "Running DWG viewer checks"
   npm run test:wasm:rust
 )
 
-echo
-echo "Checking the shared component implementation"
+section "Checking the shared component implementation"
 (
   cd sortsys-react-components
   bun install --frozen-lockfile
   bun run typecheck
 )
 
-echo "Checking the standalone GAEB editor suite"
+section "Checking the standalone GAEB editor suite"
 (
   cd sortsys-gaeb
   bun install --frozen-lockfile
@@ -64,7 +74,7 @@ echo "Checking the standalone GAEB editor suite"
   bun run build
 )
 
-echo "Checking client-side encryption and recovery"
+section "Checking client-side encryption and recovery"
 (
   cd sortsys-zerotrust
   bun install --frozen-lockfile
@@ -74,8 +84,7 @@ echo "Checking client-side encryption and recovery"
   bun run test:portable
 )
 
-echo
-echo "Running webapp checks"
+section "Running webapp checks"
 (
   cd sortsys-webapp-v2
   bun install --frozen-lockfile
