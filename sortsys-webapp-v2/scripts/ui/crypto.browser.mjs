@@ -2582,13 +2582,23 @@ test("commercial lists extend one streamed window, accept query results and clea
       .getByLabel("Suchen", { exact: true })
       .fill("Beschreibungstreffer");
     await list
+      .getByRole("button", { name: "Mehr anzeigen" })
+      .waitFor({ state: "hidden" });
+    await list
+      .getByText("Vertrauliches Angebot 2", { exact: true })
+      .waitFor({ state: "hidden" });
+    await list
       .getByText("Gemeinsam geändertes Angebot", { exact: true })
       .waitFor();
     const state = await page.evaluate(() =>
       window.cryptoFixture.commercialState(),
     );
     assert.equal(state.streams, 1);
-    assert.equal(state.requests.at(-1).search, "Beschreibungstreffer");
+    assert.deepEqual(state.requests.at(-1), {
+      search: "Beschreibungstreffer",
+      offset: "0",
+      limit: "50",
+    });
     await page.evaluate(() => window.cryptoFixture.resetCommercialCases());
     await list
       .getByText("Gemeinsam geändertes Angebot", { exact: true })
@@ -3107,8 +3117,7 @@ for (const discard of [false, true])
         .getByRole("option", { name: "Fenstersanierung", exact: true })
         .click();
       await waitForClosedListboxes(page);
-      const delivery = page.getByRole("button", { name: /Lieferscheine/ }),
-        prices = page.getByRole("button", { name: /Lieferscheinpreise/ }),
+      const prices = page.getByRole("button", { name: /Lieferscheinpreise/ }),
         daily = page.getByRole("button", {
           name: /Bautagesberichte und Arbeitszeiten/,
         }),
@@ -3118,7 +3127,10 @@ for (const discard of [false, true])
         hours = page.getByRole("button", {
           name: /Arbeitszeiten der Regieberichte/,
         });
-      assert.match(await delivery.innerText(), /Individuell/);
+      await page.getByRole("button", {
+        name: "Individuell Lieferscheine",
+        exact: true,
+      }).waitFor();
       const deliveryActions = page.getByRole("group", {
         name: "Einzelrechte für Lieferscheine",
         exact: true,

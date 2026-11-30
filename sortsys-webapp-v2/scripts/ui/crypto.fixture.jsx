@@ -1839,6 +1839,9 @@ window.cryptoFixture = {
         companyName: "Serverseitiger Anzeigename",
       },
     });
+    const sessionMetadata = new ReplaySubject(1);
+    sessionMetadata.next([metadata(), null]);
+
     const status = () => ({
       phase: "active",
       tenant: "test",
@@ -1884,13 +1887,13 @@ window.cryptoFixture = {
       throw new Error("Reading session profiles must not publish changes");
     };
     client.invalidate = async () => {};
-    client.streamQuery = (path, input) =>
-      new Observable((subscriber) => {
-        if (path === "auth.sessionInfo") {
-          reads.push(path);
-          subscriber.next([metadata(), null]);
-          return;
-        }
+    client.streamQuery = (path, input) => {
+      if (path === "auth.sessionInfo") {
+        reads.push(path);
+        return sessionMetadata.asObservable();
+      }
+
+      return new Observable((subscriber) => {
         if (path === "zerotrust.status") {
           reads.push(path);
           statusStreams.add(subscriber);
@@ -1911,6 +1914,7 @@ window.cryptoFixture = {
         else emit();
         return () => streams.delete(subscriber);
       });
+    };
     Object.assign(
       contentAccess,
       createContentAccess(raw, projectFiles.context),
@@ -2014,6 +2018,7 @@ window.cryptoFixture = {
         "second",
         false,
       );
+      sessionMetadata.next([metadata(), null]);
     };
     function Display() {
       const session = useSessionInfo();
@@ -2125,19 +2130,23 @@ window.cryptoFixture = {
       },
       authorityKey.privateKey,
     );
+    const metadata = () => ({
+      user,
+      tenant: { objectStorageEnabled: false },
+      roles,
+    });
+    const sessionMetadata = new ReplaySubject(1);
+    sessionMetadata.next([metadata(), null]);
+
     const raw = {
       loggedIn: () => true,
-      streamQuery: () =>
-        new Observable((subscriber) => {
-          subscriber.next([
-            {
-              user,
-              tenant: { objectStorageEnabled: false },
-              roles,
-            },
-            null,
-          ]);
-        }),
+      streamQuery(path) {
+        if (path !== "auth.sessionInfo") {
+          throw new Error("Unexpected menu stream: " + path);
+        }
+
+        return sessionMetadata.asObservable();
+      },
       async query(path, input) {
         if (
           path === "zerotrust.access.snapshot" ||
@@ -2282,6 +2291,7 @@ window.cryptoFixture = {
         "different",
         false,
       );
+      sessionMetadata.next([metadata(), null]);
     };
     root.render(
       <I18nProvider>
@@ -2895,8 +2905,9 @@ window.cryptoFixture = {
     const { CommercialCaseList } =
       await import("../../app/components/CommercialCaseList");
     const { MyModalsProvider } = await import("../../app/hooks/useMyModals");
-    const streams = new Set(),
-      requests = [];
+
+    const streams = new Set();
+    const requests = [];
     let rows = Array.from({ length: 55 }, (_, index) => ({
       id: (index + 1).toString(32),
       title: `Vertrauliches Angebot ${index + 1}`,
@@ -2908,24 +2919,37 @@ window.cryptoFixture = {
       customerName: "Bauleitung",
       projectId: null,
     }));
+    const descriptionMatch = rows[0].id;
+
     client.streamQuery = (path, input) =>
       new Observable((subscriber) => {
-        if (path !== "commercial.cases.list") {
+        if (path !== "commercial.cases.overview" || input.kind !== "sales") {
           throw new Error("Unexpected commercial query: " + path);
         }
-        requests.push({ search: input.search, offset: String(input.offset) });
-        const emit = () =>
-          subscriber.next([
-            rows.slice(
-              Number(input.offset),
-              Number(input.offset + input.limit),
-            ),
-            null,
-          ]);
+
+        requests.push({
+          search: input.search,
+          offset: String(input.offset),
+          limit: String(input.limit),
+        });
+        const emit = () => {
+          let matching = rows;
+          if (input.search === "Beschreibungstreffer") {
+            matching = rows.filter((row) => row.id === descriptionMatch);
+          } else if (input.search) {
+            matching = [];
+          }
+
+          const start = Number(input.offset);
+          const end = start + Number(input.limit);
+          subscriber.next([matching.slice(start, end), null]);
+        };
+
         streams.add(emit);
         emit();
         return () => streams.delete(emit);
       });
+
     window.cryptoFixture.commercialState = () => ({
       requests,
       streams: streams.size,
