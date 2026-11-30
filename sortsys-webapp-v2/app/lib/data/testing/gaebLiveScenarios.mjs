@@ -105,7 +105,7 @@ async function poisonedInitializer() {
     });
     const peer = session.peer("Bearbeiter");
     const covered = (await peer.connection.flush()).scope;
-    const initial = peer.sharedFields.value(FIELD);
+    const initial = peer.sharedFields.value(FIELD) ?? null;
     const count = session.messages.length;
     peer.sharedFields.edit(FIELD, "Hallo Welt", "Hallo Baustelle");
     await peer.connection.flush();
@@ -164,6 +164,7 @@ async function unavailableProof() {
   const writer = await writerFor(session);
   let fail = true;
   let messageReads = 0;
+  let retryAfter;
   try {
     const initial = initializeSharedField(FIELD, "Hallo Welt");
     await writer.post("initialize", {
@@ -174,11 +175,12 @@ async function unavailableProof() {
     await writer.post("update", {
       data: appendTextUpdate(initial, "Hallo geprüfte Welt"),
     });
-    session.state.beforeQuery = async (path) => {
+    session.state.beforeQuery = async (path, input) => {
       if (path === "zerotrust.documents.messages.read") {
         messageReads += 1;
+        if (!fail) retryAfter ??= input.after;
       }
-      if (messageReads > 0 && path === "zerotrust.keys.get" && fail) {
+      if (messageReads > 0 && path === "zerotrust.keys.history" && fail) {
         throw new Error("Temporary key service outage");
       }
     };
@@ -190,6 +192,7 @@ async function unavailableProof() {
     return {
       failure,
       before,
+      retryAfter,
       text: peer.sharedFields.value(FIELD),
       rejected: peer.rejected(),
     };

@@ -677,8 +677,10 @@ const liveFaultCases = [
     "poisonedInitializer",
     "a signed invalid initializer cannot reserve a live field",
     (result) => {
-      assert.equal(result.initial, "Hallo Welt");
+      // Until the first edit, the editor keeps the document's original text.
+      assert.equal(result.initial, null);
       assert.ok(result.rejected > 0);
+      assert.equal(result.count, 1);
       assert.equal(result.covered, String(result.count));
       assert.equal(result.late, "Hallo Baustelle");
     },
@@ -700,6 +702,7 @@ const liveFaultCases = [
     (result) => {
       assert.equal(result.failure, "Protected message proof unavailable");
       assert.equal(result.before, null);
+      assert.equal(result.retryAfter, "0");
       assert.equal(result.text, "Hallo geprüfte Welt");
       assert.equal(result.rejected, 0);
     },
