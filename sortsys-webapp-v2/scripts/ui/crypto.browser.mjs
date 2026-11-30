@@ -143,20 +143,22 @@ test("switching the SQL backup clears the previous attachment directory and hist
       exact: true,
     });
     const selected = page.getByLabel("Ausgewählte Sicherung");
+    const directory = page.getByLabel("Zugehöriger Dateiordner", { exact: true });
+    const inspectionTimeout = 20_000;
 
     await sql.setInputFiles({
       name: "tenant.sql",
       mimeType: "application/sql",
       buffer: Buffer.from(files.sql),
     });
-    await page
-      .getByLabel("Zugehöriger Dateiordner", { exact: true })
-      .evaluate((input) => {
-        const transfer = new DataTransfer();
-        transfer.items.add(new File(["first backup"], "original.txt"));
-        input.files = transfer.files;
-        input.dispatchEvent(new Event("change", { bubbles: true }));
-      });
+    // The local parser must finish before the directory and history inputs mount.
+    await directory.waitFor({ timeout: inspectionTimeout });
+    await directory.evaluate((input) => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(["first backup"], "original.txt"));
+      input.files = transfer.files;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
     await page
       .getByLabel("Einleseverlauf aus Verwaltungsdatenbank (optional)", { exact: true })
       .setInputFiles({
@@ -166,7 +168,7 @@ test("switching the SQL backup clears the previous attachment directory and hist
       });
     await page
       .getByRole("combobox", { name: "Bisherige Organisation im Einleseverlauf" })
-      .selectOption("old-tenant");
+      .selectOption("old-tenant", { timeout: inspectionTimeout });
     await selected.filter({ hasText: '"historyTenant":"old-tenant"' }).waitFor();
     assert.equal(JSON.parse(await selected.textContent()).attachmentCount, 1);
 

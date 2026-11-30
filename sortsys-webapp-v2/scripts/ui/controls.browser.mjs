@@ -921,7 +921,8 @@ test("expandables preserve uncontrolled form values while collapsed", async () =
 
 test("white modal surfaces have distinct secondary fields and create options are emphasized", async () => {
   await openFixture();
-  await page.getByRole("button", { name: "Open dialog", exact: true }).click();
+  const trigger = page.getByRole("button", { name: "Open dialog", exact: true });
+  await trigger.click();
   const field = page.getByRole("textbox", { name: "Parent text", exact: true });
   const colors = await field.evaluate((element) => {
     const dialog = element.closest('[data-slot="modal-dialog"]');
@@ -932,7 +933,10 @@ test("white modal surfaces have distinct secondary fields and create options are
   });
   assert.notEqual(colors.field, "rgba(0, 0, 0, 0)", JSON.stringify(colors));
   assert.notEqual(colors.field, colors.surface, JSON.stringify(colors));
+
   await page.keyboard.press("Escape");
+  await field.waitFor({ state: "hidden" });
+  await waitForFocus(page, trigger);
   await page
     .getByRole("combobox", { name: "Multiple selection", exact: true })
     .fill("New item");
