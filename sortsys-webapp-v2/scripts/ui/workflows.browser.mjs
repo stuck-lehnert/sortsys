@@ -4393,14 +4393,24 @@ for (const { locale, theme, width } of [
     await page.waitForFunction(() => window.cryptoFixture);
     await page.evaluate(
       (options) => window.cryptoFixture.showClientScripts(options),
-      { locale, theme, holdDetail: true },
+      { locale, theme, holdList: true, holdDetail: true },
     );
     await page.waitForFunction(
       (language) => document.documentElement.lang === language,
       locale,
     );
+    const loading = page.getByRole("status").filter({
+      hasText: /^(Skripte werden geladen …|Loading scripts…)$/,
+    });
+    const empty = page.getByText(/^(Noch keine Skripte\.|No scripts yet\.)$/);
+    await loading.waitFor();
+    assert.equal(await empty.count(), 0);
+    assert.equal(await page.locator(".script-editor-tile").count(), 0);
+
+    await page.evaluate(() => window.cryptoFixture.releaseScriptList());
     const item = page.getByRole("button", { name: /Fixture script/ });
     await item.waitFor();
+    assert.equal(await loading.count(), 0);
     assert.equal(await page.locator(".script-editor-tile").count(), 0);
     assert.equal(
       await page.evaluate(() =>
@@ -9441,13 +9451,17 @@ for (const code of [null, "NOT_FOUND", "FORBIDDEN"]) {
     ]);
     if (code) api.fail("customers.get", "Fixture customer not readable", code);
 
-    await openApplication(`/contacts/${existingContact.id}`, "de");
-    const customerResponse = page.waitForResponse((response) =>
-      new URL(response.url()).pathname.includes("customers.get"),
-    );
-    await page.getByRole("button", { name: "Projekte (1)", exact: true }).click();
+    const [customerResponse] = await Promise.all([
+      page.waitForResponse((response) =>
+        new URL(response.url()).pathname.includes("customers.get"),
+      ),
+      (async () => {
+        await openApplication(`/contacts/${existingContact.id}`, "de");
+        await page.getByRole("button", { name: "Projekte (1)", exact: true }).click();
+      })(),
+    ]);
+    await customerResponse.finished();
     await page.getByRole("link", { name: "Fixture linked project" }).waitFor();
-    await (await customerResponse).finished();
 
     if (code === "NOT_FOUND") {
       await page.getByText("Kunde", { exact: true }).waitFor({ state: "hidden" });

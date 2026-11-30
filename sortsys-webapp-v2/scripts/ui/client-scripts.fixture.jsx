@@ -21,6 +21,7 @@ export async function showClientScripts(
     locale = "de",
     theme = "light",
     actions,
+    holdList = false,
     holdDetail = false,
     twoScripts = false,
     code = "const fixturePreview = true;",
@@ -64,13 +65,12 @@ export async function showClientScripts(
   client.loggedIn = business.loggedIn;
   client.listenAuthState = business.listenAuthState;
   const requests = [];
-  let release;
-  const pending = new Promise((resolve) => {
-    release = resolve;
-  });
+  const list = Promise.withResolvers();
+  const detail = Promise.withResolvers();
   client.query = async (path, input, options) => {
     requests.push(path);
-    if (path === "clientScripts.get" && holdDetail) await pending;
+    if (path === "clientScripts.list" && holdList) await list.promise;
+    if (path === "clientScripts.get" && holdDetail) await detail.promise;
     return business.query(path, input, options);
   };
   let updateGate;
@@ -107,7 +107,8 @@ export async function showClientScripts(
         };
       }),
   };
-  window.cryptoFixture.releaseScriptDetail = () => release();
+  window.cryptoFixture.releaseScriptList = () => list.resolve();
+  window.cryptoFixture.releaseScriptDetail = () => detail.resolve();
   window.cryptoFixture.holdScriptUpdate = () => {
     let releaseUpdate;
     const pendingUpdate = new Promise((resolve) => {

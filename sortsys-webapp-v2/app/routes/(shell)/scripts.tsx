@@ -65,6 +65,9 @@ export default function ClientScriptsPage() {
   const [isScriptRunning, runScript, scriptLogs] = useClientScriptRunner();
 
   const [scripts, setScripts] = useState<ClientScriptSummary[]>([]);
+  const [listStatus, setListStatus] = useState<"loading" | "ready" | "failed">(
+    "loading",
+  );
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [loadedScript, setLoadedScript] = useState<ClientScriptDetail | null>(
     null,
@@ -96,6 +99,7 @@ export default function ClientScriptsPage() {
   }, [isDraft, loadedScript, name, description, enabled]);
 
   async function loadScripts(selectId?: string | null) {
+    setListStatus("loading");
     setIsLoading(true);
     setError(null);
     try {
@@ -104,10 +108,12 @@ export default function ClientScriptsPage() {
       });
       if (err) throw err;
       setScripts(data ?? []);
+      setListStatus("ready");
       if (selectId !== undefined) {
         setSelectedId(selectId);
       }
     } catch (err) {
+      setListStatus("failed");
       setError(
         (err as Error)?.message ||
           uiText("Client-Skripte konnten nicht geladen werden."),
@@ -511,7 +517,12 @@ export default function ClientScriptsPage() {
               </UIAction>
             ))}
 
-            {!scripts.length && (
+            {!scripts.length && listStatus === "loading" && (
+              <p className="light" role="status">
+                {uiText("Skripte werden geladen …", "Loading scripts…")}
+              </p>
+            )}
+            {!scripts.length && listStatus === "ready" && (
               <p className="light">{uiText("Noch keine Skripte.")}</p>
             )}
           </div>
