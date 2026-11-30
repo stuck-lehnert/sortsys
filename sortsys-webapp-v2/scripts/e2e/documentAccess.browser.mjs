@@ -3,6 +3,7 @@ import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import { chromium, expect as playwrightExpect } from "playwright/test";
 import { applicationServer } from "./applicationServer.mjs";
+import { makeScanPdf } from "./fixtures/scanPdf.mjs";
 
 assert.equal(process.env.SORTSYS_DISPOSABLE_AUTH_TEST, "1");
 const fixture = JSON.parse(await readFile(process.argv[2], "utf8"));
@@ -25,7 +26,7 @@ async function signIn(page, username, password) {
     .toBeVisible();
 }
 
-async function uploadMedia(browser) {
+async function uploadDocuments(browser) {
   const page = await browser.newPage({ locale: "de-DE" });
   const image = {
     name: "Medienprobe.png",
@@ -48,6 +49,11 @@ async function uploadMedia(browser) {
   }
 
   try {
+    const scan = {
+      name: "Scanprobe.pdf",
+      mimeType: "application/pdf",
+      buffer: await makeScanPdf(page, ["marked"]),
+    };
     await signIn(
       page,
       process.env.SORTSYS_E2E_OWNER_USER,
@@ -68,9 +74,9 @@ async function uploadMedia(browser) {
         buffer: await readFile(new URL(path, import.meta.url)),
       })),
     );
-    await chooser.setFiles(selected);
-    await expect(page.getByText("2 Dateien hochgeladen", { exact: true }))
-      .toBeVisible({ timeout: 45_000 });
+    await chooser.setFiles([...selected, scan]);
+    await expect(page.getByText("3 Dateien hochgeladen", { exact: true }))
+      .toBeVisible({ timeout: 90_000 });
 
     const tile = page.getByRole("img", { name: image.name, exact: true });
     const videoRow = page.getByRole("button", { name: video.name, exact: true });
@@ -89,6 +95,7 @@ async function uploadMedia(browser) {
     return {
       image: { ...image, url: imageUrl },
       video: { ...video, url: videoUrl },
+      scan,
     };
   } finally {
     await page.close();
@@ -141,8 +148,9 @@ try {
     executablePath: process.env.SORTSYS_E2E_CHROMIUM,
     args: ["--no-sandbox"],
   });
-  const { image, video } = await uploadMedia(browser);
-  const page = await browser.newPage({ locale: "de-DE" });
+  const { image, video, scan } = await uploadDocuments(browser);
+  const readerContext = await browser.newContext({ locale: "de-DE" });
+  const page = await readerContext.newPage();
   await page.addInitScript(() => {
     const messages = [];
     const searchWorkers = new WeakSet();
@@ -173,6 +181,7 @@ try {
   const pagedQuery = "Pfostenanker";
   const textQuery = "Suchfenster OR Rückbau Asbest Genehmigung";
   const fileNameQuery = "Freigegebener Plan";
+  const scanQueries = ["Müller", "Delivery"];
   const searchRequests = [];
   page.on("request", (request) => {
     searchRequests.push(
@@ -326,6 +335,28 @@ try {
   await search.fill(fileNameQuery);
   await search.press("Enter");
   await expect(hit).toBeVisible();
+  const scanHit = page.getByRole("link", { name: scan.name, exact: true });
+  const scanResult = page.locator(".documents-search__result").filter({ has: scanHit });
+  for (const query of scanQueries) {
+    await search.fill(query);
+    await search.press("Enter");
+    await expect(scanResult.locator(".documents-search__excerpt mark")).toHaveText(query);
+  }
+
+  const scanTab = await readerContext.newPage();
+  const scanUrl = new URL(await scanHit.getAttribute("href"), server.origin);
+  await scanTab.goto(scanUrl.href);
+  const scanFrame = scanTab.frameLocator('iframe[title="PDF ansehen"]');
+  const originalScan = scanFrame.locator('.page[data-page-number="1"] canvas');
+  await expect(originalScan).toBeVisible();
+
+  const [scanDownload] = await Promise.all([
+    scanTab.waitForEvent("download", { timeout: 20_000 }),
+    scanFrame.locator("#downloadButton").click(),
+  ]);
+  assert.equal(scanDownload.suggestedFilename(), scan.name);
+  assert.deepEqual(await readFile(await scanDownload.path()), scan.buffer);
+
   const initialStops = await page.evaluate(() => window.documentSearchStops);
   const acknowledgement = once(process, "message", {
     signal: AbortSignal.timeout(20_000),
@@ -335,7 +366,15 @@ try {
   assert.equal(message, "document-search-revoked");
   await expect(originalImage).toHaveCount(0);
   await expect(originalVideo).toHaveCount(0);
+  await expect(originalScan).toHaveCount(0);
+  await expect(scanHit).toHaveCount(0);
+  await search.fill(fileNameQuery);
+  await search.press("Enter");
   await expect(hit).toHaveCount(0);
+  assert.ok(
+    searchRequests.every((request) => scanQueries.every((query) => !request.includes(query))),
+    "OCR search terms must stay out of browser requests",
+  );
   await expect.poll(() => page.evaluate(() => window.documentSearchStops))
     .toBeGreaterThan(initialStops);
   assert.deepEqual(errors, []);
