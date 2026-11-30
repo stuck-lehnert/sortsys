@@ -191,7 +191,12 @@ const client = createClient(location.origin, "passkey-browser-test", {
   },
 });
 
+function passkeyActivity() {
+  return { activeCreations, activeAssertions, loginHeld: releaseLogin !== null };
+}
+
 window.passkeyFixture = {
+  activity: passkeyActivity,
   async initialize() {
     await lockCryptoSession(true);
     const identity = await createIdentity();
@@ -275,8 +280,7 @@ window.passkeyFixture = {
       secretCount: secrets.length,
       creationResults,
       assertionResults,
-      activeCreations,
-      activeAssertions,
+      ...passkeyActivity(),
       secretsLeaked: secrets.some(
         (secret) =>
           bodies.includes(base64(secret)) ||
@@ -286,7 +290,6 @@ window.passkeyFixture = {
         view.every((byte) => byte === 0),
       ),
       extensionOutputUploaded: bodies.includes("clientExtensionResults"),
-      loginHeld: releaseLogin !== null,
       paths: requests.map((request) => request.path),
     };
   },

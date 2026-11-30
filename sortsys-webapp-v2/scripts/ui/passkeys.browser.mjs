@@ -231,9 +231,7 @@ test(
       });
       const pending = page.evaluate(() => window.passkeyFixture.signIn());
       await page.waitForFunction(() =>
-        window.passkeyFixture
-          .state()
-          .then((state) => state.activeAssertions === 1),
+        window.passkeyFixture.activity().activeAssertions === 1,
       );
       await page.evaluate(() => window.passkeyFixture.lock());
       assert.equal((await pending).success, false);
@@ -279,9 +277,7 @@ test(
         }
       });
       await page.waitForFunction(() =>
-        window.passkeyFixture
-          .state()
-          .then((state) => state.activeCreations === 1),
+        window.passkeyFixture.activity().activeCreations === 1,
       );
       await page.evaluate(() => window.passkeyFixture.lock());
       assert.equal(await pending, false);
@@ -307,9 +303,10 @@ test(
       await page.evaluate(() => window.passkeyFixture.coldDevice());
       await page.evaluate(() => window.passkeyFixture.holdLogin());
       const stale = page.evaluate(() => window.passkeyFixture.signIn());
-      await page.waitForFunction(() =>
-        window.passkeyFixture.state().then((state) => state.loginHeld),
+      await page.waitForFunction(
+        () => window.passkeyFixture.activity().loginHeld,
       );
+
       assert.equal(
         (await page.evaluate(() => window.passkeyFixture.signIn())).success,
         true,
@@ -320,6 +317,10 @@ test(
       assert.equal(state.authenticated, true);
       assert.equal(state.identityMatches, true);
       assert.equal(state.pending, false);
+      assert.equal(
+        state.paths.filter((path) => path === "auth.passkeys.login").length,
+        2,
+      );
     } finally {
       await context.close();
     }
