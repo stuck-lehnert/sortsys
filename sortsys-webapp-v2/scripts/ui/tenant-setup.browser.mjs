@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { after, before, test } from "node:test";
 import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright";
@@ -243,19 +244,34 @@ for (const kind of ["create", "renew"]) {
       await page.route(
         `${server.origin}/api/v2/admin.tenants.*`,
         async (route) => {
-          const path = new URL(route.request().url()).pathname.replace(
-            /^\/api\/v2/,
+          const request = route.request();
+          const path = new URL(request.url()).pathname.replace(
+            /^\/api\/v2\//,
             "",
           );
-          if (path === "/admin.tenants.list") {
+          if (request.method() === "GET") {
+            const queries = path.split(",");
+            if (queries.some((query) => query !== "admin.tenants.list")) {
+              return route.fulfill({ status: 400 });
+            }
+
             return route.fulfill({
-              json: [{ result: { data: { json: [] } } }],
+              json: queries.map(() => ({ result: { data: { json: [] } } })),
             });
           }
-          const request = route.request().postDataJSON()["0"].json;
-          writes.push({ path, request });
+
+          if (request.method() !== "POST") {
+            return route.fulfill({ status: 400 });
+          }
+
+          const input = request.postDataJSON()?.["0"]?.json;
+          if (!input) {
+            return route.fulfill({ status: 400 });
+          }
+
+          writes.push({ path, input });
           await route.fulfill({
-            json: [{ result: { data: { json: { name: request.name } } } }],
+            json: [{ result: { data: { json: { name: input.name } } } }],
           });
         },
       );
@@ -291,12 +307,22 @@ for (const kind of ["create", "renew"]) {
       );
       assert.equal(capability.tenant, pending.name);
       assert.equal(capability.secret, pending.secret);
-      assert.equal(writes.length, 1);
-      assert.equal(
-        writes[0].path,
-        kind === "renew" ? "/admin.tenants.setupLink" : "/admin.tenants.create",
-      );
-      assert.equal(writes[0].request.operation, pending.operation);
+
+      const setupTokenHash = createHash("sha256")
+        .update(Buffer.from(pending.secret, "base64url"))
+        .digest("base64url");
+      assert.deepEqual(writes, [
+        {
+          path:
+            kind === "renew" ? "admin.tenants.setupLink" : "admin.tenants.create",
+          input: {
+            name: pending.name,
+            operation: pending.operation,
+            setupTokenHash,
+          },
+        },
+      ]);
+
       const persisted = await page.evaluate(() =>
         JSON.parse(sessionStorage.getItem("sortsys.pending-tenant-setup")),
       );
