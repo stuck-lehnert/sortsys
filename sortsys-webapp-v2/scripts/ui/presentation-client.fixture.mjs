@@ -11,11 +11,14 @@ import {
   contentAccess,
   dashboardPreferences,
   deliveryProjects,
+  directorySearch,
   gaebDocuments,
   organizationSettings,
   planningProjects,
   projectFiles,
+  supervisorChoices,
   templateAssets,
+  toolResources,
   reportClientError,
 } from "../../app/lib/client";
 
@@ -91,6 +94,12 @@ export async function installPresentationClient() {
         complete: () => subscriber.complete(),
       }),
     );
+  directorySearch.stream = (path, search) =>
+    client.streamQuery(path, { search });
+  toolResources.streamSearch = (search) =>
+    client.streamQuery("tools.list", { search });
+  supervisorChoices.stream = () => client.streamQuery("users.list", undefined);
+
   client.mutate = transport.mutate;
   deliveryProjects.options = async (search, move, id) => {
     const [options, error] = await transport.queryDynamic(

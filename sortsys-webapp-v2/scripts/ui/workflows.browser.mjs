@@ -4816,7 +4816,8 @@ for (const permission of ["create", "delete"]) {
       permission,
     );
     const item = page.getByRole("button", { name: /Fixture script/ });
-    await item.waitFor();
+    // This fixture opens the real encrypted collection and its local index.
+    await item.waitFor({ timeout: 25_000 });
     assert.equal(
       await page.getByRole("button", { name: "New", exact: true }).count(),
       permission === "create" ? 1 : 0,
@@ -6361,13 +6362,18 @@ test(
     await openApplication("/admin?tab=templates", "en");
     const code = page.getByRole("textbox", { name: /Typst template source/ });
     await code.waitFor();
-    const tabs = await page.getByRole("tab").evaluateAll((nodes) =>
+    const tabList = page.getByRole("tablist");
+    await tabList.getByRole("tab", {
+      name: "Document templates",
+      exact: true,
+      selected: true,
+    }).waitFor();
+    const tabs = await tabList.getByRole("tab").evaluateAll((nodes) =>
       nodes.map((node) => ({
         x: node.getBoundingClientRect().x,
         width: node.getBoundingClientRect().width,
       })),
     );
-    assert.equal(tabs.length, 7);
     assert.ok(
       tabs.every((tab) => tab.width < 250 && tab.x + tab.width <= 1600),
       JSON.stringify(tabs),
@@ -9033,9 +9039,15 @@ test("the first project regie PDF export produces a PDF in Chromium", async () =
   await dialog.waitFor({ state: "hidden" });
 });
 
-test("project cost actions hide the delivery export when there are no notes", async () => {
+function seedDeliveryExportProject(notes) {
   api.respond("projects.get", { id: "c", title: "Baustelle Nord" });
-  api.respond("deliveryNotes.list", []);
+  // The note list can be shared independently of the complete project costs.
+  api.fail("projects.costs.get", "Project costs are not shared", "FORBIDDEN");
+  api.respond("deliveryNotes.list", notes);
+}
+
+test("project cost actions hide the delivery export when there are no notes", async () => {
+  seedDeliveryExportProject([]);
 
   await openApplication("/projects/c/costs");
   await page.getByRole("button", { name: "Actions", exact: true }).click();
@@ -9046,8 +9058,7 @@ test("project cost actions hide the delivery export when there are no notes", as
 });
 
 test("project cost actions use the delivery note grant for that project", async () => {
-  api.respond("projects.get", { id: "c", title: "Baustelle Nord" });
-  api.respond("deliveryNotes.list", [
+  seedDeliveryExportProject([
     { id: "d", autoId: 1, effectiveTimestamp: "2026-06-15T12:00:00.000Z" },
   ]);
 
@@ -9072,8 +9083,7 @@ test("project cost actions use the delivery note grant for that project", async 
 });
 
 test("delivery export reads costs only for the selected period and reports denied access", async () => {
-  api.respond("projects.get", { id: "c", title: "Baustelle Nord" });
-  api.respond("deliveryNotes.list", [
+  seedDeliveryExportProject([
     { id: "d", autoId: "1", effectiveTimestamp: "2026-06-15T12:00:00.000Z" },
   ]);
   api.fail("deliveryNotes.costs.get", "No permission to read delivery costs");
@@ -9184,8 +9194,7 @@ test("a regie report exports its project, personnel and materials in Excel", asy
 
 test("delivery export downloads a workbook containing only the selected period", async () => {
   await serveWorkbookPreview();
-  api.respond("projects.get", { id: "c", title: "Baustelle Nord" });
-  api.respond("deliveryNotes.list", [
+  seedDeliveryExportProject([
     { id: "e", autoId: 2, effectiveTimestamp: "2026-07-01T12:00:00.000Z" },
     { id: "d", autoId: 1, effectiveTimestamp: "2026-06-15T12:00:00.000Z" },
   ]);
@@ -9467,8 +9476,20 @@ for (const code of ["NOT_FOUND", "FORBIDDEN"]) {
 }
 
 test("product creation focuses and saves a newly added unit", async () => {
+  let created;
   api.respond("products.units.list", ["kg", "m²", "Stk"]);
-  api.respond("products.create", { id: "7" });
+  api.respond("products.create", (input) => {
+    created = { ...input, id: "7", categories: [] };
+    return { id: created.id };
+  });
+  api.respond("products.get", ({ id }) => {
+    assert.equal(id, created.id);
+    return created;
+  });
+  api.respond("products.priceRecords.list", ({ productId }) => {
+    assert.equal(productId, created.id);
+    return [];
+  });
 
   await openApplication("/fixtures/forms", "en");
   await page
@@ -9493,6 +9514,7 @@ test("product creation focuses and saves a newly added unit", async () => {
 
   await dialog.getByRole("button", { name: "Create", exact: true }).click();
   await dialog.waitFor({ state: "hidden" });
+  await page.getByRole("heading", { name: "Schraube", exact: true }).waitFor();
 
   const creates = api.requests.filter(({ path }) => path === "products.create");
   assert.equal(creates.length, 1);

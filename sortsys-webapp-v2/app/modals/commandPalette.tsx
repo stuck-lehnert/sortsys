@@ -8,7 +8,7 @@ import { useSessionInfo } from "~/hooks/useSessionInfo";
 import {
   client,
   contentAccess,
-  streamDirectorySearch,
+  directorySearch,
   toolResources,
 } from "~/lib/client";
 import {
@@ -129,9 +129,9 @@ function useEntitySearchEntries(query: string, close: () => void) {
 
     const timeout = window.setTimeout(() => {
       if (subscriptions.closed) return;
-      const find = <Path extends Parameters<typeof streamDirectorySearch>[0]>(
+      const find = <Path extends Parameters<typeof directorySearch.stream>[0]>(
         path: Path,
-      ) => streamDirectorySearch(path, query);
+      ) => directorySearch.stream(path, query);
       const number = /^#?(\d+)$/.exec(query);
       const autoId = number ? Number(number[1]) : NaN;
       load(scope.projects, () => find("projects.list"), (project) => ({
