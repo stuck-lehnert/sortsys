@@ -6,9 +6,11 @@ import React, {
   createContext,
   forwardRef,
   isValidElement,
+  useCallback,
   useContext,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -33,8 +35,29 @@ import {
   TagGroup,
 } from "@heroui/react";
 
-const DialogFieldsContext =
-  createContext<React.RefObject<HTMLDivElement | null> | null>(null);
+type FieldPopoverPosition = {
+  boundaryElement?: HTMLElement;
+  placement?: "top";
+};
+
+type DialogFields = { boundary: HTMLElement | null };
+
+const DialogFieldsContext = createContext<DialogFields | null>(null);
+
+function dialogPopoverPosition(fields: DialogFields | null): FieldPopoverPosition {
+  const boundary = fields?.boundary;
+  if (!boundary) return {};
+
+  const page = boundary.ownerDocument.documentElement;
+  if (page.scrollTop || page.scrollLeft) {
+    // React Aria mixes document and viewport coordinates for a custom
+    // boundary when the page is scrolled. Use its viewport boundary and
+    // prefer the space above the field, still allowing the popup to flip.
+    return { placement: "top" };
+  }
+
+  return { boundaryElement: boundary };
+}
 
 function useFieldAutoFocus(autoFocus?: boolean) {
   const isDialogField = useContext(DialogFieldsContext);
@@ -477,12 +500,7 @@ export const Select = forwardRef<HTMLButtonElement, any>(function Select(
         </HeroSelect.Trigger>
         {suffix && <span className="shrink-0">{suffix}</span>}
       </div>
-      <HeroSelect.Popover
-        boundaryElement={
-          dialogBoundary?.current?.closest<HTMLElement>('[role="dialog"]') ??
-          undefined
-        }
-      >
+      <HeroSelect.Popover {...dialogPopoverPosition(dialogBoundary)}>
         <ListBox
           aria-label={typeof labelText === "string" ? labelText : undefined}
         >
@@ -641,12 +659,7 @@ export const ComboBox = forwardRef<HTMLInputElement, any>(function ComboBox(
         {loading && <AutocompleteLoading />}
         <HeroComboBox.Trigger className="w-8 pe-0" />
       </HeroComboBox.InputGroup>
-      <HeroComboBox.Popover
-        boundaryElement={
-          dialogBoundary?.current?.closest<HTMLElement>('[role="dialog"]') ??
-          undefined
-        }
-      >
+      <HeroComboBox.Popover {...dialogPopoverPosition(dialogBoundary)}>
         <ListBox
           aria-busy={loading}
           renderEmptyState={() => (
@@ -840,12 +853,7 @@ export function FilterableMultiSelect<T = unknown>({
           <HeroComboBox.Trigger className="w-8 pe-0" />
         </HeroComboBox.InputGroup>
         {helperText && <Description>{helperText}</Description>}
-        <HeroComboBox.Popover
-          boundaryElement={
-            dialogBoundary?.current?.closest<HTMLElement>('[role="dialog"]') ??
-            undefined
-          }
-        >
+        <HeroComboBox.Popover {...dialogPopoverPosition(dialogBoundary)}>
           <ListBox
             aria-busy={loading}
             renderEmptyState={() => (
@@ -1166,7 +1174,13 @@ export function Modal({
   ...props
 }: any) {
   const headingId = useId();
-  const dialogBoundary = useRef<HTMLDivElement | null>(null);
+  const [boundary, setBoundary] = useState<HTMLElement | null>(null);
+  const dialogFields = useMemo(() => ({ boundary }), [boundary]);
+
+  const bindDialogBody = useCallback((body: HTMLDivElement | null) => {
+    setBoundary(body?.closest<HTMLElement>('[role="dialog"]') ?? null);
+  }, []);
+
   const isFullHeight = fullHeight === true || fullHeight === "true";
   const isFullWidth = fullWidth === true || fullWidth === "true";
   const isFullScreen = Boolean(edgeToEdge) && isFullHeight && isFullWidth;
@@ -1184,7 +1198,7 @@ export function Modal({
   );
 
   return (
-    <DialogFieldsContext.Provider value={dialogBoundary}>
+    <DialogFieldsContext.Provider value={dialogFields}>
       <HeroModal.Backdrop
         {...props}
         isDismissable={preventClose ? false : props.isDismissable}
@@ -1325,7 +1339,7 @@ export function Modal({
                 {isFullScreen && closeTrigger}
               </HeroModal.Header>
               <HeroModal.Body
-                ref={dialogBoundary}
+                ref={bindDialogBody}
                 className={classes(
                   "ss-modal-content min-h-0",
                   isFullHeight && "flex-1",
