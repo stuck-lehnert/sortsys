@@ -68,6 +68,7 @@ const searchInput = { query, limit: 50n };
 const secret = "VERTRAULICHER_SUCHINHALT_519842";
 const readerPassword = "Document-search-member-password-519842!";
 const visibleTitle = "Freigegebene Suchbaustelle 519842";
+const hiddenTitle = "Vertrauliche Kalkulation 519842";
 let ownerBusiness: ReturnType<typeof createBusinessClient> | undefined;
 let memberBusiness: ReturnType<typeof createBusinessClient> | undefined;
 
@@ -143,7 +144,7 @@ try {
   );
   const hidden = await required(
     ownerBusiness.mutate("projects.create", {
-      title: "Vertrauliche Kalkulation 519842",
+      title: hiddenTitle,
     }),
   );
   async function upload(projectId: string, name: string, text: string) {
@@ -836,6 +837,7 @@ try {
       fileName,
       pagedFileId: pagedResults[0],
       deniedProjectId: hidden.id,
+      deniedProjectTitle: hiddenTitle,
       deniedFileId: forbidden,
     }));
     await new Promise<void>((resolve, reject) => {
@@ -861,6 +863,22 @@ try {
             child.send("document-search-version-replaced");
             return;
           }
+          if (
+            message === "grant-project-title" ||
+            message === "revoke-project-title"
+          ) {
+            await changeProjectAccess(
+              owner,
+              `user:${person.id}`,
+              visible.id,
+              message === "grant-project-title" ? "read" : "none",
+              signal,
+              "master-data",
+            );
+            child.send("project-title-access-updated");
+            return;
+          }
+
           assert.equal(message, "revoke-document-search");
           await changeProjectAccess(
             owner,

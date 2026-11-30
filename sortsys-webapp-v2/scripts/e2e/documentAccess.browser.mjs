@@ -26,6 +26,65 @@ async function signIn(page, username, password) {
     .toBeVisible();
 }
 
+async function changeProjectTitleAccess(message) {
+  const reply = once(process, "message", {
+    signal: AbortSignal.timeout(20_000),
+  });
+  process.send(message);
+  const [acknowledgement] = await reply;
+  assert.equal(acknowledgement, "project-title-access-updated");
+}
+
+async function checkProjectPalette(page, projectMenu) {
+  const openPalette = page.getByRole("button", {
+    name: "Befehle und Suche",
+    exact: true,
+  });
+  const palette = page.getByRole("dialog", { name: "Befehlspalette" });
+  const search = palette.getByRole("searchbox", { name: "Befehl oder Suche" });
+  const projectLink = page.locator('nav a[href="/projects"]');
+  const option = (title) =>
+    palette.getByRole("option").filter({
+      has: page.getByText(title, { exact: true }),
+    });
+  const allowed = option(fixture.projectTitle);
+  const denied = option(fixture.deniedProjectTitle);
+
+  async function searchForProjects() {
+    await openPalette.click();
+    await expect(palette).toBeVisible();
+    await search.fill("519842");
+    await expect(palette.locator("[data-searching]")).toHaveAttribute(
+      "data-searching",
+      "false",
+    );
+  }
+
+  await searchForProjects();
+  await expect(allowed).toHaveCount(0);
+  await expect(denied).toHaveCount(0);
+  await palette.getByText("Schließen", { exact: true }).click();
+
+  await changeProjectTitleAccess("grant-project-title");
+  if ((await projectMenu.getAttribute("aria-expanded")) !== "true") {
+    await projectMenu.click();
+  }
+  await expect(projectLink).toBeVisible();
+  await searchForProjects();
+  await expect(allowed).toBeVisible();
+  await expect(denied).toHaveCount(0);
+
+  await changeProjectTitleAccess("revoke-project-title");
+  await expect(projectLink).toHaveCount(0);
+  await expect(allowed).toHaveCount(0);
+  if (await palette.isVisible()) {
+    await palette.getByText("Schließen", { exact: true }).click();
+  }
+  await searchForProjects();
+  await expect(allowed).toHaveCount(0);
+  await expect(denied).toHaveCount(0);
+}
+
 async function uploadDocuments(browser) {
   const page = await browser.newPage({ locale: "de-DE" });
   const image = {
@@ -377,8 +436,13 @@ try {
   );
   await expect.poll(() => page.evaluate(() => window.documentSearchStops))
     .toBeGreaterThan(initialStops);
+
+  await checkProjectPalette(page, projectMenu);
   assert.deepEqual(errors, []);
   console.log(`Chromium reused ${warm.length} document batches, replaced only one project's batch after a file change, and discarded the worker on live revocation.`);
+  console.log(
+    "Chromium showed only the granted project in the command palette and removed it after live revocation.",
+  );
 } finally {
   await browser?.close();
   await server.close();

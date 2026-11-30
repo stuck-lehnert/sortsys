@@ -2491,7 +2491,7 @@ window.cryptoFixture = {
       previewOffer,
       renderGaebPdf,
     } = await import("../../app/lib/gaebPrint");
-    const { compileTypst } = await import("@sortsys/gaeb");
+    const { compileTypst } = await import("@sortsys/gaeb/print");
     const source = `#let document-header(data) = [HEADER #data.sender.name #box(asset("Logo.png", width: 10mm))]
 #let document-footer(data) = context [FOOTER #counter(page).display("1")]
 #let table-style = (stroke: 0.3pt + blue, inset: 4pt)
