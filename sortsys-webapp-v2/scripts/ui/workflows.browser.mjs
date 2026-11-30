@@ -655,6 +655,7 @@ async function openApplication(path, locale = "en", theme = "light") {
   await page.emulateMedia({ colorScheme: theme });
   await page.goto(
     `${server.origin}${/^\/(?:offers|gaeb|admin|settings|projects|import)(?:\/|$)/.test(applicationUrl.pathname) ? applicationUrl.pathname : "/controls"}?${query}`,
+    { waitUntil: "domcontentloaded" },
   );
   await page.waitForFunction(
     (language) => document.documentElement.lang === language,
@@ -4403,6 +4404,11 @@ for (const { locale, theme, width } of [
       hasText: /^(Skripte werden geladen …|Loading scripts…)$/,
     });
     const empty = page.getByText(/^(Noch keine Skripte\.|No scripts yet\.)$/);
+    await page.waitForFunction(
+      () => window.cryptoFixture.scriptListResponseReady(),
+      undefined,
+      { timeout: 20_000 },
+    );
     await loading.waitFor();
     assert.equal(await empty.count(), 0);
     assert.equal(await page.locator(".script-editor-tile").count(), 0);

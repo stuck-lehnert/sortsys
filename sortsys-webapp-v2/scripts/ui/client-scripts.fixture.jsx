@@ -66,11 +66,19 @@ export async function showClientScripts(
   client.listenAuthState = business.listenAuthState;
   const requests = [];
   const list = Promise.withResolvers();
+  let listResponseReady = false;
   const detail = Promise.withResolvers();
   client.query = async (path, input, options) => {
     requests.push(path);
-    if (path === "clientScripts.list" && holdList) await list.promise;
     if (path === "clientScripts.get" && holdDetail) await detail.promise;
+
+    if (path === "clientScripts.list" && holdList) {
+      const response = await business.query(path, input, options);
+      listResponseReady = true;
+      await list.promise;
+      return response;
+    }
+
     return business.query(path, input, options);
   };
   let updateGate;
@@ -107,6 +115,7 @@ export async function showClientScripts(
         };
       }),
   };
+  window.cryptoFixture.scriptListResponseReady = () => listResponseReady;
   window.cryptoFixture.releaseScriptList = () => list.resolve();
   window.cryptoFixture.releaseScriptDetail = () => detail.resolve();
   window.cryptoFixture.holdScriptUpdate = () => {
