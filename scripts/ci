@@ -84,6 +84,13 @@ section "Checking client-side encryption and recovery"
   bun run test:portable
 )
 
+section "Building the API client for the webapp"
+(
+  cd sortsys-api-v2/client
+  bun install --frozen-lockfile
+  bun run build
+)
+
 section "Installing frozen webapp dependencies"
 {
   cd sortsys-webapp-v2
