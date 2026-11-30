@@ -50,6 +50,19 @@ impl Drop for StringHandle {
 }
 
 impl RemoteEngine {
+    pub(super) fn initialize<'a>(
+        engine: &'a mut Option<Self>,
+        config: &QuackConfig,
+    ) -> Result<&'a mut Self, StoreError> {
+        if engine.is_none() {
+            // Verify and load both extensions once, before opening concurrent
+            // Quack sessions. Opening an engine per session repeats the work.
+            *engine = Some(Self::open(config)?);
+        }
+
+        engine.as_mut().ok_or(StoreError::Unavailable("engine"))
+    }
+
     fn open(config: &QuackConfig) -> Result<Self, StoreError> {
         let mut engine = Self {
             database: ptr::null_mut(),
@@ -100,13 +113,7 @@ impl Remote {
         let mut guard = engine
             .lock()
             .map_err(|_| StoreError::Unavailable("engine"))?;
-        if guard.is_none() {
-            // Verify and load both extensions once, before opening concurrent
-            // Quack sessions. Opening an engine per session repeats the work.
-            *guard = Some(RemoteEngine::open(config)?);
-        }
-
-        let shared = guard.as_mut().ok_or(StoreError::Unavailable("engine"))?;
+        let shared = RemoteEngine::initialize(&mut guard, config)?;
         let slot = shared
             .in_use
             .iter()

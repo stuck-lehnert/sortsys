@@ -112,6 +112,23 @@ impl CipherStore {
             reads: Mutex::default(),
         })))
     }
+
+    /// Verify and load the signed query extensions without opening a store session.
+    pub async fn prepare_queries(&self) -> Result<(), StoreError> {
+        let inner = Arc::clone(&self.0);
+
+        tokio::task::spawn_blocking(move || {
+            let mut engine = inner
+                .remote_engine
+                .lock()
+                .map_err(|_| StoreError::Unavailable("engine"))?;
+            RemoteEngine::initialize(&mut engine, &inner.config)?;
+            Ok(())
+        })
+        .await
+        .map_err(|_| StoreError::Unavailable("worker"))?
+    }
+
     async fn provision(&self, tenant: &str) -> Result<String, StoreError> {
         let id = tenant_id(tenant)?;
         if !self

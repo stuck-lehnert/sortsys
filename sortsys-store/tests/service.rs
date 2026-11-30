@@ -112,6 +112,33 @@ impl Drop for Service {
 }
 
 #[tokio::test]
+#[ignore = "requires the pinned DuckDB shared library and extensions"]
+async fn query_preparation_checks_extensions_without_a_store_session() {
+    let extensions = std::env::var_os("DUCKDB_EXTENSION_DIRECTORY")
+        .expect("set DUCKDB_EXTENSION_DIRECTORY to the pinned extension directory");
+    let config = QuackConfig {
+        uri: "quack:127.0.0.1:0".into(),
+        control_url: "http://127.0.0.1:0".into(),
+        token: "standalone-integration-service-token".into(),
+        extensions: extensions.into(),
+        disable_ssl: true,
+    };
+    let client = CipherStore::new(config.clone()).unwrap();
+    client.prepare_queries().await.unwrap();
+    client.prepare_queries().await.unwrap();
+
+    let missing = CipherStore::new(QuackConfig {
+        extensions: config.extensions.join("missing-test-directory"),
+        ..config
+    })
+    .unwrap();
+    assert!(matches!(
+        missing.prepare_queries().await,
+        Err(StoreError::Unavailable("engine-extensions"))
+    ));
+}
+
+#[tokio::test]
 #[ignore = "requires the pinned DuckDB shared library, extensions and local listeners"]
 async fn parallel_ciphertext_sessions_reuse_slots_without_crossing_tenants() {
     let service = Service::start().await;

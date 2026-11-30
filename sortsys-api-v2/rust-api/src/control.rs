@@ -124,7 +124,7 @@ where
     unreachable!("the last read attempt always returns")
 }
 
-fn storage(error: StoreError) -> RpcError {
+pub(crate) fn storage(error: StoreError) -> RpcError {
     match error {
         StoreError::Conflict => conflict(),
         StoreError::BatchTooLarge => RpcError::new(
