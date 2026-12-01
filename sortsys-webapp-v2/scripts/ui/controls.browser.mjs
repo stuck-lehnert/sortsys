@@ -73,17 +73,21 @@ async function openFixture({
   const query = new URLSearchParams({ locale, theme, screen });
   if (path) query.set("path", path);
 
-  await page.goto(`${server.origin}/controls?${query}`);
+  await page.goto(`${server.origin}/controls?${query}`, { waitUntil: "commit" });
   await page
     .getByRole("heading", {
       name:
         screen === "shell" ? "Navigation fixture" : "HeroUI workflow fixtures",
     })
     .waitFor();
-  await page.waitForFunction(
-    (locale) => document.documentElement.lang === locale,
-    locale,
-  );
+  await page.waitForFunction((locale) => {
+    const styles = [...document.querySelectorAll('link[rel="stylesheet"]')];
+    return (
+      document.documentElement.lang === locale &&
+      styles.length > 0 &&
+      styles.every((link) => link.sheet !== null)
+    );
+  }, locale);
   await page.evaluate(() => document.fonts.ready);
 }
 
