@@ -3334,6 +3334,7 @@ for (const scenario of [
         exact: true,
       });
       await revealField(page, picker);
+      await picker.click();
       await picker.fill("Nordflügel");
       await page
         .getByRole("option", { name: /73 Muster Bohrhammer Nordflügel/ })
@@ -3398,6 +3399,7 @@ for (const scenario of [
         },
       ]);
       await revealField(page, picker);
+      await picker.click();
       await picker.fill("Südflügel");
       await page
         .getByRole("option", { name: /74 Muster Rührwerk Südflügel/ })
