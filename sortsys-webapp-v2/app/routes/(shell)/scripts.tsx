@@ -331,7 +331,10 @@ export default function ClientScriptsPage() {
   );
 
   async function deleteScript() {
-    if (!canDelete || !selectedId || !loadedScript) return;
+    if (!canDelete || !selectedId || isSaving || loadedScript?.id !== selectedId) {
+      return;
+    }
+
     const confirmed = await new Promise<boolean>((resolve) => {
       let settled = false;
       const settle = (value: boolean, hide: () => void) => {
@@ -371,8 +374,8 @@ export default function ClientScriptsPage() {
       notifications.success({
         title: uiText("Skript gelöscht", "Script deleted"),
       });
-      await loadScripts(null);
-      setSelectedId(null);
+      setSelectedId((current) => (current === selectedId ? null : current));
+      await loadScripts();
     } catch (err) {
       setError(
         (err as Error)?.message ||

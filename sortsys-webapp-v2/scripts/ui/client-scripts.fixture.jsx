@@ -23,6 +23,7 @@ export async function showClientScripts(
     actions,
     holdList = false,
     holdDetail = false,
+    holdDelete = false,
     twoScripts = false,
     code = "const fixturePreview = true;",
   } = {},
@@ -82,7 +83,15 @@ export async function showClientScripts(
     return business.query(path, input, options);
   };
   let updateGate;
+  const deletedScriptIds = [];
+  const deleteGate = holdDelete ? Promise.withResolvers() : null;
+
   client.mutate = async (path, input, options) => {
+    if (path === "clientScripts.delete") {
+      deletedScriptIds.push(input.id);
+      await deleteGate?.promise;
+    }
+
     if (path === "clientScripts.update" && updateGate) {
       const gate = updateGate;
       gate.started = true;
@@ -127,6 +136,8 @@ export async function showClientScripts(
   };
   window.cryptoFixture.scriptUpdatePending = () => updateGate?.started === true;
   window.cryptoFixture.releaseScriptUpdate = () => updateGate.release();
+  window.cryptoFixture.requestedScriptDeletions = () => deletedScriptIds;
+  window.cryptoFixture.releaseScriptDelete = () => deleteGate?.resolve();
   window.cryptoFixture.clientScriptRequests = () => requests;
   window.cryptoFixture.clientScriptWireCalls = () => tenant.calls;
   window.cryptoFixture.lockScriptAccount = lockCryptoSession;
