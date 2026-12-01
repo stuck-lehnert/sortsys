@@ -74,20 +74,27 @@ async function openFixture({
   if (path) query.set("path", path);
 
   await page.goto(`${server.origin}/controls?${query}`, { waitUntil: "commit" });
+  // Loading the production styles and starting React are fixture setup, not
+  // interactions. Keep the shorter default for the controls after startup.
+  const startupTimeout = 15_000;
   await page
     .getByRole("heading", {
       name:
         screen === "shell" ? "Navigation fixture" : "HeroUI workflow fixtures",
     })
-    .waitFor();
-  await page.waitForFunction((locale) => {
-    const styles = [...document.querySelectorAll('link[rel="stylesheet"]')];
-    return (
-      document.documentElement.lang === locale &&
-      styles.length > 0 &&
-      styles.every((link) => link.sheet !== null)
-    );
-  }, locale);
+    .waitFor({ timeout: startupTimeout });
+  await page.waitForFunction(
+    (locale) => {
+      const styles = [...document.querySelectorAll('link[rel="stylesheet"]')];
+      return (
+        document.documentElement.lang === locale &&
+        styles.length > 0 &&
+        styles.every((link) => link.sheet !== null)
+      );
+    },
+    locale,
+    { timeout: startupTimeout },
+  );
   await page.evaluate(() => document.fonts.ready);
 }
 
@@ -1198,9 +1205,12 @@ for (const kind of ["single", "multiple", "select"]) {
     if (kind === "select") {
       await dialog.getByRole("button", { name: /Scrolling select/ }).click();
     } else {
-      await dialog
-        .getByRole("combobox", { name: `Scrolling ${kind}`, exact: true })
-        .fill("Visible");
+      const input = dialog.getByRole("combobox", {
+        name: `Scrolling ${kind}`,
+        exact: true,
+      });
+      await input.click();
+      await input.fill("Visible");
     }
     const option = page.getByRole("option", {
       name: "Visible document",
@@ -1232,8 +1242,18 @@ test("Escape cancels a pending autocomplete opening in a scrolling dialog", asyn
     name: "Scrolling single",
     exact: true,
   });
-  await input.focus();
-  await input.press("Escape");
+  // Keep focus and the first Escape in the same frame so this exercises the
+  // pending opening, not an already visible menu.
+  await input.evaluate((element) => {
+    element.focus();
+    element.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
   await page.evaluate(
     () =>
       new Promise((resolve) =>
@@ -1241,6 +1261,15 @@ test("Escape cancels a pending autocomplete opening in a scrolling dialog", asyn
       ),
   );
   assert.equal(await input.getAttribute("aria-expanded"), "false");
+  assert.equal(
+    await input.evaluate((element) => element === document.activeElement),
+    true,
+  );
+
+  await input.press("Escape");
+  await page
+    .getByRole("dialog", { name: "Scrolling selections" })
+    .waitFor({ state: "hidden" });
 });
 
 test("actual async single suggestions show pending status and appear while typing", async () => {

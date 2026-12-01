@@ -107,6 +107,21 @@ const AutocompleteInput = forwardRef<
       }}
       onKeyDownCapture={(event) => {
         onKeyDownCapture?.(event);
+        if (
+          !event.defaultPrevented &&
+          !event.nativeEvent.isComposing &&
+          event.key === "Escape" &&
+          openFrame.current !== null &&
+          !state?.isOpen
+        ) {
+          // Treat the scheduled opening like an open menu: the first Escape
+          // dismisses it, rather than closing its enclosing dialog.
+          cancelPendingOpen();
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
+
         if (event.key === "Escape" || event.key === "Tab") cancelPendingOpen();
         if (
           event.defaultPrevented ||
