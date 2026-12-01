@@ -323,28 +323,37 @@ impl Source {
     }
 
     fn ciphertexts(&self, after: Option<&str>) -> Result<Vec<(String, String)>, StoreError> {
-        let mut statement = self
+        // Keep large payloads out of DuckDB's ordered scan. Even with LIMIT,
+        // that scan can materialize more content than the snapshot memory limit.
+        let ids = self
             .connection
-            .prepare("SELECT id,content FROM source.ciphertexts WHERE id>? ORDER BY id LIMIT 4")
+            .prepare("SELECT id FROM source.ciphertexts WHERE id>? ORDER BY id LIMIT 4")
+            .map_err(database)?
+            .query_map([after.unwrap_or("")], |row| row.get::<_, String>(0))
+            .map_err(database)?
+            .collect::<Result<Vec<_>, _>>()
             .map_err(database)?;
-        let rows = statement
-            .query_map([after.unwrap_or("")], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })
+        let mut read = self
+            .connection
+            .prepare("SELECT content FROM source.ciphertexts WHERE id=?")
             .map_err(database)?;
         let mut result = Vec::new();
         let mut bytes = 0;
-        for row in rows {
-            let (id, data) = row.map_err(database)?;
+
+        for id in ids {
+            let data: String = read.query_row([&id], |row| row.get(0)).map_err(database)?;
             if data.len() > MAX_CIPHERTEXT_BYTES || content_id(&data) != id {
                 return Err(StoreError::Integrity);
             }
+
             if !result.is_empty() && bytes + data.len() > MAX_CIPHERTEXT_BYTES {
                 break;
             }
+
             bytes += data.len();
             result.push((id, data));
         }
+
         Ok(result)
     }
 }
@@ -902,6 +911,55 @@ mod tests {
             })
             .unwrap();
         assert_eq!(blobs, 3);
+    }
+
+    #[test]
+    fn snapshot_ciphertexts_page_large_payloads_within_the_reader_memory_limit() {
+        let fixture = Fixture::new();
+        fixture
+            .connection
+            .execute_batch(
+                "SET threads=1;
+                 INSERT INTO tenant.ciphertexts(id, content)
+                 SELECT sha256(payload), payload
+                 FROM (
+                     SELECT repeat(sha256(i::VARCHAR), 16384) AS payload
+                     FROM range(40) AS samples(i)
+                 );",
+            )
+            .unwrap();
+        let expected = fixture
+            .connection
+            .prepare("SELECT id FROM tenant.ciphertexts ORDER BY id")
+            .unwrap()
+            .query_map([], |row| row.get::<_, String>(0))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+
+        let source = fixture.open(&fixture.snapshot("large-ciphertexts"));
+        // A smaller reader budget exercises the same limit without a large fixture.
+        source
+            .connection
+            .execute_batch("SET memory_limit='32MB'")
+            .unwrap();
+
+        let mut copied = Vec::new();
+        loop {
+            let after = copied.last().map(String::as_str);
+            let rows = source.ciphertexts(after).unwrap();
+            if rows.is_empty() {
+                break;
+            }
+
+            for (id, data) in rows {
+                assert_eq!(Some(&id), expected.get(copied.len()));
+                assert_eq!(data.len(), 1024 * 1024);
+                copied.push(id);
+            }
+        }
+
+        assert_eq!(copied, expected);
     }
 
     #[test]
