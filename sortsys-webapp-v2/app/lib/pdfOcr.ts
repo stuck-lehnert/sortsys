@@ -4,18 +4,31 @@ const MAX_RENDER_PIXELS = 4_000_000;
 const MAX_RENDER_EDGE = 4_096;
 const DOCUMENT_OCR_TIMEOUT = 60_000;
 
+export type OcrRequest = { image: Blob; correctOrientation: boolean };
 export type OcrResponse = { text: string } | { failed: true };
 
-/** A single recognizer per PDF. Neither rendered pages nor text leave the browser. */
-export function createPdfOcr(signal?: AbortSignal) {
+function renderScale(width: number, height: number, maxScale: number) {
+  return Math.min(
+    maxScale,
+    Math.sqrt(MAX_RENDER_PIXELS / (width * height)),
+    MAX_RENDER_EDGE / Math.max(width, height),
+  );
+}
+
+/** A single local recognizer per document, including all pages of a PDF. */
+export function createDocumentOcr(signal?: AbortSignal) {
   const deadline = AbortSignal.timeout(DOCUMENT_OCR_TIMEOUT);
   const active = signal ? AbortSignal.any([signal, deadline]) : deadline;
   const worker = new Worker(new URL("./pdfOcr.worker.ts", import.meta.url), {
     type: "module",
   });
 
-  async function recognizeImage(image: Blob) {
+  async function recognizeCanvas(canvas: HTMLCanvasElement, correctOrientation: boolean) {
+    const image = await new Promise<Blob | null>((resolve) => {
+      canvas.toBlob(resolve, "image/png");
+    });
     active.throwIfAborted();
+    if (!image) throw new Error("Document could not be rendered as an image");
 
     let cleanup: (() => void) | undefined;
 
@@ -42,7 +55,7 @@ export function createPdfOcr(signal?: AbortSignal) {
         worker.addEventListener("message", onMessage);
         worker.addEventListener("error", onFailure);
         worker.addEventListener("messageerror", onFailure);
-        worker.postMessage(image);
+        worker.postMessage({ image, correctOrientation } satisfies OcrRequest);
       });
     } finally {
       cleanup?.();
@@ -50,6 +63,28 @@ export function createPdfOcr(signal?: AbortSignal) {
   }
 
   return {
+    async recognizeBitmap(bitmap: ImageBitmap) {
+      active.throwIfAborted();
+
+      const { width, height } = bitmap;
+      const scale = renderScale(width, height, 1);
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.floor(width * scale));
+      canvas.height = Math.max(1, Math.floor(height * scale));
+
+      try {
+        const context = canvas.getContext("2d", { alpha: false });
+        if (!context) throw new Error("Image could not be rendered");
+
+        context.fillStyle = "white";
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        return await recognizeCanvas(canvas, true);
+      } finally {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+    },
     async recognizePage(page: PDFPageProxy) {
       active.throwIfAborted();
 
@@ -58,11 +93,7 @@ export function createPdfOcr(signal?: AbortSignal) {
         throw new Error("Invalid PDF page size");
       }
 
-      const scale = Math.min(
-        2.5,
-        Math.sqrt(MAX_RENDER_PIXELS / (width * height)),
-        MAX_RENDER_EDGE / Math.max(width, height),
-      );
+      const scale = renderScale(width, height, 2.5);
       const viewport = page.getViewport({ scale });
       const canvas = document.createElement("canvas");
       canvas.width = Math.max(1, Math.floor(viewport.width));
@@ -75,12 +106,7 @@ export function createPdfOcr(signal?: AbortSignal) {
         active.addEventListener("abort", cancelRender, { once: true });
         await rendering.promise;
         active.throwIfAborted();
-
-        const image = await new Promise<Blob | null>((resolve) => {
-          canvas.toBlob(resolve, "image/png");
-        });
-        if (!image) throw new Error("PDF page could not be rendered as an image");
-        return await recognizeImage(image);
+        return await recognizeCanvas(canvas, false);
       } finally {
         active.removeEventListener("abort", cancelRender);
         canvas.width = 0;

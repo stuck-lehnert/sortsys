@@ -1,7 +1,7 @@
 import { InvalidProtectedData } from "@sortsys/zerotrust/sortsys";
 import { attachmentPreviewKind, MAX_EMAIL_BYTES } from "./attachmentPreview";
 import { MAX_DOCUMENT_ARCHIVE_BYTES } from "./boundedZip";
-import type { createPdfOcr } from "./pdfOcr";
+import type { createDocumentOcr } from "./pdfOcr";
 
 export type FileInspection = {
   thumbnail?: Blob;
@@ -17,6 +17,7 @@ type FileDetails = { name: string; mime: string };
 type TextFormat = "pdf" | "docx" | "xlsx" | "pptx" | "txt" | "csv";
 const MAX_TEXT_BYTES = 4 * 1024 * 1024;
 const SHORT_PDF_TEXT_LENGTH = 80;
+const scanImageTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 const textFormats = new Map<string, TextFormat>([
   ["application/pdf", "pdf"],
@@ -62,8 +63,33 @@ function textLines() {
   };
 }
 
+async function inspectImageText(
+  bitmap: ImageBitmap,
+  signal?: AbortSignal,
+): Promise<FileInspection> {
+  let ocr: ReturnType<typeof createDocumentOcr> | undefined;
+
+  try {
+    const { createDocumentOcr } = await import("./pdfOcr");
+    signal?.throwIfAborted();
+
+    ocr = createDocumentOcr(signal);
+    const text = (await ocr.recognizeBitmap(bitmap)).trim();
+    signal?.throwIfAborted();
+
+    if (new TextEncoder().encode(text).length > MAX_TEXT_BYTES) return { textFailed: true };
+    return text ? { text, textMethod: "image-tesseract-browser" } : {};
+  } catch {
+    signal?.throwIfAborted();
+    return { textFailed: true };
+  } finally {
+    ocr?.close();
+  }
+}
+
 async function inspectImage(
   file: Blob,
+  recognizeText: boolean,
   signal?: AbortSignal,
 ): Promise<FileInspection> {
   if (typeof createImageBitmap !== "function" || typeof document === "undefined") {
@@ -86,7 +112,11 @@ async function inspectImage(
     );
     signal?.throwIfAborted();
     if (!thumbnail) return {};
-    return { thumbnail, width: canvas.width, height: canvas.height };
+
+    const preview = { thumbnail, width: canvas.width, height: canvas.height };
+    if (!recognizeText) return preview;
+
+    return { ...preview, ...(await inspectImageText(bitmap, signal)) };
   } catch {
     signal?.throwIfAborted();
     return {};
@@ -119,7 +149,7 @@ async function inspectPdf(
   };
   signal?.addEventListener("abort", abort, { once: true });
 
-  let ocr: ReturnType<typeof createPdfOcr> | undefined;
+  let ocr: ReturnType<typeof createDocumentOcr> | undefined;
   let recognizedText = false;
   let recognitionFailed = false;
 
@@ -163,9 +193,9 @@ async function inspectPdf(
           }
 
           if (!ocr) {
-            const { createPdfOcr } = await import("./pdfOcr");
+            const { createDocumentOcr } = await import("./pdfOcr");
             signal?.throwIfAborted();
-            ocr = createPdfOcr(signal);
+            ocr = createDocumentOcr(signal);
           }
 
           const recognized = (await ocr.recognizePage(page)).trim();
@@ -227,7 +257,9 @@ export async function inspectProjectFile(
       if (new TextEncoder().encode(text).length > MAX_TEXT_BYTES) return { textFailed: true };
       return { text, textMethod: `${preview}-browser` };
     }
-    if (mime.startsWith("image/")) return await inspectImage(file, signal);
+    if (mime.startsWith("image/")) {
+      return await inspectImage(file, scanImageTypes.has(mime), signal);
+    }
     const format = textFormat(mime, name);
     if (!format) return {};
     if (format === "pdf") return await inspectPdf(file, signal);

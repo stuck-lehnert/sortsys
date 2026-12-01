@@ -8,13 +8,13 @@ import { test } from "node:test";
 import { chromium } from "playwright";
 import { build, preview } from "vite";
 import { OCR_ASSET_DIRECTORY, OCR_WORKER_FILE } from "../app/lib/pdfOcrAssets.ts";
-import { embeddedText, makeScanPdf, scanLines } from "./e2e/fixtures/scanPdf.mjs";
+import { embeddedText, makeScanImage, makeScanPdf, scanLines } from "./e2e/fixtures/scanPdf.mjs";
 import { pdfOcrAssetsPlugin } from "./pdfOcrAssetsPlugin.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const fixture = "scripts/e2e/fixtures/inspectPdf.html";
 
-test("PDF inspection reads text and raster pages locally in the production bundle", async () => {
+test("Document inspection reads PDF and photo text locally in the production bundle", async () => {
   const outDir = await mkdtemp(join(tmpdir(), "sortsys-pdf-ocr-"));
   let browser;
   let server;
@@ -65,6 +65,15 @@ test("PDF inspection reads text and raster pages locally in the production bundl
     const scanPdf = await makeScanPdf(generator, ["scan"]);
     const markedPdf = await makeScanPdf(generator, ["marked"]);
     const mixedPdf = await makeScanPdf(generator, ["scan", ...Array(10).fill("text"), "scan"]);
+    const photos = await Promise.all([
+      ["image/jpeg", 90],
+      ["image/png", 180],
+      ["image/webp", 0],
+    ].map(async ([mime, rotation]) => {
+      const url = await makeScanImage(generator, mime, rotation);
+      assert.ok(url.startsWith(`data:${mime};base64,`));
+      return { bytes: [...Buffer.from(url.split(",")[1], "base64")], mime, rotation };
+    }));
     await generator.close();
 
     const page = await context.newPage();
@@ -76,10 +85,10 @@ test("PDF inspection reads text and raster pages locally in the production bundl
 
       Worker.prototype.postMessage = function (message, ...options) {
         postMessage.call(this, message, ...options);
-        if (!(message instanceof Blob)) return;
+        if (!(message instanceof Blob) && !(message?.image instanceof Blob)) return;
 
         recognizers.add(this);
-        if (window.cancelOnRecognition) queueMicrotask(window.cancelPdfFixture);
+        if (window.cancelOnRecognition) queueMicrotask(window.cancelOcrFixture);
       };
 
       Worker.prototype.terminate = function () {
@@ -88,8 +97,11 @@ test("PDF inspection reads text and raster pages locally in the production bundl
       };
     });
     await page.goto(`${origin}/${fixture}`);
-    await page.waitForFunction(() => typeof window.inspectPdfFixture === "function");
-    const inspect = (pdf) => page.evaluate((bytes) => window.inspectPdfFixture(bytes), [...pdf]);
+    await page.waitForFunction(() => typeof window.inspectOcrFixture === "function");
+    const inspect = (pdf) => page.evaluate((bytes) => window.inspectOcrFixture(bytes), [...pdf]);
+    const inspectPhoto = (photo) => page.evaluate(({ bytes, mime }) => {
+      return window.inspectOcrFixture(bytes, "aufnahme", mime);
+    }, photo);
 
     assert.deepEqual(await inspect(textPdf), {
       pages: 1,
@@ -116,7 +128,7 @@ test("PDF inspection reads text and raster pages locally in the production bundl
     const aborted = await page.evaluate(async (bytes) => {
       window.cancelOnRecognition = true;
       try {
-        await window.inspectPdfFixture(bytes);
+        await window.inspectOcrFixture(bytes);
         return null;
       } catch (error) {
         return error.name;
@@ -127,14 +139,34 @@ test("PDF inspection reads text and raster pages locally in the production bundl
     assert.equal(aborted, "AbortError");
     assert.equal(await page.evaluate(() => window.closedRecognizers), 4);
 
+    const assertThumbnail = (result, width, height) => {
+      assert.equal(result.thumbnail.type, "image/webp");
+      assert.ok(result.thumbnail.size > 0);
+      assert.equal(result.width, width);
+      assert.equal(result.height, height);
+    };
+
+    for (const photo of photos) {
+      const result = await inspectPhoto(photo);
+      const sideways = Math.abs(photo.rotation) === 90;
+      assertThumbnail(result, sideways ? 149 : 400, sideways ? 400 : 149);
+      assert.equal(result.textMethod, "image-tesseract-browser");
+      for (const line of scanLines) assert.ok(result.text.includes(line), result.text);
+    }
+    assert.equal(await page.evaluate(() => window.closedRecognizers), 7);
+
     await context.route("**/eng.traineddata.gz", (route) => route.abort());
+    const unavailable = await inspectPhoto(photos[0]);
+    assertThumbnail(unavailable, 149, 400);
+    assert.equal(unavailable.textFailed, true);
+    assert.equal(unavailable.text, undefined);
     assert.deepEqual(await inspect(scanPdf), { pages: 1, textFailed: true });
     assert.deepEqual(await inspect(markedPdf), {
       pages: 1,
       text: "Seite 1",
       textMethod: "pdfjs-browser",
     });
-    assert.equal(await page.evaluate(() => window.closedRecognizers), 6);
+    assert.equal(await page.evaluate(() => window.closedRecognizers), 10);
     assert.deepEqual(external, []);
 
     const workerLicense = `${OCR_WORKER_FILE}.LICENSE.txt`;

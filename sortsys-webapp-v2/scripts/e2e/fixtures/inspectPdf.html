@@ -2,19 +2,20 @@
 <html lang="de">
   <head>
     <meta charset="utf-8" />
-    <title>PDF-Texterkennung prüfen</title>
+    <title>Lokale Texterkennung prüfen</title>
   </head>
   <body>
     <script type="module">
       import { inspectProjectFile } from "../../../app/lib/fileInspection";
 
-      window.inspectPdfFixture = (bytes) => {
+      window.inspectOcrFixture = async (bytes, name = "scan.pdf", type = "application/pdf") => {
         const controller = new AbortController();
-        window.cancelPdfFixture = () => controller.abort();
-        const file = new File([Uint8Array.from(bytes)], "scan.pdf", {
-          type: "application/pdf",
-        });
-        return inspectProjectFile(file, controller.signal);
+        window.cancelOcrFixture = () => controller.abort();
+        const file = new File([Uint8Array.from(bytes)], name, { type });
+        const { thumbnail, ...inspection } = await inspectProjectFile(file, controller.signal);
+        return thumbnail
+          ? { ...inspection, thumbnail: { type: thumbnail.type, size: thumbnail.size } }
+          : inspection;
       };
     </script>
   </body>
