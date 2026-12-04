@@ -5,7 +5,7 @@ use sortsys_zerotrust::{
     anchors::RecordAnchor,
     content_epoch::{ContentEpoch, ContentPin, ContentReview, content_pin_key},
     credentials::CredentialPrincipal,
-    crypto::{AccountVault, decode, encode, packet_hash, sized},
+    crypto::{AccountVault, decode, encode, packet_hash, signing_public_key, sized},
     delegations::{DelegationCertificate, DelegationContext},
     domains::{DomainFrameRef, DomainSignerRef},
     immutable,
@@ -224,7 +224,7 @@ fn main() {
         vector.replacement.fingerprint().unwrap(),
         vector.anchor_digest
     );
-    let signer = sized::<32>(&vector.signer).unwrap();
+    let signer = signing_public_key(&vector.signer).unwrap();
     vector
         .restored_content
         .verify(
@@ -306,7 +306,7 @@ fn main() {
             &signer,
         )
         .unwrap();
-    let manager_key = sized::<32>(&managed.key_authority.holder.signing_key).unwrap();
+    let manager_key = signing_public_key(&managed.key_authority.holder.signing_key).unwrap();
     sortsys_zerotrust::crypto::verify(&manager_key, &managed.proof, &managed.frame().unwrap())
         .unwrap();
     for envelope in managed
