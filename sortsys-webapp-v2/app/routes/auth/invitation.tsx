@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useNavigate } from "react-router";
 import { Loading } from "@sortsys/react-components";
-import { readInvitationLink, unbase64 } from "@sortsys/zerotrust/sortsys";
+import { decodeInvitationFragment } from "@sortsys/zerotrust/sortsys";
 import type { InvitationLink } from "@sortsys/zerotrust/sortsys";
 import { client } from "~/lib/client";
 import { listenCryptoSession, unlockedAccount } from "~/lib/crypto/session";
@@ -19,14 +19,9 @@ import { MyCallout } from "~/components/MyCallout";
 
 function fromFragment(): InvitationLink | null {
   if (typeof window !== "object") return null;
+
   try {
-    return readInvitationLink(
-      JSON.parse(
-        new TextDecoder("utf-8", { fatal: true }).decode(
-          unbase64(window.location.hash.slice(1), 8192),
-        ),
-      ),
-    );
+    return decodeInvitationFragment(window.location.hash.slice(1));
   } catch {
     return null;
   }

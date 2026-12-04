@@ -1,4 +1,4 @@
-import type { Client, MutateInput } from "@sortsys/v2-client";
+import type { Client } from "@sortsys/v2-client";
 import { validateNewPassword, type PasswordPolicy } from "./passwordPolicy";
 import {
   accountVault,
@@ -109,8 +109,7 @@ export function passwordWorker(): OpaqueWorkerClient {
   return worker;
 }
 
-/** Enrollment is part of an ordinary successful password sign-in. No additional
- * password is introduced, and the existing identity is retained on a change. */
+/** Registers a password and preserves the unlocked identity on password changes. */
 export async function enrollPasswordAccount(
   client: Client,
   input: {
@@ -526,8 +525,7 @@ export async function withCryptoSignIn(
 
 export async function signIn(
   client: Client,
-  input: MutateInput<"auth.login">,
-  _options: { opaqueOnly?: boolean } = {},
+  input: { tenant: string; username: string; password: string },
 ): Promise<void> {
   return withCryptoSignIn(client, async ({ signal, assertCurrent }) => {
     const tenant = input.tenant.trim().toLowerCase();

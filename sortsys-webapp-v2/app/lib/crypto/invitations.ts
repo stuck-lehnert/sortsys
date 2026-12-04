@@ -6,13 +6,13 @@ import { mapConcurrent } from "../data/runtime/concurrentReads";
 import {
   ACTIONS,
   InvalidProtectedData,
-  base64,
   certifyIdentity,
   claimInvitation,
   compilePolicy,
   createDomain,
   createInvitation,
   DELIVERY_NOTES_ROLE,
+  encodeInvitationFragment,
   frame,
   invitationApprovalFrame,
   invitationClaimHash,
@@ -265,7 +265,7 @@ export function memberInvitationUrl(
   origin: string,
 ): string {
   const result = new URL("/auth/invitation", origin);
-  result.hash = base64(new TextEncoder().encode(JSON.stringify(saved.link)));
+  result.hash = encodeInvitationFragment(saved.link);
   return result.href;
 }
 export async function joinMemberInvitation(
@@ -780,15 +780,11 @@ export async function signInMemberInvitation(
 ) {
   const state = await inspectMemberInvitation(client, input, signal);
   if (state.enrolled)
-    await signIn(
-      client,
-      {
-        tenant: input.invitation.tenant,
-        username: input.invitation.username,
-        password,
-      },
-      { opaqueOnly: true },
-    );
+    await signIn(client, {
+      tenant: input.invitation.tenant,
+      username: input.invitation.username,
+      password,
+    });
   else
     await registerInvitedPassword(
       client,
