@@ -1,5 +1,5 @@
 use crate::Result;
-use crate::crypto::{frame, identifier, revision, sized};
+use crate::crypto::{HPKE_PUBLIC_KEY_BYTES, frame, identifier, revision, sized};
 use crate::pagination::validate_token;
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "typescript")]
@@ -246,13 +246,14 @@ impl RecoveryTransition {
             &self.challenge,
             &self.catalog_hash,
             &self.previous_authority_certificate_hash,
-            &self.next_recovery_encryption_key,
             &self.next_recovery_signing_key,
             &self.next_authority_signing_key,
             &self.next_administrator_bundle_hash,
         ] {
             sized::<32>(value)?;
         }
+        sized::<HPKE_PUBLIC_KEY_BYTES>(&self.next_recovery_encryption_key)?;
+
         Ok(frame(
             "sortsys/recovery-transition/v1",
             &[

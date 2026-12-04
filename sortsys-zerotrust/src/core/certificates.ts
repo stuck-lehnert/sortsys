@@ -1,3 +1,4 @@
+import { HPKE_PUBLIC_KEY_BYTES } from "../hpke";
 import {
   frame,
   identifier,
@@ -33,12 +34,9 @@ export function authorityFrame(
 ): Uint8Array<ArrayBuffer> {
   identifier(input.tenant);
   revision(input.generation);
-  for (const value of [
-    input.recoveryEncryptionKey,
-    input.recoverySigningKey,
-    input.authoritySigningKey,
-  ])
-    sized(value, 32);
+  sized(input.recoveryEncryptionKey, HPKE_PUBLIC_KEY_BYTES);
+  sized(input.recoverySigningKey, 32);
+  sized(input.authoritySigningKey, 32);
   const fields = [
     input.tenant,
     input.generation,
@@ -131,7 +129,7 @@ function validateIdentityCertificateFields(
   identifier(input.tenant);
   identifier(input.user);
   revision(input.generation);
-  sized(input.encryptionKey, 32);
+  sized(input.encryptionKey, HPKE_PUBLIC_KEY_BYTES);
   sized(input.signingKey, 32);
   if (input.previousSignature !== undefined) sized(input.previousSignature, 64);
 }

@@ -1,5 +1,5 @@
 use super::{
-    crypto::{frame, invalid, sized, verify},
+    crypto::{HPKE_PUBLIC_KEY_BYTES, frame, invalid, sized, verify},
     wire::{
         Action, AuthorityCertificate, Effect, Facet, IdentityCertificate, SealedBox, SignedPolicy,
     },
@@ -32,7 +32,7 @@ mod tests {
     #[test]
     fn browser_bootstrap_verifies_without_private_or_recovery_keys_on_the_server() {
         let input = setup_fixture();
-        let encryption = sized::<32>(&input.owner.encryption_key).unwrap();
+        let encryption = sized::<HPKE_PUBLIC_KEY_BYTES>(&input.owner.encryption_key).unwrap();
         let signing = sized::<32>(&input.owner.signing_key).unwrap();
         input
             .validate("test", "user:interop", &encryption, &signing)
@@ -112,7 +112,9 @@ mod tests {
         let setup = setup_fixture();
         let make = || AccountCertification {
             identity_certificate: serde_json::to_value(&setup.owner).unwrap(),
-            encryption_key: sized::<32>(&setup.owner.encryption_key).unwrap().to_vec(),
+            encryption_key: sized::<HPKE_PUBLIC_KEY_BYTES>(&setup.owner.encryption_key)
+                .unwrap()
+                .to_vec(),
             signing_key: sized::<32>(&setup.owner.signing_key).unwrap().to_vec(),
             authority_key: Some(
                 sized::<32>(&setup.authority.authority_signing_key)
@@ -178,7 +180,7 @@ impl AccountCertification {
         certificate.tenant == tenant
             && certificate.user == subject
             && certificate.generation == generation.to_string()
-            && sized::<32>(&certificate.encryption_key)
+            && sized::<HPKE_PUBLIC_KEY_BYTES>(&certificate.encryption_key)
                 .is_ok_and(|key| key.as_slice() == self.encryption_key)
             && sized::<32>(&certificate.signing_key)
                 .is_ok_and(|key| key.as_slice() == self.signing_key)
@@ -225,7 +227,10 @@ pub(crate) fn register_root_queries(
                 let generation = super::crypto::revision(&root.profile.authority.generation)?;
                 let certified = AccountCertification {
                     identity_certificate: credential.certificate.clone(),
-                    encryption_key: sized::<32>(&credential.vault.encryption_key)?.to_vec(),
+                    encryption_key: sized::<HPKE_PUBLIC_KEY_BYTES>(
+                        &credential.vault.encryption_key,
+                    )?
+                    .to_vec(),
                     signing_key: sized::<32>(&credential.vault.signing_key)?.to_vec(),
                     authority_key: Some(
                         sized::<32>(&root.profile.authority.authority_signing_key)?.to_vec(),
@@ -542,7 +547,8 @@ impl SetupInput {
             || self.owner.generation != generation.to_string()
             || self.owner.user != subject
             || self.owner.previous_signature.is_some()
-            || sized::<32>(&self.owner.encryption_key)?.as_slice() != encryption_key
+            || sized::<HPKE_PUBLIC_KEY_BYTES>(&self.owner.encryption_key)?.as_slice()
+                != encryption_key
             || sized::<32>(&self.owner.signing_key)?.as_slice() != signing_key
             || self.policy.tenant != tenant
             || self.policy.version != policy_version.to_string()

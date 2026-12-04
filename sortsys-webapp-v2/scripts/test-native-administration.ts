@@ -1515,7 +1515,7 @@ try {
 
   const wire = bodies.join("\n");
   assert.ok(
-    wire.includes("sortsys-hpke-v1"),
+    wire.includes("sortsys-hpke-ml-kem-1024-v1"),
     "The leak check must have observed actual encrypted RPC payloads",
   );
   for (const secret of [

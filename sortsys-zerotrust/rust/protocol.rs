@@ -1,5 +1,8 @@
 use crate::Result;
-use crate::crypto::{decode, frame, identifier, invalid, revision, sized, verify};
+use crate::crypto::{
+    HPKE_ENCAPSULATION_BYTES, HPKE_PUBLIC_KEY_BYTES, decode, frame, identifier, invalid, revision,
+    sized, verify,
+};
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "typescript")]
 use ts_rs::TS;
@@ -22,7 +25,7 @@ impl AuthorityCertificate {
     pub fn frame(&self) -> Result<Vec<u8>> {
         identifier(&self.tenant)?;
         revision(&self.generation)?;
-        sized::<32>(&self.recovery_encryption_key)?;
+        sized::<HPKE_PUBLIC_KEY_BYTES>(&self.recovery_encryption_key)?;
         sized::<32>(&self.recovery_signing_key)?;
         sized::<32>(&self.authority_signing_key)?;
         let mut fields: Vec<&str> = vec![
@@ -67,7 +70,7 @@ impl IdentityCertificate {
         identifier(&self.tenant)?;
         identifier(&self.user)?;
         revision(&self.generation)?;
-        sized::<32>(&self.encryption_key)?;
+        sized::<HPKE_PUBLIC_KEY_BYTES>(&self.encryption_key)?;
         sized::<32>(&self.signing_key)?;
         let mut fields = vec![
             self.tenant.as_str(),
@@ -124,7 +127,7 @@ impl SealedBox {
         identifier(&self.recipient)?;
         identifier(&self.author)?;
         revision(&self.generation)?;
-        if self.format != "sortsys-hpke-v1"
+        if self.format != "sortsys-hpke-ml-kem-1024-v1"
             || ![
                 "area-key",
                 "object-key",
@@ -142,12 +145,12 @@ impl SealedBox {
         {
             return Err(invalid());
         }
-        sized::<32>(&self.enc)?;
+        sized::<HPKE_ENCAPSULATION_BYTES>(&self.enc)?;
         if decode(&self.ciphertext, 32 * 1024 * 1024 + 16)?.len() < 16 {
             return Err(invalid());
         }
         Ok(frame(
-            "sortsys/hpke/v1",
+            "sortsys/hpke-ml-kem-1024/v1",
             &[
                 &self.tenant,
                 &self.purpose,

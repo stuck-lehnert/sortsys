@@ -1,3 +1,4 @@
+import { HPKE_PUBLIC_KEY_BYTES, HPKE_SEED_BYTES } from "./hpke";
 import {
   base64,
   bytes,
@@ -55,7 +56,7 @@ function context(
 ): Uint8Array<ArrayBuffer> {
   identifier(value.tenant);
   identifier(value.subject);
-  sized(value.encryptionKey, 32);
+  sized(value.encryptionKey, HPKE_PUBLIC_KEY_BYTES);
   sized(value.signingKey, 32);
   return frame("sortsys/account-vault/v2", [
     value.tenant,
@@ -253,7 +254,7 @@ export async function openAccountVaultWithKey(
     }
     const pins = accountPins(bundle.pins);
     const encryptionKey = await hpke.kem.deserializePrivateKey(
-      sized(bundle.encryptionPrivateKey, 32),
+      sized(bundle.encryptionPrivateKey, HPKE_SEED_BYTES),
     );
     const signingKey = await crypto.subtle.importKey(
       "pkcs8",
@@ -268,7 +269,7 @@ export async function openAccountVaultWithKey(
     }
 
     const publicEncryptionKey = await hpke.kem.deserializePublicKey(
-      sized(vault.encryptionKey, 32),
+      sized(vault.encryptionKey, HPKE_PUBLIC_KEY_BYTES),
     );
     const challenge = randomSecret();
     let opened: Uint8Array<ArrayBuffer> | undefined;

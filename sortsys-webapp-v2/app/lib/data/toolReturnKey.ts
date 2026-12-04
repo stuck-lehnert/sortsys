@@ -4,6 +4,7 @@ import {
   base64,
   boxFrame,
   hpke,
+  HPKE_PUBLIC_KEY_BYTES,
   InvalidProtectedData,
   openBox,
   openResourceCommandSigner,
@@ -70,8 +71,8 @@ export async function prepareToolReturnKeys(
     throw error;
   }
   const [recipientKey, recoveryKey] = await Promise.all([
-    hpke.kem.deserializePublicKey(sized(identity.encryptionKey, 32)),
-    hpke.kem.deserializePublicKey(sized(history.current.recoveryEncryptionKey, 32)),
+    hpke.kem.deserializePublicKey(sized(identity.encryptionKey, HPKE_PUBLIC_KEY_BYTES)),
+    hpke.kem.deserializePublicKey(sized(history.current.recoveryEncryptionKey, HPKE_PUBLIC_KEY_BYTES)),
   ]);
   return async (tracking: string): Promise<ToolReturnKey> => {
     signal.throwIfAborted();

@@ -1,5 +1,7 @@
+import { HPKE_PUBLIC_KEY_BYTES } from "./hpke";
 import {
   base64,
+  digest,
   frame,
   identifier,
   InvalidProtectedData,
@@ -23,7 +25,7 @@ export type PasskeyVaultContext = PublicIdentity & {
   credentialId: string;
 };
 export type PasskeyVault = PasskeyVaultContext & {
-  format: "sortsys-passkey-vault-v2";
+  format: "sortsys-passkey-vault-v3";
   wrappedKey: string;
   signature: string;
 };
@@ -166,7 +168,7 @@ export function passkeyPrfInput(rpId: string): Uint8Array<ArrayBuffer> {
 
 export function passkeyVault(input: unknown): PasskeyVault {
   const value = record(input, fields);
-  if (value.format !== "sortsys-passkey-vault-v2") {
+  if (value.format !== "sortsys-passkey-vault-v3") {
     throw new InvalidProtectedData();
   }
   for (const field of fields) {
@@ -182,7 +184,7 @@ export function passkeyVault(input: unknown): PasskeyVault {
   if (credential.length === 0 || base64(credential) !== result.credentialId) {
     throw new InvalidProtectedData();
   }
-  sized(result.encryptionKey, 32);
+  sized(result.encryptionKey, HPKE_PUBLIC_KEY_BYTES);
   sized(result.signingKey, 32);
   sized(result.wrappedKey, 40);
   sized(result.signature, 64);
@@ -193,7 +195,7 @@ export function passkeyVaultFrame(
   input: PasskeyVault,
 ): Uint8Array<ArrayBuffer> {
   const value = passkeyVault(input);
-  return frame("sortsys/passkey-vault/v2", [
+  return frame("sortsys/passkey-vault/v3", [
     value.format,
     value.tenant,
     value.subject,
@@ -215,14 +217,17 @@ async function wrappingKey(
   const secret = new Uint8Array(prfOutput);
   let raw: Uint8Array<ArrayBuffer> | undefined;
   try {
-    raw = await deriveSecret(secret, "sortsys/passkey-vault-wrapping/v2", [
+    // Node and Bun cap HKDF info at 1024 bytes. Bind the complete context
+    // through its digest, including keys and credential IDs over that limit.
+    const binding = await digest(frame("sortsys/passkey-vault-context/v1", [
       context.tenant,
       context.subject,
       context.rpId,
       context.credentialId,
       context.encryptionKey,
       context.signingKey,
-    ]);
+    ]));
+    raw = await deriveSecret(secret, "sortsys/passkey-vault-wrapping/v3", [binding]);
     return await crypto.subtle.importKey("raw", raw, "AES-KW", false, [
       "wrapKey",
       "unwrapKey",
@@ -258,7 +263,7 @@ export async function createPasskeyVault(
   const key = await wrappingKey(prfOutput, header);
   const value = passkeyVault({
     ...header,
-    format: "sortsys-passkey-vault-v2",
+    format: "sortsys-passkey-vault-v3",
     wrappedKey: base64(
       await crypto.subtle.wrapKey("raw", dataKey, key, "AES-KW"),
     ),

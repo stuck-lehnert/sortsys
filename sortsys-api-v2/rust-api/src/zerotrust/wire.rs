@@ -252,8 +252,10 @@ impl Rule {
     }
 
     fn validate_application_origin(&self) -> RpcResult<Option<RoleBinding<'_>>> {
-        if matches!(self.scope.as_str(), DELIVERY_NOTES_ROLE_SCOPE | DELIVERY_PROJECT_LABEL_SCOPE)
-            && self.origin != Some(RuleOrigin::OrganizationDeliveryNotes)
+        if matches!(
+            self.scope.as_str(),
+            DELIVERY_NOTES_ROLE_SCOPE | DELIVERY_PROJECT_LABEL_SCOPE
+        ) && self.origin != Some(RuleOrigin::OrganizationDeliveryNotes)
         {
             return Err(invalid());
         }
@@ -550,7 +552,7 @@ pub(super) type EncryptedObject = sortsys_zerotrust::protocol::EncryptedObject<F
 #[cfg(test)]
 mod policy_frame_tests {
     use super::*;
-    use crate::zerotrust::crypto::encode;
+    use crate::zerotrust::crypto::{HPKE_PUBLIC_KEY_BYTES, encode};
     use ed25519_dalek::{Signer, SigningKey};
     use sortsys_zerotrust::administration::{AdministrativeProfile, PolicyAdministration};
 
@@ -561,7 +563,7 @@ mod policy_frame_tests {
             generation: "1".into(),
             user: "user:1".into(),
             previous_signature: None,
-            encryption_key: encode(&[0; 32]),
+            encryption_key: encode(&[0; HPKE_PUBLIC_KEY_BYTES]),
             signing_key: encode(&[0; 32]),
             signature: encode(&[0; 64]),
         };
@@ -623,7 +625,7 @@ mod policy_frame_tests {
             generation: "1".into(),
             user: "user:2".into(),
             previous_signature: None,
-            encryption_key: encode(&[0; 32]),
+            encryption_key: encode(&[0; HPKE_PUBLIC_KEY_BYTES]),
             signing_key: encode(&manager.verifying_key().to_bytes()),
             signature: String::new(),
         };

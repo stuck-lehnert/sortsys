@@ -4,6 +4,7 @@ import {
   decryptSharedObject,
   encryptedObject,
   hpke,
+  HPKE_PUBLIC_KEY_BYTES,
   identityCertificate,
   identityCertificateFrame,
   importSigningKey,
@@ -188,7 +189,7 @@ export function planningRecipientWriter(client: Client, context: WriteContext) {
               author: context.subject,
             },
             recipientKey: await hpke.kem.deserializePublicKey(
-              sized(certificate.encryptionKey, 32),
+              sized(certificate.encryptionKey, HPKE_PUBLIC_KEY_BYTES),
             ),
             signingKey: context.account.identity.signingKey.privateKey,
           });

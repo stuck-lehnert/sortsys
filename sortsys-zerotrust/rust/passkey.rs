@@ -1,7 +1,9 @@
 //! Public, account-signed binding for a browser's WebAuthn PRF key wrapper.
 //! The PRF result and unwrapped account key never enter this protocol.
 use crate::Result;
-use crate::crypto::{AccountVault, decode, frame, identifier, invalid, sized, verify};
+use crate::crypto::{
+    AccountVault, HPKE_PUBLIC_KEY_BYTES, decode, frame, identifier, invalid, sized, verify,
+};
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "typescript")]
 use ts_rs::TS;
@@ -23,7 +25,7 @@ pub struct PasskeyVault {
 
 impl PasskeyVault {
     pub fn frame(&self) -> Result<Vec<u8>> {
-        if self.format != "sortsys-passkey-vault-v2"
+        if self.format != "sortsys-passkey-vault-v3"
             || self.rp_id.is_empty()
             || self.rp_id.len() > 253
             || !self
@@ -38,12 +40,12 @@ impl PasskeyVault {
         if decode(&self.credential_id, 1024)?.is_empty() {
             return Err(invalid());
         }
-        sized::<32>(&self.encryption_key)?;
+        sized::<HPKE_PUBLIC_KEY_BYTES>(&self.encryption_key)?;
         sized::<32>(&self.signing_key)?;
         sized::<40>(&self.wrapped_key)?;
         sized::<64>(&self.signature)?;
         Ok(frame(
-            "sortsys/passkey-vault/v2",
+            "sortsys/passkey-vault/v3",
             &[
                 &self.format,
                 &self.tenant,

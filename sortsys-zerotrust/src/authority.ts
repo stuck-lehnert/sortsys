@@ -1,3 +1,4 @@
+import { HPKE_PUBLIC_KEY_BYTES } from "./hpke";
 import {
   base64,
   frame,
@@ -38,7 +39,7 @@ export function serviceCertificateFrame(
   identifier(input.tenant);
   identifier(input.id);
   revision(input.generation);
-  sized(input.encryptionKey, 32);
+  sized(input.encryptionKey, HPKE_PUBLIC_KEY_BYTES);
   sized(input.signingKey, 32);
   if (
     !input.scopes.length || input.scopes.length > 10000 ||

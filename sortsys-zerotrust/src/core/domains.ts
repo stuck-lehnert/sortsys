@@ -1,3 +1,4 @@
+import { HPKE_PUBLIC_KEY_BYTES } from "../hpke";
 import { boxFrame, boxPacketFrame, openBox, sealBox, sealedBox } from "../boxes";
 import type { SealedBox } from "../boxes";
 import {
@@ -380,7 +381,7 @@ export function createDomainCodec<
               },
               raw,
               await hpke.kem.deserializePublicKey(
-                sized(reader.encryptionKey, 32),
+                sized(reader.encryptionKey, HPKE_PUBLIC_KEY_BYTES),
               ),
               input.creatorKey,
             ),
@@ -399,7 +400,7 @@ export function createDomainCodec<
         },
         raw,
         await hpke.kem.deserializePublicKey(
-          sized(input.recovery.encryptionKey, 32),
+          sized(input.recovery.encryptionKey, HPKE_PUBLIC_KEY_BYTES),
         ),
         input.creatorKey,
       );
@@ -470,7 +471,7 @@ export function createDomainCodec<
             },
             raw,
             await hpke.kem.deserializePublicKey(
-              sized(reader.identity.encryptionKey, 32),
+              sized(reader.identity.encryptionKey, HPKE_PUBLIC_KEY_BYTES),
             ),
             input.authorityKey,
           ),
@@ -487,7 +488,7 @@ export function createDomainCodec<
         },
         raw,
         await hpke.kem.deserializePublicKey(
-          sized(input.recovery.encryptionKey, 32),
+          sized(input.recovery.encryptionKey, HPKE_PUBLIC_KEY_BYTES),
         ),
         input.authorityKey,
       );
@@ -569,7 +570,7 @@ export function createDomainCodec<
       identifier(reader.subject);
       if (subjects.has(reader.subject)) throw new InvalidProtectedData();
       subjects.add(reader.subject);
-      sized(reader.identity.encryptionKey, 32);
+      sized(reader.identity.encryptionKey, HPKE_PUBLIC_KEY_BYTES);
       return {
         subject: reader.subject,
         encryptionKey: reader.identity.encryptionKey,
@@ -635,7 +636,7 @@ export function createDomainCodec<
             },
             raw,
             await hpke.kem.deserializePublicKey(
-              sized(reader.encryptionKey, 32),
+              sized(reader.encryptionKey, HPKE_PUBLIC_KEY_BYTES),
             ),
             input.authority.privateKey,
           ),

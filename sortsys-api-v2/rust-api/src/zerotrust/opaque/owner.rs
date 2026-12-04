@@ -1,6 +1,6 @@
 //! First ownership is authorized by a one-use setup capability, never by a
 //! provider-owned password. The private authority and recovery keys stay local.
-use super::super::crypto::{sized, verify};
+use super::super::crypto::{HPKE_PUBLIC_KEY_BYTES, sized, verify};
 use super::super::setup::{self, SetupInput, packet_hash};
 use super::*;
 use crate::{control::tenants, ids::Id};
@@ -211,7 +211,7 @@ async fn finish(
     input.setup.validate(
         &tenant,
         &subject,
-        &sized::<32>(&input.vault.encryption_key)?,
+        &sized::<HPKE_PUBLIC_KEY_BYTES>(&input.vault.encryption_key)?,
         &sized::<32>(&input.vault.signing_key)?,
     )?;
     if let Some(context) = &input.setup.authority.context {

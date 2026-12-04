@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 use ts_rs::TS;
 
 use super::{
-    crypto::{encode, frame, identifier, invalid, revision, sized, verify},
+    crypto::{HPKE_PUBLIC_KEY_BYTES, encode, frame, identifier, invalid, revision, sized, verify},
     objects::TrustHistory,
     wire::IdentityCertificate,
 };
@@ -76,7 +76,7 @@ impl Claim {
             return Err(invalid());
         }
         revision(&self.revision)?;
-        sized::<32>(&self.encryption_key)?;
+        sized::<HPKE_PUBLIC_KEY_BYTES>(&self.encryption_key)?;
         sized::<32>(&self.signing_key)?;
         sized::<32>(&self.confirmation)?;
         Ok(frame(

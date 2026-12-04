@@ -1,7 +1,7 @@
 //! RPC error translation for the reusable protocol implementation.
 use crate::error::{RpcError, RpcResult};
 
-pub(super) use sortsys_zerotrust::crypto::{AccountVault, encode, frame};
+pub(super) use sortsys_zerotrust::crypto::{AccountVault, HPKE_PUBLIC_KEY_BYTES, encode, frame};
 
 pub(super) fn packet_hash(message: Vec<u8>, signature: &str) -> RpcResult<String> {
     sortsys_zerotrust::crypto::packet_hash(&message, signature).map_err(Into::into)

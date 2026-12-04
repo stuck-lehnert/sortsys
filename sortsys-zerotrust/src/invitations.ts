@@ -1,3 +1,4 @@
+import { HPKE_PUBLIC_KEY_BYTES } from "./hpke";
 import {
   base64,
   digest,
@@ -133,7 +134,8 @@ export function invitationClaim(input: unknown): InvitationClaim {
   ]);
   for (const name of ["invitation", "user"] as const) identifier(value[name]);
   for (const name of ["generation", "revision"] as const) revision(value[name]);
-  for (const name of ["encryptionKey", "signingKey", "confirmation"] as const)
+  sized(value.encryptionKey as string, HPKE_PUBLIC_KEY_BYTES);
+  for (const name of ["signingKey", "confirmation"] as const)
     sized(value[name] as string, 32);
   sized(value.proof as string, 64);
   return { ...value } as InvitationClaim;

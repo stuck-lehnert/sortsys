@@ -55,7 +55,7 @@ const transition: RecoveryTransition = {
   catalogVersion: "1",
   catalogHash: base64(randomSecret()),
   previousAuthorityCertificateHash: base64(randomSecret()),
-  nextRecoveryEncryptionKey: base64(randomSecret()),
+  nextRecoveryEncryptionKey: (await publicIdentity(identity)).encryptionKey,
   nextRecoverySigningKey: base64(randomSecret()),
   nextAuthoritySigningKey: base64(randomSecret()),
   nextAdministrator: context.author,

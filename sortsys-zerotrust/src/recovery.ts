@@ -2,7 +2,8 @@ import { generateMnemonic, mnemonicToEntropy } from "@scure/bip39";
 import { wordlist } from "@scure/bip39/wordlists/english.js";
 import { base64, frame, identifier, InvalidProtectedData, record, revision, sized } from "./encoding";
 import { validatePageToken } from "./snapshotPages";
-import { deriveSecret, hpke, publicIdentity, sign, signingPair } from "./identity";
+import { HPKE_PUBLIC_KEY_BYTES, HPKE_SEED_BYTES, importRecoveryEncryptionSeed } from "./hpke";
+import { deriveSecret, publicIdentity, sign, signingPair } from "./identity";
 import type { PrivateIdentity, PublicIdentity } from "./identity";
 
 export function createRecoveryPhrase(): string {
@@ -31,10 +32,10 @@ export async function recoveryIdentity(phrase: string, tenant: string, generatio
   let signingSeed: Uint8Array<ArrayBuffer> | undefined;
   try {
     [encryptionSeed, signingSeed] = await Promise.all([
-      deriveSecret(entropy, "sortsys/recovery-encryption/v1", [tenant, generation]),
+      deriveSecret(entropy, "sortsys/recovery-ml-kem-1024/v1", [tenant, generation], HPKE_SEED_BYTES),
       deriveSecret(entropy, "sortsys/recovery-signature/v1", [tenant, generation]),
     ]);
-    const [encryptionKey, signingKey] = await Promise.all([hpke.kem.deriveKeyPair(encryptionSeed), signingPair(signingSeed)]);
+    const [encryptionKey, signingKey] = await Promise.all([importRecoveryEncryptionSeed(encryptionSeed), signingPair(signingSeed)]);
     return { encryptionKey, signingKey };
   } finally {
     entropy.fill(0);
@@ -65,7 +66,7 @@ export function recoveryTransitionFrame(input: RecoveryTransition): Uint8Array<A
   for (const key of ["generation", "catalogVersion"] as const) revision(obj[key]);
   for (const key of ["challenge", "catalogHash", "previousAuthorityCertificateHash", "nextRecoveryEncryptionKey", "nextRecoverySigningKey", "nextAuthoritySigningKey", "nextAdministratorBundleHash"] as const) {
     if (typeof obj[key] !== "string") throw new InvalidProtectedData();
-    sized(obj[key], 32);
+    sized(obj[key], key === "nextRecoveryEncryptionKey" ? HPKE_PUBLIC_KEY_BYTES : 32);
   }
   return frame("sortsys/recovery-transition/v1", transitionKeys.map(key => input[key]));
 }

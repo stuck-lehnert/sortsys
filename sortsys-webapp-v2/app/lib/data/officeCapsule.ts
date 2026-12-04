@@ -3,6 +3,8 @@ import {
   bytes,
   frame,
   hpke,
+  HPKE_ENCAPSULATION_BYTES,
+  HPKE_PUBLIC_KEY_BYTES,
   InvalidProtectedData,
   record,
   revision,
@@ -17,7 +19,7 @@ export type OfficeContext = {
   keyGeneration: string;
 };
 export type OfficeCapsule = OfficeContext & {
-  format: "sortsys-office-session-v1";
+  format: "sortsys-office-session-ml-kem-1024-v1";
   epoch: string;
   viewKey: string;
   writers: {
@@ -47,7 +49,7 @@ export function officeCapsule(input: unknown): OfficeCapsule {
     "writers",
   ]);
   if (
-    value.format !== "sortsys-office-session-v1" ||
+    value.format !== "sortsys-office-session-ml-kem-1024-v1" ||
     typeof value.epoch !== "string" ||
     !/^[a-f0-9]{32}$/.test(value.epoch) ||
     !Array.isArray(value.writers) ||
@@ -83,10 +85,10 @@ export function officeCapsule(input: unknown): OfficeCapsule {
       )
         throw new InvalidProtectedData();
       seen.add(writer.subject);
-      for (const key of ["encryptionKey", "enc"] as const) {
-        if (typeof writer[key] !== "string") throw new InvalidProtectedData();
-        sized(writer[key], 32);
-      }
+      if (typeof writer.encryptionKey !== "string" || typeof writer.enc !== "string")
+        throw new InvalidProtectedData();
+      sized(writer.encryptionKey, HPKE_PUBLIC_KEY_BYTES);
+      sized(writer.enc, HPKE_ENCAPSULATION_BYTES);
       if (
         typeof writer.ciphertext !== "string" ||
         unbase64(writer.ciphertext, 512).length < 16
@@ -114,7 +116,7 @@ function info(
   subject: string,
   encryptionKey: string,
 ) {
-  return frame("sortsys/office-edit-capability/v1", [
+  return frame("sortsys/office-edit-capability-ml-kem-1024/v1", [
     tenant,
     project,
     file,
@@ -139,7 +141,7 @@ export async function sealOfficeSession(
 ): Promise<OfficeCapsule> {
   const value = {
     ...context,
-    format: "sortsys-office-session-v1" as const,
+    format: "sortsys-office-session-ml-kem-1024-v1" as const,
     epoch: crypto.randomUUID().replaceAll("-", ""),
     viewKey: officeKey(session.viewKey, "view"),
   };
@@ -158,7 +160,7 @@ export async function sealOfficeSession(
       const result = await hpke.seal(
         {
           recipientPublicKey: await hpke.kem.deserializePublicKey(
-            sized(recipient.encryptionKey, 32),
+            sized(recipient.encryptionKey, HPKE_PUBLIC_KEY_BYTES),
           ),
           info: associated,
         },
@@ -201,7 +203,7 @@ export async function openOfficeSession(
       await hpke.open(
         {
           recipientKey: identity.encryptionKey.privateKey,
-          enc: sized(recipient.enc, 32),
+          enc: sized(recipient.enc, HPKE_ENCAPSULATION_BYTES),
           info: associated,
         },
         unbase64(recipient.ciphertext, 512),

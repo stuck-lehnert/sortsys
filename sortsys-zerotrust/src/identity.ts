@@ -1,4 +1,4 @@
-import { AeadId, CipherSuite, KdfId, KemId } from "hpke-js";
+import { hpke, HPKE_PUBLIC_KEY_BYTES } from "./hpke";
 import { readCachedPromise } from "./core/boundedPromiseCache";
 import {
   base64,
@@ -9,11 +9,7 @@ import {
   sized,
 } from "./encoding";
 
-export const hpke = new CipherSuite({
-  kem: KemId.DhkemX25519HkdfSha256,
-  kdf: KdfId.HkdfSha256,
-  aead: AeadId.Aes256Gcm,
-});
+export { hpke, HPKE_ENCAPSULATION_BYTES, HPKE_PUBLIC_KEY_BYTES } from "./hpke";
 
 export type PublicIdentity = {
   encryptionKey: string;
@@ -89,7 +85,7 @@ export async function publicIdentity(
 }
 
 export async function fingerprint(identity: PublicIdentity): Promise<string> {
-  sized(identity.encryptionKey, 32);
+  sized(identity.encryptionKey, HPKE_PUBLIC_KEY_BYTES);
   sized(identity.signingKey, 32);
   return digest(
     frame("sortsys/identity/v1", [identity.encryptionKey, identity.signingKey]),
@@ -145,6 +141,7 @@ export async function deriveSecret(
   secret: Uint8Array<ArrayBuffer>,
   purpose: string,
   context: readonly string[],
+  length = 32,
 ): Promise<Uint8Array<ArrayBuffer>> {
   const material = await crypto.subtle.importKey("raw", secret, "HKDF", false, [
     "deriveBits",
@@ -158,7 +155,7 @@ export async function deriveSecret(
         info: frame(purpose, context),
       },
       material,
-      256,
+      length * 8,
     ),
   );
 }

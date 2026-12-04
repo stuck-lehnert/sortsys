@@ -111,7 +111,7 @@ impl DelegationRef<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::crypto::encode;
+    use crate::crypto::{HPKE_PUBLIC_KEY_BYTES, encode};
     use ed25519_dalek::{Signer, SigningKey};
 
     fn context() -> DelegationContext<'static> {
@@ -129,7 +129,7 @@ mod tests {
             generation: context().generation.into(),
             user: user.into(),
             previous_signature: None,
-            encryption_key: encode(&[seed; 32]),
+            encryption_key: encode(&[seed; HPKE_PUBLIC_KEY_BYTES]),
             signing_key: encode(
                 SigningKey::from_bytes(&[seed; 32])
                     .verifying_key()

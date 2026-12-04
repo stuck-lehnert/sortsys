@@ -100,7 +100,7 @@ Bereichsschlüssel wird nicht weitergegeben. Empfänger öffnen mit
 ist nicht erforderlich.
 
 Das Beispiel verwendet die zuvor verschlüsselte Notiz.
-`verifiedRecipientKey` ist der öffentliche X25519-Schlüssel als `CryptoKey`;
+`verifiedRecipientKey` ist der öffentliche ML-KEM-1024-Schlüssel als `CryptoKey`;
 dessen Zertifikat und aktueller Zugang müssen bereits geprüft sein.
 
 ```ts
@@ -465,7 +465,9 @@ den Kontotresor für diese Kennung. Zum Öffnen müssen Mandant und Kennung erne
 angegeben werden. Auch der lokale Gerätespeicher sucht über `tenant` und
 `subject`; ein geänderter Anmeldename erfordert deshalb keine neue lokale
 Schlüsselkopie. Die Formate `sortsys-account-v2` und
-`sortsys-passkey-vault-v2` binden diese Felder kryptografisch.
+`sortsys-passkey-vault-v3` binden diese Felder kryptografisch. Beim Passkey
+bindet die Schlüsselableitung einen Hash des vollständig gerahmten Kontexts,
+damit auch die größeren öffentlichen ML-KEM-Schlüssel hineinpassen.
 
 ## Passkeys ohne Übertragung des Entschlüsselungsschlüssels
 

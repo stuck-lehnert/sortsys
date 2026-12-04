@@ -3,8 +3,8 @@
 //! the tenant file. A retry can only confirm that exact signed transition.
 use super::{
     crypto::{
-        AccountVault, decode, encode, frame, identifier, invalid, random_id, revision, sized,
-        verify,
+        AccountVault, HPKE_PUBLIC_KEY_BYTES, decode, encode, frame, identifier, invalid, random_id,
+        revision, sized, verify,
     },
     objects::DomainDefinition,
     opaque::{recovery_registration, validate_registration},
@@ -217,7 +217,7 @@ impl RecoveryPlan {
         self.next_setup.validate_for(
             &t.tenant,
             &t.next_administrator,
-            &sized::<32>(&self.vault.encryption_key)?,
+            &sized::<HPKE_PUBLIC_KEY_BYTES>(&self.vault.encryption_key)?,
             &sized::<32>(&self.vault.signing_key)?,
             generation,
             policy,

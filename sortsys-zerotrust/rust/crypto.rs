@@ -7,6 +7,9 @@ use ts_rs::TS;
 
 use crate::Result;
 
+pub const HPKE_PUBLIC_KEY_BYTES: usize = 1568;
+pub const HPKE_ENCAPSULATION_BYTES: usize = 1568;
+
 pub fn decode(value: &str, maximum: usize) -> Result<Vec<u8>> {
     if value.len() > maximum.saturating_mul(4).div_ceil(3) {
         return Err(invalid());
@@ -126,7 +129,7 @@ impl AccountVault {
         }
         identifier(&self.tenant)?;
         identifier(&self.subject)?;
-        sized::<32>(&self.encryption_key)?;
+        sized::<HPKE_PUBLIC_KEY_BYTES>(&self.encryption_key)?;
         sized::<32>(&self.signing_key)?;
         sized::<12>(&self.nonce)?;
         sized::<40>(&self.wrapped_key)?;

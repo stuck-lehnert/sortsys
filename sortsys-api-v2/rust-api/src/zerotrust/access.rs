@@ -1,5 +1,5 @@
 use super::{
-    crypto::sized,
+    crypto::{HPKE_PUBLIC_KEY_BYTES, sized},
     wire::{Action, Facet, IdentityCertificate, Rule, SignedPolicy},
 };
 use crate::{auth::AuthResult, error::RpcResult, error::forbidden, ids::Id};
@@ -138,7 +138,7 @@ async fn metadata_security_for_selection(
     {
         return Err(forbidden());
     }
-    sized::<32>(&certificate.recovery_encryption_key)?;
+    sized::<HPKE_PUBLIC_KEY_BYTES>(&certificate.recovery_encryption_key)?;
     sized::<32>(&certificate.recovery_signing_key)?;
 
     let mut security = Security {

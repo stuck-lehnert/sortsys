@@ -2,6 +2,7 @@ import type { Client, MutateInput } from "@sortsys/v2-client";
 import {
   encryptedObject,
   hpke,
+  HPKE_PUBLIC_KEY_BYTES,
   InvalidProtectedData,
   record,
   sealBox,
@@ -139,7 +140,7 @@ async function preparePlanningTitle(
           author: source.author,
         },
         name,
-        await hpke.kem.deserializePublicKey(sized(recipient.encryptionKey, 32)),
+        await hpke.kem.deserializePublicKey(sized(recipient.encryptionKey, HPKE_PUBLIC_KEY_BYTES)),
         account.identity.signingKey.privateKey,
       );
     });

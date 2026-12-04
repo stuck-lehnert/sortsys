@@ -136,6 +136,7 @@ test("passkey wrappers bind the exact account, RP, credential, keys and signed c
   const value = await fixture();
   for (
     const change of [
+      { format: "sortsys-passkey-vault-v2" },
       { tenant: "other" },
       { subject: "jane.doe" },
       { rpId: "other.test" },

@@ -148,9 +148,11 @@ ausschließlich mit der aktuellen Seed-Phrase gewechselt werden. Weder der
 Provider noch eine normale Mandantenautorität darf eine Ersatz-Recovery
 einrichten.
 
-Der Draft verwendet AES-256-GCM über Web Crypto für Datenblöcke, AES-KW für
-deren Datenschlüssel, HPKE für Schlüsselpakete und Ed25519 für Signaturen. HPKE
-nutzt X25519, HKDF-SHA-256 und AES-256-GCM. Jede unveränderliche Blockversion
+Der Draft verwendet AES-256-GCM über Web Crypto für Datenblöcke und AES-KW für
+deren Datenschlüssel. HPKE schützt Schlüsselpakete mit ML-KEM-1024,
+HKDF-SHA-384 und AES-256-GCM. Das frühere X25519-Paketformat wird nicht
+akzeptiert. Signaturen, Passwortanmeldung und WebAuthn sind damit noch nicht
+auf Post-Quanten-Kryptografie umgestellt. Jede unveränderliche Blockversion
 erhält einen frischen Datenschlüssel; Nonces dürfen unter demselben Schlüssel
 nie wiederverwendet werden. Mandant, Objekt, Inhaltsbereich, Version und
 Schlüsselgeneration werden authentifiziert eingebunden.
