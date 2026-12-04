@@ -1688,7 +1688,7 @@ async fn tool_booking_batches_publish_atomically_across_api_instances() {
         .unwrap();
     original
         .verify(
-            &crate::zerotrust::crypto::sized::<32>(
+            &sortsys_zerotrust::crypto::signing_public_key(
                 &security.profile.authority.authority_signing_key,
             )
             .unwrap(),

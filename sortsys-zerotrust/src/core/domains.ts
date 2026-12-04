@@ -1,3 +1,4 @@
+import type { SigningPrivateKey, SigningPublicKey } from "../signing";
 import { HPKE_PUBLIC_KEY_BYTES } from "../hpke";
 import { boxFrame, boxPacketFrame, openBox, sealBox, sealedBox } from "../boxes";
 import type { SealedBox } from "../boxes";
@@ -39,12 +40,12 @@ export type DomainCreationCodec<
   /** The frame is the exact unsigned message whose origin signature was verified. */
   verify: (
     input: unknown,
-    authority: (generation: string) => CryptoKey,
+    authority: (generation: string) => SigningPublicKey,
   ) => Promise<{ origin: C; frame: Uint8Array<ArrayBuffer> }>;
   frame: (origin: C) => Promise<Uint8Array<ArrayBuffer>>;
   author: (origin: C) => string;
   authorityGeneration: (origin: C) => string;
-  signer: (origin: C) => Promise<CryptoKey>;
+  signer: (origin: C) => Promise<SigningPublicKey>;
   readers: (origin: C) => { subject: string; identity: PublicIdentity }[];
 };
 
@@ -88,7 +89,7 @@ export function createDomainCodec<
       facet: F;
       generation: string;
     },
-    authority: (generation: string) => CryptoKey,
+    authority: (generation: string) => SigningPublicKey,
   ): Promise<DomainDefinition<F, C>> {
     const keys = [
       "tenant",
@@ -313,9 +314,9 @@ export function createDomainCodec<
   async function domainBoxSigner(
     definition: DomainDefinition<F, C>,
     input: unknown,
-    authority: (generation: string) => CryptoKey,
+    authority: (generation: string) => SigningPublicKey,
     sourceAuthority?: KeyAuthority<F>,
-  ): Promise<CryptoKey> {
+  ): Promise<SigningPublicKey> {
     const box = sealedBox(input);
     const generation = box.author.match(/^authority:([1-9]\d*)$/)?.[1];
     if (generation) {
@@ -346,7 +347,7 @@ export function createDomainCodec<
 
   async function createDelegatedDomain(input: {
     origin: C;
-    creatorKey: CryptoKey;
+    creatorKey: SigningPrivateKey;
     policyVersion: string;
     recovery: PublicIdentity;
     /** Recipients authorized by the application's current policy. */
@@ -435,7 +436,7 @@ export function createDomainCodec<
     generation: string;
     policyVersion: string;
     authorityGeneration: string;
-    authorityKey: CryptoKey;
+    authorityKey: SigningPrivateKey;
     recovery: PublicIdentity;
     readers: { subject: string; identity: PublicIdentity }[];
     keyAuthority?: KeyAuthority<F>;
@@ -521,7 +522,7 @@ export function createDomainCodec<
       "authorityGeneration" | "authorityKey"
     > & {
       keyAuthority: KeyAuthority<F>;
-      signingKey: CryptoKey;
+      signingKey: SigningPrivateKey;
     },
   ) {
     const { signingKey, ...options } = input;
@@ -548,11 +549,11 @@ export function createDomainCodec<
     owner: { subject: string; privateKey: CryptoKey };
     authority: {
       generation: string;
-      privateKey: CryptoKey;
+      privateKey: SigningPrivateKey;
       keyAuthority?: KeyAuthority<F>;
     };
     sourceAuthority?: KeyAuthority<F>;
-    history: (generation: string) => CryptoKey;
+    history: (generation: string) => SigningPublicKey;
     readers: readonly { subject: string; identity: PublicIdentity }[];
     signal?: AbortSignal;
     live?: () => void;

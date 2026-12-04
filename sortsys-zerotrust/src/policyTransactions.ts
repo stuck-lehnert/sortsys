@@ -1,4 +1,5 @@
 import {
+  SIGNATURE_BYTES,
   base64,
   frame,
   identifier,
@@ -24,7 +25,7 @@ export function policyPacketCommitment(packets: readonly string[]): {
   if (packets.length <= 64 || packets.length > 40_001)
     throw new InvalidProtectedData();
   packets.forEach((packet, index) => {
-    sized(packet, 64);
+    sized(packet, SIGNATURE_BYTES);
     if (index > 0 && packets[index - 1]! >= packet)
       throw new InvalidProtectedData();
   });
@@ -65,7 +66,7 @@ export function policyTransaction(input: unknown): PolicyTransaction {
     ...(hasCommitment ? ["packetCommitment"] : []),
   ]);
   identifier(value.author);
-  sized(value.previousSignature as string, 64);
+  sized(value.previousSignature as string, SIGNATURE_BYTES);
   if (!Array.isArray(value.packets) || value.packets.length > 64) {
     throw new InvalidProtectedData();
   }
@@ -79,7 +80,7 @@ export function policyTransaction(input: unknown): PolicyTransaction {
   const sourcePackets = value.packets;
   const sourceHeads = value.heads;
   const packets = sourcePackets.map((signature, index) => {
-    sized(signature, 64);
+    sized(signature, SIGNATURE_BYTES);
     if (index > 0 && sourcePackets[index - 1] >= signature) {
       throw new InvalidProtectedData();
     }

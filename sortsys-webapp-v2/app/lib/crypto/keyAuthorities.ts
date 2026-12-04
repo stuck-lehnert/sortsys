@@ -17,6 +17,8 @@ import {
   type KeyAuthority,
   sealedBox,
   sized,
+  type SigningPrivateKey,
+  type SigningPublicKey,
 } from "@sortsys/zerotrust/sortsys";
 import { required } from "../protectedResult";
 import { unlockedAccount, type trustedHistory } from "./session";
@@ -34,7 +36,7 @@ export async function provisionMemberKeyAuthorities(
   input: {
     account: { tenant: string };
     history: Awaited<ReturnType<typeof trustedHistory>>;
-    authority: CryptoKey;
+    authority: SigningPrivateKey;
     permissions: Policy;
     subject: string;
     areas: readonly Pick<DomainDefinition, "scope" | "facet">[];
@@ -141,23 +143,27 @@ export async function readBoxKeyAuthority(
       DomainDefinition,
       "tenant" | "scope" | "facet" | "keyAuthority"
     >;
-    history: { authority(generation: string): CryptoKey };
+    history: { authority(generation: string): SigningPublicKey };
     live(): void;
     keyAuthority?: KeyAuthority;
   },
 ): Promise<KeyAuthority | undefined> {
   input.live();
   const box = sealedBox(input.box);
-  const signature = box.author.startsWith("delegate:")
+  const reference = box.author.startsWith("delegate:")
     ? box.author.slice("delegate:".length)
     : undefined;
-  if (!signature) {
+  if (reference === undefined) {
     if (input.keyAuthority) throw new InvalidProtectedData();
     return undefined;
   }
-  sized(signature, 64);
+  sized(reference, 32);
   let certificate = input.keyAuthority;
-  if (!certificate && input.definition.keyAuthority?.signature === signature) {
+  if (
+    !certificate &&
+    input.definition.keyAuthority &&
+    keyAuthorityAuthor(input.definition.keyAuthority) === box.author
+  ) {
     certificate = input.definition.keyAuthority;
   }
   if (!certificate) {
@@ -165,11 +171,11 @@ export async function readBoxKeyAuthority(
     if (!account) throw new InvalidProtectedData();
 
     const cache = certificates.getOrCreate(client, account);
-    certificate = await readCachedPromise(cache, signature, 1024, async () => {
+    certificate = await readCachedPromise(cache, reference, 1024, async () => {
       const result = await required(
         client.query(
           "zerotrust.keyAuthorities.get",
-          { signature },
+          { reference },
           { strategy: "network-only" },
         ),
       );
@@ -177,7 +183,8 @@ export async function readBoxKeyAuthority(
         throw new InvalidProtectedData();
 
       const parsed = keyAuthority(result);
-      if (parsed.signature !== signature) throw new InvalidProtectedData();
+      if (keyAuthorityAuthor(parsed) !== box.author)
+        throw new InvalidProtectedData();
 
       return verifyKeyAuthority(
         parsed,

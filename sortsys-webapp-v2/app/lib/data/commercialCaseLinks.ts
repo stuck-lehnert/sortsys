@@ -5,6 +5,7 @@ import {
   objectPacketHash,
   sign,
   type EncryptedObject,
+  type SigningPrivateKey,
 } from "@sortsys/zerotrust/sortsys";
 import { addressId } from "./addressBook";
 import { isStandaloneOffer } from "./commercialAreas";
@@ -151,7 +152,7 @@ async function commercialLinksStatement(
 export async function commercialLinksPacket(
   envelope: EncryptedObject,
   value: unknown,
-  signingKey: CryptoKey,
+  signingKey: SigningPrivateKey,
 ) {
   const statement = await commercialLinksStatement(envelope, value);
   if (!statement) return undefined;
@@ -164,7 +165,7 @@ export async function commercialLinksPacket(
  * encrypted revision. Only the unlocked tenant authority can review it. */
 export async function reviewCommercialLinks(
   { envelope, value }: OpenedObject,
-  authority: CryptoKey,
+  authority: SigningPrivateKey,
 ) {
   const statement = await commercialLinksStatement(envelope, value);
   if (!statement) return undefined;

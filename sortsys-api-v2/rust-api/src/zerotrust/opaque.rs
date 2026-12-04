@@ -369,7 +369,7 @@ async fn update_vault(
         return Err(forbidden());
     }
     crypto::verify(
-        &crypto::sized::<32>(&account.credential()?.vault.signing_key)?,
+        &sortsys_zerotrust::crypto::signing_public_key(&account.credential()?.vault.signing_key)?,
         &input.proof,
         &crypto::frame(
             "sortsys/account-vault-update/v2",
@@ -674,7 +674,7 @@ async fn enroll_finish(
     };
     let message = crypto::frame(domain, &fields);
     crypto::verify(
-        &crypto::sized::<32>(&current.signing_key)?,
+        &sortsys_zerotrust::crypto::signing_public_key(&current.signing_key)?,
         input
             .previous_identity_proof
             .as_deref()
@@ -683,7 +683,7 @@ async fn enroll_finish(
     )?;
     if let Some(replacement) = &input.replacement {
         let root = super::setup::metadata_root(&mut transaction, &auth.tenant).await?;
-        let authority = crypto::sized::<32>(&root.profile.authority.authority_signing_key)?;
+        let authority = sortsys_zerotrust::crypto::signing_public_key(&root.profile.authority.authority_signing_key)?;
         let previous: super::wire::IdentityCertificate =
             serde_json::from_value(account.credential()?.certificate.clone())
                 .map_err(|_| forbidden())?;
@@ -702,7 +702,7 @@ async fn enroll_finish(
             return Err(forbidden());
         }
         crypto::verify(
-            &crypto::sized::<32>(&certificate.signing_key)?,
+            &sortsys_zerotrust::crypto::signing_public_key(&certificate.signing_key)?,
             &replacement.new_identity_proof,
             &message,
         )?;

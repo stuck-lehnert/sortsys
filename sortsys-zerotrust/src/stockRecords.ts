@@ -1,4 +1,5 @@
-import { frame, identifier, InvalidProtectedData, record, revision, sized } from "./encoding";
+import type { SigningPrivateKey, SigningPublicKey } from "./signing";
+import { SIGNATURE_BYTES, frame, identifier, InvalidProtectedData, record, revision, sized } from "./encoding";
 import { sign, verify } from "./identity";
 import { objectPacketHash } from "./objects";
 import type { EncryptedObject } from "./objects";
@@ -26,10 +27,27 @@ function binding(input: StockBinding) {
   for (const value of [input.revision, input.authorityGeneration, input.policyVersion]) revision(value); sized(input.envelopeHash, 32);
 }
 export function stockReferences(input: unknown): StockReferences {
-  const data = record(input, [...BINDING, "product", "vendor", "signature"]) as StockReferences; binding(data); sized(data.signature, 64);
-  if (data.kind === "price" ? typeof data.product !== "string" || stockKind(data.product) !== "product" || data.vendor !== null && (typeof data.vendor !== "string" || stockKind(data.vendor) !== "vendor")
-    : data.product !== null || data.vendor !== null) throw new InvalidProtectedData();
+  const data = record(input, [...BINDING, "product", "vendor", "signature"]) as StockReferences;
+  validateReferences(data);
+  sized(data.signature, SIGNATURE_BYTES);
   return { ...data };
+}
+
+function validateReferences(input: Omit<StockReferences, "signature">) {
+  binding(input);
+  const { kind, product, vendor } = input;
+
+  if (kind !== "price") {
+    if (product !== null || vendor !== null) throw new InvalidProtectedData();
+    return;
+  }
+
+  if (
+    typeof product !== "string" || stockKind(product) !== "product" ||
+    (vendor !== null && (typeof vendor !== "string" || stockKind(vendor) !== "vendor"))
+  ) {
+    throw new InvalidProtectedData();
+  }
 }
 export function stockBinding(envelope: EncryptedObject, authorityGeneration: string, hash: string): StockBinding {
   const kind = stockKind(envelope.object); if (!kind) throw new InvalidProtectedData();
@@ -38,27 +56,25 @@ export function stockBinding(envelope: EncryptedObject, authorityGeneration: str
   binding(value); return value;
 }
 export function stockReferenceFrame(input: Omit<StockReferences, "signature">) {
-  binding(input);
-  // Validate the exact relationship shape before signing as well as reading.
-  stockReferences({ ...input, signature: "A".repeat(86) });
+  validateReferences(input);
   return frame("sortsys/stock-reference/v1", [...BINDING.map(key => input[key]), input.product ?? "", input.vendor ?? ""]);
 }
-export async function signStockReferences(input: Omit<StockReferences, "signature">, key: CryptoKey): Promise<StockReferences> {
+export async function signStockReferences(input: Omit<StockReferences, "signature">, key: SigningPrivateKey): Promise<StockReferences> {
   return { ...input, signature: await sign(key, stockReferenceFrame(input)) };
 }
-export async function verifyStockReferences(input: unknown, envelope: EncryptedObject, key: CryptoKey): Promise<StockReferences> {
+export async function verifyStockReferences(input: unknown, envelope: EncryptedObject, key: SigningPublicKey): Promise<StockReferences> {
   const value = stockReferences(input);
   if (value.tenant !== envelope.tenant || value.object !== envelope.object || value.revision !== envelope.revision || value.policyVersion !== envelope.policyVersion || value.author !== envelope.author
     || value.envelopeHash !== await objectPacketHash(envelope) || value.domain !== `${envelope.scope}:${envelope.facet}`) throw new InvalidProtectedData();
   await verify(key, value.signature, stockReferenceFrame(value)); return value;
 }
 export function stockDeletion(input: unknown): StockDeletion {
-  const data = record(input, [...BINDING, "signature"]) as StockDeletion; binding(data); sized(data.signature, 64); return { ...data };
+  const data = record(input, [...BINDING, "signature"]) as StockDeletion; binding(data); sized(data.signature, SIGNATURE_BYTES); return { ...data };
 }
 export function stockDeletionFrame(input: StockBinding) { binding(input); return frame("sortsys/stock-deletion/v1", BINDING.map(key => input[key])); }
-export async function signStockDeletion(input: StockBinding, key: CryptoKey): Promise<StockDeletion> {
+export async function signStockDeletion(input: StockBinding, key: SigningPrivateKey): Promise<StockDeletion> {
   return { ...input, signature: await sign(key, stockDeletionFrame(input)) };
 }
-export async function verifyStockDeletion(input: unknown, key: CryptoKey): Promise<StockDeletion> {
+export async function verifyStockDeletion(input: unknown, key: SigningPublicKey): Promise<StockDeletion> {
   const value = stockDeletion(input); await verify(key, value.signature, stockDeletionFrame(value)); return value;
 }

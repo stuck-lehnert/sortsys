@@ -1,4 +1,6 @@
+import type { SigningPrivateKey, SigningPublicKey } from "./signing";
 import {
+  SIGNATURE_BYTES,
   frame,
   InvalidProtectedData,
   parseWireCounter,
@@ -34,7 +36,7 @@ export function migrationOrigin(input: unknown): MigrationOrigin {
     ...(withHistory ? ["history"] : []),
   ]);
   revision(value.generation);
-  validateBase64Size(value.signature, 64);
+  validateBase64Size(value.signature, SIGNATURE_BYTES);
   return {
     generation: value.generation as string,
     signature: value.signature,
@@ -80,7 +82,7 @@ export function migrationOriginFrame(
 export async function attestMigrationOrigin(
   input: unknown,
   generation: string,
-  authority: CryptoKey,
+  authority: SigningPrivateKey,
   history?: HistoryOrigin,
 ): Promise<MigrationOrigin> {
   return {
@@ -95,7 +97,7 @@ export async function attestMigrationOrigin(
 export async function verifyMigrationOrigin(
   input: unknown,
   value: unknown,
-  authority: (generation: string) => CryptoKey,
+  authority: (generation: string) => SigningPublicKey,
 ): Promise<MigrationOrigin> {
   const origin = migrationOrigin(value);
   await verify(

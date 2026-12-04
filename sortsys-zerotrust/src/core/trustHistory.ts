@@ -1,3 +1,4 @@
+import type { SigningPublicKey } from "../signing";
 import {
   authorityCertificate,
   authorityFrame,
@@ -34,16 +35,16 @@ export function createTrustHistoryVerifier<F extends string>(
     pinned: { tenant: string; generation: string; recoverySigningKey: string },
   ): Promise<{
     current: AuthorityCertificate;
-    authority: (generation: string) => CryptoKey;
+    authority: (generation: string) => SigningPublicKey;
     authorityCertificate: (generation: string) => AuthorityCertificate;
-    signingKeys: (subject: string, generation: string) => readonly CryptoKey[];
-    signer: (envelope: EncryptedObject<F>) => Promise<CryptoKey>;
+    signingKeys: (subject: string, generation: string) => readonly SigningPublicKey[];
+    signer: (envelope: EncryptedObject<F>) => Promise<SigningPublicKey>;
     proofSigner: (
       subject: string,
       generation: string,
       proof: string,
       message: Uint8Array<ArrayBuffer>,
-    ) => Promise<CryptoKey>;
+    ) => Promise<SigningPublicKey>;
     verifyIdentityProof: (
       subject: string,
       generation: string,
@@ -67,7 +68,7 @@ export function createTrustHistoryVerifier<F extends string>(
     revision(pinned.generation);
     const authorities = new Map<
       string,
-      { certificate: AuthorityCertificate; key: CryptoKey }
+      { certificate: AuthorityCertificate; key: SigningPublicKey }
     >();
     let previous: AuthorityCertificate | undefined;
     for (const entry of data.authorities) {
@@ -149,7 +150,7 @@ export function createTrustHistoryVerifier<F extends string>(
     );
     const identities = new Map<
       string,
-      { generation: string; key: CryptoKey }[]
+      { generation: string; key: SigningPublicKey }[]
     >();
     for (const cert of certificates) {
       const signers = identities.get(cert.user) ?? [];

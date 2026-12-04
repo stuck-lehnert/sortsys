@@ -1,3 +1,4 @@
+import type { SigningPrivateKey, SigningPublicKey } from "../signing";
 import { bytes, InvalidProtectedData, utf8 } from "../encoding";
 import {
   createObjectCodec,
@@ -41,7 +42,7 @@ export class VerifiedStore<T, F extends string = string> {
   readonly #objects: ObjectCodec<F>;
   readonly #context: { tenant: string; scope: string; facet: F };
   readonly #schema: ContentSchema<T>;
-  readonly #signer: (envelope: EncryptedObject<F>) => Promise<CryptoKey>;
+  readonly #signer: (envelope: EncryptedObject<F>) => Promise<SigningPublicKey>;
   readonly #key: (envelope: EncryptedObject<F>) => Promise<CryptoKey>;
   readonly #good = new Map<string, VerifiedValue<T>>();
   readonly #versions = new Map<string, StoredVersion>();
@@ -51,7 +52,7 @@ export class VerifiedStore<T, F extends string = string> {
     objects?: ObjectCodec<F>;
     context: { tenant: string; scope: string; facet: F };
     schema: ContentSchema<T>;
-    signer: (envelope: EncryptedObject<F>) => Promise<CryptoKey>;
+    signer: (envelope: EncryptedObject<F>) => Promise<SigningPublicKey>;
     key: (envelope: EncryptedObject<F>) => Promise<CryptoKey>;
   }) {
     this.#objects = input.objects ?? createObjectCodec([input.context.facet]);
@@ -132,7 +133,7 @@ export class VerifiedStore<T, F extends string = string> {
     context: ObjectContext<F>,
     value: unknown,
     areaKey: CryptoKey,
-    signingKey: CryptoKey,
+    signingKey: SigningPrivateKey,
   ): Promise<EncryptedObject<F>> {
     if (
       context.tenant !== this.#context.tenant ||

@@ -99,7 +99,7 @@ async fn metadata_security_for_selection(
     let certificate = &stored.profile.authority;
     super::content::verify_view(transaction, &auth.tenant, certificate).await?;
     let generation = super::crypto::revision(&certificate.generation)?;
-    let authority = sized::<32>(&certificate.authority_signing_key)?.to_vec();
+    let authority = sortsys_zerotrust::crypto::signing_public_key(&certificate.authority_signing_key)?.to_vec();
     let mut records = vec![key("policies", &stored.policy_version)];
     if let Some(domains) = domains {
         let origins = format!("created-areas-{generation}");
@@ -139,7 +139,7 @@ async fn metadata_security_for_selection(
         return Err(forbidden());
     }
     sized::<HPKE_PUBLIC_KEY_BYTES>(&certificate.recovery_encryption_key)?;
-    sized::<32>(&certificate.recovery_signing_key)?;
+    sortsys_zerotrust::crypto::signing_public_key(&certificate.recovery_signing_key)?;
 
     let mut security = Security {
         root: Root {
@@ -148,7 +148,7 @@ async fn metadata_security_for_selection(
         },
         policy,
         subject,
-        signing_key: sized::<32>(&identity.signing_key)?.to_vec(),
+        signing_key: sortsys_zerotrust::crypto::signing_public_key(&identity.signing_key)?.to_vec(),
         authority,
         origins: Vec::new(),
         inherited: Vec::new(),

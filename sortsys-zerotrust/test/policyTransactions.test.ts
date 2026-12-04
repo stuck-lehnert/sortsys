@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { SIGNATURE_BYTES } from "../src/encoding";
 import { policyPacketCommitment } from "../src/policyTransactions";
 import {
   base64,
@@ -16,7 +17,7 @@ import {
   verifyPolicy,
   verifyTenantSetup,
 } from "../src/sortsys";
-const signature = (fill: number) => base64(new Uint8Array(64).fill(fill));
+const signature = (fill: number) => base64(new Uint8Array(SIGNATURE_BYTES).fill(fill));
 const permissions = {
   tenant: "test",
   version: "2",
@@ -175,7 +176,9 @@ test("large permission publications bind every packet through a compact signed c
   expect(transaction.packetCommitment).toEqual(
     policyPacketCommitment(packets),
   );
-  expect(JSON.stringify(transaction).length).toBeLessThan(600);
+  const { previousSignature, ...manifest } = transaction;
+  expect(previousSignature).toBe(binding.previousSignature);
+  expect(JSON.stringify(manifest).length).toBeLessThan(600);
   for (const commitment of [
     { ...transaction.packetCommitment, count: 69 },
     {

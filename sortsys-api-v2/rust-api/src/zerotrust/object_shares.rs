@@ -1,7 +1,7 @@
 //! Per-record recipient keys. No project area key or business contents are exposed.
 use super::{
     access::{MetadataContext, MetadataRequest, Security},
-    crypto::{encode, frame, identifier, invalid, sized},
+    crypto::{encode, frame, identifier, invalid},
     objects::{SaveInput, conflict, metadata_check_read, persistence, registry},
     planning_titles,
     wire::{Action, Effect, EncryptedObject, Facet, IdentityCertificate, Rule, SealedBox},
@@ -199,7 +199,7 @@ pub(super) fn verify_access(
         },
         authority,
     )?;
-    let signer = sized::<32>(&value.access.author.signing_key)?;
+    let signer = sortsys_zerotrust::crypto::signing_public_key(&value.access.author.signing_key)?;
     envelope.verify(&signer)?;
     if let Some(key) = &value.recipient_key {
         key.recipient.verify(authority)?;
@@ -232,7 +232,9 @@ pub(super) async fn save(
     let generation = context.security.root.generation.to_string();
     verify_access(&value, envelope, &generation, &context.security.authority)?;
     if value.access.author.user != context.security.subject
-        || sized::<32>(&value.access.author.signing_key)?.as_slice() != context.security.signing_key
+        || sortsys_zerotrust::crypto::signing_public_key(&value.access.author.signing_key)?
+            .as_slice()
+            != context.security.signing_key
     {
         return Err(forbidden());
     }

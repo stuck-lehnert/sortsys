@@ -1,6 +1,10 @@
+import type { SigningPrivateKey, SigningPublicKey } from "./signing";
 import { HPKE_PUBLIC_KEY_BYTES } from "./hpke";
 import {
+  SIGNATURE_BYTES,
+  SIGNING_PUBLIC_KEY_BYTES,
   base64,
+  bytes,
   digest,
   frame,
   identifier,
@@ -9,6 +13,8 @@ import {
   record,
   revision,
   sized,
+  unbase64,
+  utf8,
 } from "./encoding";
 import { importSigningKey, publicIdentity, sign, verify } from "./identity";
 import type { PrivateIdentity } from "./identity";
@@ -39,6 +45,9 @@ export type InvitationLink = {
   secret: string;
 };
 
+// An ML-DSA-87 signature and recovery public key already take about 9.4 KiB in base64url.
+const MAX_INVITATION_LINK_BYTES = 16 * 1024;
+
 export function invitation(input: unknown): Invitation {
   const value = record(input, [
     "tenant",
@@ -57,7 +66,7 @@ export function invitation(input: unknown): Invitation {
   for (const field of ["generation", "validUntil"] as const)
     revision(value[field]);
   sized(value.verifier as string, 32);
-  sized(value.signature as string, 64);
+  sized(value.signature as string, SIGNATURE_BYTES);
   return { ...value } as Invitation;
 }
 export function invitationFrame(
@@ -95,7 +104,7 @@ async function verifier(
 }
 export async function createInvitation(
   input: Omit<Invitation, "signature" | "verifier" | "id">,
-  authority: CryptoKey,
+  authority: SigningPrivateKey,
 ): Promise<{ invitation: Invitation; secret: string }> {
   const secret = base64(randomSecret());
   const unsigned = {
@@ -112,7 +121,7 @@ export async function createInvitation(
 }
 export async function verifyInvitation(
   input: unknown,
-  authority: CryptoKey,
+  authority: SigningPublicKey,
   secret: string,
 ): Promise<Invitation> {
   const value = invitation(input);
@@ -135,9 +144,9 @@ export function invitationClaim(input: unknown): InvitationClaim {
   for (const name of ["invitation", "user"] as const) identifier(value[name]);
   for (const name of ["generation", "revision"] as const) revision(value[name]);
   sized(value.encryptionKey as string, HPKE_PUBLIC_KEY_BYTES);
-  for (const name of ["signingKey", "confirmation"] as const)
-    sized(value[name] as string, 32);
-  sized(value.proof as string, 64);
+  sized(value.signingKey as string, SIGNING_PUBLIC_KEY_BYTES);
+  sized(value.confirmation as string, 32);
+  sized(value.proof as string, SIGNATURE_BYTES);
   return { ...value } as InvitationClaim;
 }
 export function invitationClaimFrame(
@@ -248,13 +257,25 @@ export function invitationApprovalFrame(
 }
 export function readInvitationLink(input: unknown): InvitationLink {
   const data = record(input, ["invitation", "recoverySigningKey", "secret"]);
-  sized(data.recoverySigningKey as string, 32);
+  sized(data.recoverySigningKey as string, SIGNING_PUBLIC_KEY_BYTES);
   sized(data.secret as string, 32);
   return {
     invitation: invitation(data.invitation),
     recoverySigningKey: data.recoverySigningKey as string,
     secret: data.secret as string,
   };
+}
+
+export function encodeInvitationFragment(link: InvitationLink): string {
+  const data = bytes(JSON.stringify(readInvitationLink(link)));
+  if (data.length > MAX_INVITATION_LINK_BYTES) throw new InvalidProtectedData();
+
+  return base64(data);
+}
+
+export function decodeInvitationFragment(fragment: string): InvitationLink {
+  const data = unbase64(fragment, MAX_INVITATION_LINK_BYTES);
+  return readInvitationLink(JSON.parse(utf8(data)));
 }
 
 /** Bind first registration to this invitation, credential record and vault.

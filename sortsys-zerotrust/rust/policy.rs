@@ -268,7 +268,7 @@ impl PacketCommitment {
             return Err(invalid());
         }
         for (index, packet) in packets.iter().enumerate() {
-            sized::<64>(packet)?;
+            crate::crypto::signature_bytes(packet)?;
             if index > 0 && packets[index - 1] >= *packet {
                 return Err(invalid());
             }
@@ -304,12 +304,12 @@ impl PolicyTransaction {
     }
     pub fn frame(&self) -> Result<Vec<u8>> {
         identifier(&self.author)?;
-        sized::<64>(&self.previous_signature)?;
+        crate::crypto::signature_bytes(&self.previous_signature)?;
         if self.packets.len() > 64 || self.heads.is_empty() || self.heads.len() > 20_001 {
             return Err(invalid());
         }
         for (index, packet) in self.packets.iter().enumerate() {
-            sized::<64>(packet)?;
+            crate::crypto::signature_bytes(packet)?;
             if index > 0 && self.packets[index - 1] >= *packet {
                 return Err(invalid());
             }

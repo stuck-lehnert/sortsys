@@ -7,6 +7,7 @@ import {
   InvalidProtectedData,
   publicIdentity,
 } from "../src/index";
+import { SIGNATURE_BYTES } from "../src/encoding";
 
 async function fixture() {
   const codec = createDelegationCodec(["patient-file", "appointment"]);
@@ -135,7 +136,7 @@ test("the authority signature binds the ordered recipients and each exact identi
   );
   for (const changed of [
     { ...f.signed, id: "delegation:someone-else" },
-    { ...f.signed, signature: base64(new Uint8Array(64)) },
+    { ...f.signed, signature: base64(new Uint8Array(SIGNATURE_BYTES)) },
     {
       ...f.signed,
       readers: [{ ...f.signed.readers[0], user: "clinician:intruder" }],
@@ -158,7 +159,10 @@ test("the authority signature binds the ordered recipients and each exact identi
     {
       ...f.unsigned,
       readers: [
-        { ...f.unsigned.readers[0]!, signature: base64(new Uint8Array(64)) },
+        {
+          ...f.unsigned.readers[0]!,
+          signature: base64(new Uint8Array(SIGNATURE_BYTES)),
+        },
       ],
     },
     f.authority.signingKey.privateKey,

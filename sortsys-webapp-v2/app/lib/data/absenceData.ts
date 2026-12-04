@@ -8,8 +8,11 @@ import {
   record,
   revision,
   sign,
+  SIGNATURE_BYTES,
   sized,
   verify,
+  type SigningPrivateKey,
+  type SigningPublicKey,
 } from "@sortsys/zerotrust/sortsys";
 import { addressId, addressText, partialAddressRecord } from "./addressBook";
 import { calendarDay } from "./calendarDays";
@@ -58,7 +61,7 @@ function legacyProof(input: unknown): LegacyProof {
   if (input === null) return null;
   const value = record(input, ["generation", "signature"]);
   revision(value.generation);
-  sized(value.signature as string, 64);
+  sized(value.signature as string, SIGNATURE_BYTES);
   return {
     generation: value.generation as string,
     signature: value.signature as string,
@@ -132,7 +135,7 @@ export function absenceDecision(
     !["approved", "denied"].includes(value.status as string)
   )
     throw new InvalidProtectedData();
-  sized(value.requestSignature as string, 64);
+  sized(value.requestSignature as string, SIGNATURE_BYTES);
   if (value.decidedByUserId !== null) addressId(value.decidedByUserId);
   else if (!legacy) throw new InvalidProtectedData();
   if (value.decidedAt !== null) timestampInstant(value.decidedAt);
@@ -301,10 +304,13 @@ export async function attestLegacyAbsence(
   value: AbsenceRequest | AbsenceDecision,
   tenant: string,
   generation: string,
-  authority: CryptoKey,
+  authority: SigningPrivateKey,
 ): Promise<AbsenceRequest | AbsenceDecision> {
   revision(generation);
-  const placeholder = { generation, signature: base64(new Uint8Array(64)) };
+  const placeholder = {
+    generation,
+    signature: base64(new Uint8Array(SIGNATURE_BYTES)),
+  };
   const decision = value.format === "sortsys-absence-decision-v1";
   const user = decision ? value.userId : publicId(value.row.values.user_id);
   const id = decision ? value.id : publicId(value.row.values.id);
@@ -326,7 +332,7 @@ export async function attestLegacyAbsence(
 export async function verifyLegacyAbsence(
   value: AbsenceRequest | AbsenceDecision,
   tenant: string,
-  authority: (generation: string) => CryptoKey,
+  authority: (generation: string) => SigningPublicKey,
 ): Promise<void> {
   if (value.legacy)
     await verify(

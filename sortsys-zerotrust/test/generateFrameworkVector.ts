@@ -19,6 +19,8 @@ const framework = createZeroTrust({
   facets: ["patient-notes", "appointments"],
 });
 const identity = await createIdentity();
+const nextRecovery = await publicIdentity(await createIdentity());
+const nextAuthority = await publicIdentity(await createIdentity());
 const context: ObjectContext<"patient-notes"> = {
   tenant: "practice:alpha",
   scope: "patient:ada",
@@ -55,9 +57,9 @@ const transition: RecoveryTransition = {
   catalogVersion: "1",
   catalogHash: base64(randomSecret()),
   previousAuthorityCertificateHash: base64(randomSecret()),
-  nextRecoveryEncryptionKey: (await publicIdentity(identity)).encryptionKey,
-  nextRecoverySigningKey: base64(randomSecret()),
-  nextAuthoritySigningKey: base64(randomSecret()),
+  nextRecoveryEncryptionKey: nextRecovery.encryptionKey,
+  nextRecoverySigningKey: nextRecovery.signingKey,
+  nextAuthoritySigningKey: nextAuthority.signingKey,
   nextAdministrator: context.author,
   nextAdministratorBundleHash: base64(randomSecret()),
 };

@@ -3,6 +3,7 @@ import { recoveryFixture } from "./support/recoveryFixture";
 import { createRecoveryCodec } from "../src/core/recovery";
 import { sortsysDomainCodec } from "../src/domains";
 import { sortsysSetupCodec } from "../src/setup";
+import { SigningPublicKey } from "../src/signing";
 import {
   areaKey,
   base64,
@@ -621,7 +622,7 @@ test("a second recovery preserves both historical key generations and verifies o
   };
   const trust = await verifyTrustHistory(history, pinned);
 
-  const verifies = spyOn(crypto.subtle, "verify");
+  const verifies = spyOn(SigningPublicKey.prototype, "verify");
   const digests = spyOn(crypto.subtle, "digest");
   try {
     const warm = await verifyTrustHistory(structuredClone(history), pinned);

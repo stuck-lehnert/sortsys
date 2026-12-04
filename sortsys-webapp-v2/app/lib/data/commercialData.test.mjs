@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
-import { areaKey, bytes, encryptObject, frame, verify } from "@sortsys/zerotrust/sortsys";
+import { areaKey, bytes, encryptObject, frame, signingPair, verify } from "@sortsys/zerotrust/sortsys";
 import { row } from "./rowCodec.test.mjs";
 import { COMMERCIAL_FACETS } from "./commercialAreas";
 import { prepareOfferRetirement } from "./commercialRetirement";
@@ -22,10 +22,7 @@ test("offer retirement signs the epoch and reference, only with explicit delete 
   const tenant = "retire-test";
   const subject = "user:2";
   const scope = "commercial:34";
-  const signingKey = await crypto.subtle.generateKey("Ed25519", true, [
-    "sign",
-    "verify",
-  ]);
+  const signingKey = await signingPair();
   const payload = splitCommercialRows("34", source()).get("master-data");
   const envelope = await encryptObject(
     {

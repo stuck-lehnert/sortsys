@@ -247,7 +247,7 @@ mod tests {
         assert_ne!(review, reviewed_key("area", "object", "other-ciphertext"));
     }
     use crate::zerotrust::commercial_links::FinancialLink;
-    use ed25519_dalek::{Signer, SigningKey};
+    use ml_dsa::{Keypair, MlDsa87, Signer, SigningKey};
 
     #[test]
     fn reviewed_statement_binds_unmodified_legacy_proof_only_once() {
@@ -284,10 +284,10 @@ mod tests {
             reference,
             links: saved.links,
         };
-        let authority = SigningKey::from_bytes(&[81; 32]);
-        let public = authority.verifying_key().to_bytes();
+        let authority = SigningKey::<MlDsa87>::from_seed(&[81; 32].into());
+        let public = authority.verifying_key().encode();
         let review = proof.frame("legacy-tenant", &statement);
-        let signature = encode(&authority.sign(&review).to_bytes());
+        let signature = encode(&authority.try_sign(&review).unwrap().encode().as_slice());
         verify(&public, &signature, &review).unwrap();
         assert!(verify(&public, &signature, &statement).is_err());
 

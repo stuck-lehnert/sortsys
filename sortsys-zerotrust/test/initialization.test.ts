@@ -7,6 +7,7 @@ import {
   verify,
 } from "../src/index";
 import type { OwnerRegistration } from "../src/index";
+import { SIGNATURE_BYTES } from "../src/encoding";
 import {
   createRecoveryPhrase,
   createTenantSetup,
@@ -99,7 +100,7 @@ test("a signed setup context and its source receipts cannot be removed or transp
       generation: "1",
       author: "user:17",
       manifest: `${context}:manifest`,
-      objectSignature: base64(new Uint8Array(64).fill(3)),
+      objectSignature: base64(new Uint8Array(SIGNATURE_BYTES).fill(3)),
     },
     created.authorityKey.privateKey,
   );
@@ -116,7 +117,7 @@ test("a signed setup context and its source receipts cannot be removed or transp
       generation: "1",
       author: source.author,
       manifest: `${context}:receipt`,
-      objectSignature: base64(new Uint8Array(64).fill(4)),
+      objectSignature: base64(new Uint8Array(SIGNATURE_BYTES).fill(4)),
       sourceSignature: source.signature,
     },
     created.authorityKey.privateKey,
@@ -131,7 +132,7 @@ test("a signed setup context and its source receipts cannot be removed or transp
   for (const change of [
     { manifest: `${context}:other` },
     { author: "user:18" },
-    { objectSignature: base64(new Uint8Array(64).fill(5)) },
+    { objectSignature: base64(new Uint8Array(SIGNATURE_BYTES).fill(5)) },
   ]) {
     await expect(
       verifyInitializationSource({ ...source, ...change }, expected),

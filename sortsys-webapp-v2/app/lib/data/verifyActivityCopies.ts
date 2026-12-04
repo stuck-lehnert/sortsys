@@ -3,6 +3,7 @@ import { mapConcurrent } from "@sortsys/zerotrust";
 import {
   InvalidProtectedData,
   verifyMigrationOrigin,
+  type SigningPublicKey,
 } from "@sortsys/zerotrust/sortsys";
 import type { LegacyActivityPart } from "./legacyActivityData";
 import { required } from "./protectedObjects";
@@ -17,7 +18,7 @@ type ActivityCopy = {
 export async function verifyActivityCopies(
   client: Pick<Client, "query">,
   copies: readonly ActivityCopy[],
-  authority: (generation: string) => CryptoKey,
+  authority: (generation: string) => SigningPublicKey,
   live: () => void,
 ) {
   await mapConcurrent(copies, 16, async ({ domain, item }) => {

@@ -112,7 +112,7 @@ impl DelegationRef<'_> {
 mod tests {
     use super::*;
     use crate::crypto::{HPKE_PUBLIC_KEY_BYTES, encode};
-    use ed25519_dalek::{Signer, SigningKey};
+    use ml_dsa::{Keypair, MlDsa87, Signer, SigningKey};
 
     fn context() -> DelegationContext<'static> {
         DelegationContext {
@@ -123,7 +123,7 @@ mod tests {
         }
     }
 
-    fn certificate(user: &str, seed: u8, authority: &SigningKey) -> IdentityCertificate {
+    fn certificate(user: &str, seed: u8, authority: &SigningKey<MlDsa87>) -> IdentityCertificate {
         let mut certificate = IdentityCertificate {
             tenant: context().tenant.into(),
             generation: context().generation.into(),
@@ -131,18 +131,25 @@ mod tests {
             previous_signature: None,
             encryption_key: encode(&[seed; HPKE_PUBLIC_KEY_BYTES]),
             signing_key: encode(
-                SigningKey::from_bytes(&[seed; 32])
+                SigningKey::<MlDsa87>::from_seed(&[seed; 32].into())
                     .verifying_key()
-                    .as_bytes(),
+                    .encode()
+                    .as_slice(),
             ),
             signature: String::new(),
         };
-        certificate.signature = encode(&authority.sign(&certificate.frame().unwrap()).to_bytes());
+        certificate.signature = encode(
+            &authority
+                .try_sign(&certificate.frame().unwrap())
+                .unwrap()
+                .encode()
+                .as_slice(),
+        );
         certificate
     }
 
-    fn fixture() -> (DelegationCertificate, SigningKey) {
-        let authority = SigningKey::from_bytes(&[1; 32]);
+    fn fixture() -> (DelegationCertificate, SigningKey<MlDsa87>) {
+        let authority = SigningKey::<MlDsa87>::from_seed(&[1; 32].into());
         let mut delegation = DelegationCertificate {
             tenant: context().tenant.into(),
             id: "delegation:experiment42".into(),
@@ -152,15 +159,21 @@ mod tests {
             readers: vec![certificate("researcher:lee", 3, &authority)],
             signature: String::new(),
         };
-        delegation.signature = encode(&authority.sign(&delegation.frame().unwrap()).to_bytes());
+        delegation.signature = encode(
+            &authority
+                .try_sign(&delegation.frame().unwrap())
+                .unwrap()
+                .encode()
+                .as_slice(),
+        );
         (delegation, authority)
     }
 
     #[test]
     fn authority_delegations_require_the_expected_account_and_namespace() {
         let (delegation, authority) = fixture();
-        let key = authority.verifying_key();
-        delegation.verify(&context(), key.as_bytes()).unwrap();
+        let key = authority.verifying_key().encode();
+        delegation.verify(&context(), key.as_slice()).unwrap();
         let mut rebound = delegation.clone();
         rebound.namespace = "appointment".into();
         assert!(
@@ -170,7 +183,7 @@ mod tests {
                         namespace: "appointment",
                         ..context()
                     },
-                    key.as_bytes(),
+                    key.as_slice(),
                 )
                 .is_err()
         );
@@ -192,12 +205,12 @@ mod tests {
                 ..context()
             },
         ] {
-            assert!(delegation.verify(&changed, key.as_bytes()).is_err());
+            assert!(delegation.verify(&changed, key.as_slice()).is_err());
         }
-        let intruder = SigningKey::from_bytes(&[4; 32]);
+        let intruder = SigningKey::<MlDsa87>::from_seed(&[4; 32].into());
         assert!(
             delegation
-                .verify(&context(), intruder.verifying_key().as_bytes())
+                .verify(&context(), intruder.verifying_key().encode().as_slice())
                 .is_err()
         );
     }
@@ -205,7 +218,7 @@ mod tests {
     #[test]
     fn recipients_are_structurally_bounded_and_individually_authority_certified() {
         let (delegation, authority) = fixture();
-        let key = authority.verifying_key();
+        let key = authority.verifying_key().encode();
         let mut changed = delegation.clone();
         changed.readers.clear();
         assert!(changed.frame().is_err());
@@ -222,10 +235,16 @@ mod tests {
         changed.namespace = "*".into();
         assert!(changed.frame().is_err());
         changed = delegation.clone();
-        changed.readers[0].signature = encode(&[0; 64]);
+        changed.readers[0].signature = encode(&[0; crate::crypto::SIGNATURE_BYTES]);
         // A valid outer signature does not certify an invalid member identity.
-        changed.signature = encode(&authority.sign(&changed.frame().unwrap()).to_bytes());
-        assert!(changed.verify(&context(), key.as_bytes()).is_err());
+        changed.signature = encode(
+            &authority
+                .try_sign(&changed.frame().unwrap())
+                .unwrap()
+                .encode()
+                .as_slice(),
+        );
+        assert!(changed.verify(&context(), key.as_slice()).is_err());
 
         let mut extra_field = serde_json::to_value(&delegation).unwrap();
         extra_field["privateKey"] = serde_json::json!("forbidden");

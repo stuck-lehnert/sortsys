@@ -1,3 +1,4 @@
+import type { SigningPrivateKey, SigningPublicKey } from "../signing";
 import {
   frame,
   identifier,
@@ -123,7 +124,7 @@ export function createDelegationCodec<const N extends string>(
 
   async function certify(
     input: Omit<DelegationCertificate<N>, "signature">,
-    authority: CryptoKey,
+    authority: SigningPrivateKey,
   ): Promise<DelegationCertificate<N>> {
     const value = parse({ ...input, signature: "" });
     const signature = await sign(authority, await signedFrame(value));
@@ -133,7 +134,7 @@ export function createDelegationCodec<const N extends string>(
   async function verifyProof(
     input: unknown,
     expected: DelegationContext<N>,
-    authority: CryptoKey,
+    authority: SigningPublicKey,
   ) {
     const value = parse(input);
     if (
@@ -160,7 +161,7 @@ export function createDelegationCodec<const N extends string>(
   async function verify(
     input: unknown,
     expected: DelegationContext<N>,
-    authority: CryptoKey,
+    authority: SigningPublicKey,
   ): Promise<DelegationCertificate<N>> {
     return (await verifyProof(input, expected, authority)).certificate;
   }

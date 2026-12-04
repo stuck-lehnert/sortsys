@@ -161,7 +161,7 @@ impl StoredPasskey {
         let credential_hash = hash(&webauthn::registration_frame(&self.registration)?);
         let key_hash = key_vault_hash(self.key_vault.as_ref())?;
         verify(
-            &sized::<32>(&vault.signing_key)?,
+            &sortsys_zerotrust::crypto::signing_public_key(&vault.signing_key)?,
             &self.identity_proof,
             &RegistrationBinding {
                 tenant: &self.tenant,

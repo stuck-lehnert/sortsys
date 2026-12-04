@@ -102,7 +102,7 @@ async fn read_page(
         after: input.after,
     };
     verify(
-        &sized::<32>(&root.profile.authority.recovery_signing_key)?,
+        &sortsys_zerotrust::crypto::signing_public_key(&root.profile.authority.recovery_signing_key)?,
         &input.proof,
         &access.frame()?,
     )?;

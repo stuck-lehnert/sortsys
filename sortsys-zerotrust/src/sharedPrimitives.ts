@@ -1,5 +1,6 @@
 // Both entry points expose these application-independent primitives unchanged.
 export * from "./encoding";
+export { signingPair, type SigningPrivateKey, type SigningPublicKey } from "./signing";
 export * from "./credentials";
 export * from "./passkeyRegistration";
 export * from "./identity";

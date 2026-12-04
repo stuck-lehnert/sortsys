@@ -1,6 +1,7 @@
+import type { SigningPublicKey } from "./signing";
 import { generateMnemonic, mnemonicToEntropy } from "@scure/bip39";
 import { wordlist } from "@scure/bip39/wordlists/english.js";
-import { base64, frame, identifier, InvalidProtectedData, record, revision, sized } from "./encoding";
+import { SIGNING_PUBLIC_KEY_BYTES, base64, frame, identifier, InvalidProtectedData, record, revision, sized } from "./encoding";
 import { validatePageToken } from "./snapshotPages";
 import { HPKE_PUBLIC_KEY_BYTES, HPKE_SEED_BYTES, importRecoveryEncryptionSeed } from "./hpke";
 import { deriveSecret, publicIdentity, sign, signingPair } from "./identity";
@@ -66,7 +67,11 @@ export function recoveryTransitionFrame(input: RecoveryTransition): Uint8Array<A
   for (const key of ["generation", "catalogVersion"] as const) revision(obj[key]);
   for (const key of ["challenge", "catalogHash", "previousAuthorityCertificateHash", "nextRecoveryEncryptionKey", "nextRecoverySigningKey", "nextAuthoritySigningKey", "nextAdministratorBundleHash"] as const) {
     if (typeof obj[key] !== "string") throw new InvalidProtectedData();
-    sized(obj[key], key === "nextRecoveryEncryptionKey" ? HPKE_PUBLIC_KEY_BYTES : 32);
+    sized(obj[key], key === "nextRecoveryEncryptionKey"
+      ? HPKE_PUBLIC_KEY_BYTES
+      : key.endsWith("SigningKey")
+        ? SIGNING_PUBLIC_KEY_BYTES
+        : 32);
   }
   return frame("sortsys/recovery-transition/v1", transitionKeys.map(key => input[key]));
 }
@@ -79,8 +84,8 @@ export async function recoveryPublicKeys(phrase: string, tenant: string, generat
   return publicIdentity(await recoveryIdentity(phrase, tenant, generation));
 }
 
-export async function publicSigningKey(key: CryptoKey): Promise<string> {
-  return base64(await crypto.subtle.exportKey("raw", key));
+export async function publicSigningKey(key: SigningPublicKey): Promise<string> {
+  return key.encoded;
 }
 
 export type RecoveryPageAccess = {

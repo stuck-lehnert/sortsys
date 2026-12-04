@@ -1,3 +1,4 @@
+import type { SigningPrivateKey, SigningPublicKey } from "./signing";
 import {
   digest,
   frame,
@@ -314,7 +315,7 @@ export async function documentHeadFrame(
 }
 export async function signDocumentHead(
   input: Omit<DocumentHead, "format" | "signature">,
-  key: CryptoKey,
+  key: SigningPrivateKey,
 ): Promise<DocumentHead> {
   const head = { ...input, format: "sortsys-document-head-v1" as const };
   return documentHead({
@@ -325,7 +326,7 @@ export async function signDocumentHead(
 export async function verifyDocumentHead(
   input: unknown,
   expected: { tenant: string; scope: string; id: string },
-  key: CryptoKey,
+  key: SigningPublicKey,
 ): Promise<DocumentHead> {
   const head = documentHead(input);
   if (

@@ -21,6 +21,7 @@ use ts_rs::TS;
 mod tests {
     use super::super::crypto::encode;
     use super::*;
+    use sortsys_zerotrust::crypto::signing_public_key;
 
     fn setup_fixture() -> SetupInput {
         let fixture: Value =
@@ -33,7 +34,7 @@ mod tests {
     fn browser_bootstrap_verifies_without_private_or_recovery_keys_on_the_server() {
         let input = setup_fixture();
         let encryption = sized::<HPKE_PUBLIC_KEY_BYTES>(&input.owner.encryption_key).unwrap();
-        let signing = sized::<32>(&input.owner.signing_key).unwrap();
+        let signing = signing_public_key(&input.owner.signing_key).unwrap();
         input
             .validate("test", "user:interop", &encryption, &signing)
             .unwrap();
@@ -47,8 +48,11 @@ mod tests {
                 .validate("test", "user:other", &encryption, &signing)
                 .is_err()
         );
+        let mut recovery_key = signing_public_key(&input.authority.recovery_signing_key).unwrap();
+        recovery_key[0] ^= 1;
+
         let mut changed = input.clone();
-        changed.authority.recovery_signing_key = encode(&[1; 32]);
+        changed.authority.recovery_signing_key = encode(&recovery_key);
         assert!(
             changed
                 .validate("test", "user:interop", &encryption, &signing)
@@ -115,11 +119,15 @@ mod tests {
             encryption_key: sized::<HPKE_PUBLIC_KEY_BYTES>(&setup.owner.encryption_key)
                 .unwrap()
                 .to_vec(),
-            signing_key: sized::<32>(&setup.owner.signing_key).unwrap().to_vec(),
+            signing_key: sortsys_zerotrust::crypto::signing_public_key(&setup.owner.signing_key)
+                .unwrap()
+                .to_vec(),
             authority_key: Some(
-                sized::<32>(&setup.authority.authority_signing_key)
-                    .unwrap()
-                    .to_vec(),
+                sortsys_zerotrust::crypto::signing_public_key(
+                    &setup.authority.authority_signing_key,
+                )
+                .unwrap()
+                .to_vec(),
             ),
         };
         assert!(make().valid("test", "user:interop", 1));
@@ -182,7 +190,7 @@ impl AccountCertification {
             && certificate.generation == generation.to_string()
             && sized::<HPKE_PUBLIC_KEY_BYTES>(&certificate.encryption_key)
                 .is_ok_and(|key| key.as_slice() == self.encryption_key)
-            && sized::<32>(&certificate.signing_key)
+            && sortsys_zerotrust::crypto::signing_public_key(&certificate.signing_key)
                 .is_ok_and(|key| key.as_slice() == self.signing_key)
             && self
                 .authority_key
@@ -231,9 +239,15 @@ pub(crate) fn register_root_queries(
                         &credential.vault.encryption_key,
                     )?
                     .to_vec(),
-                    signing_key: sized::<32>(&credential.vault.signing_key)?.to_vec(),
+                    signing_key: sortsys_zerotrust::crypto::signing_public_key(
+                        &credential.vault.signing_key,
+                    )?
+                    .to_vec(),
                     authority_key: Some(
-                        sized::<32>(&root.profile.authority.authority_signing_key)?.to_vec(),
+                        sortsys_zerotrust::crypto::signing_public_key(
+                            &root.profile.authority.authority_signing_key,
+                        )?
+                        .to_vec(),
                     ),
                 }
                 .valid(
@@ -337,7 +351,7 @@ pub(super) async fn install_initial(
     append_identity(
         transaction,
         &input.owner,
-        &sized::<32>(&input.authority.authority_signing_key)?,
+        &sortsys_zerotrust::crypto::signing_public_key(&input.authority.authority_signing_key)?,
     )
     .await
 }
@@ -549,7 +563,8 @@ impl SetupInput {
             || self.owner.previous_signature.is_some()
             || sized::<HPKE_PUBLIC_KEY_BYTES>(&self.owner.encryption_key)?.as_slice()
                 != encryption_key
-            || sized::<32>(&self.owner.signing_key)?.as_slice() != signing_key
+            || sortsys_zerotrust::crypto::signing_public_key(&self.owner.signing_key)?.as_slice()
+                != signing_key
             || self.policy.tenant != tenant
             || self.policy.version != policy_version.to_string()
             || self
@@ -561,7 +576,8 @@ impl SetupInput {
             return Err(invalid());
         }
         self.authority.verify()?;
-        let authority = sized::<32>(&self.authority.authority_signing_key)?;
+        let authority =
+            sortsys_zerotrust::crypto::signing_public_key(&self.authority.authority_signing_key)?;
         self.owner.verify(&authority)?;
         self.policy.verify(&authority)?;
         validate_owner_grants(&self.policy, tenant, subject, scopes)?;

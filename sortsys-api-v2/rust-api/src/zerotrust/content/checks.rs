@@ -3,13 +3,14 @@ use super::super::{
     access::{MetadataContext, inherited_rules},
     commercial_links,
     creation::{CreationOrigin, metadata_origins},
-    crypto::{invalid, sized},
+    crypto::invalid,
     documents::DocumentHead,
     object_shares::{RecipientAccess, verify_access},
     objects::{conflict, invoice_case, metadata_object, registry},
     wire::{Action, EncryptedObject, Facet},
 };
 use crate::error::RpcResult;
+use sortsys_zerotrust::crypto::{SIGNING_PUBLIC_KEY_BYTES, signing_public_key};
 use std::collections::BTreeMap;
 
 #[derive(Default)]
@@ -87,7 +88,10 @@ async fn record(context: &mut MetadataContext, id: &str) -> RpcResult<EncryptedO
         .await
 }
 
-async fn signing_key(context: &mut MetadataContext, generation: &str) -> RpcResult<[u8; 32]> {
+async fn signing_key(
+    context: &mut MetadataContext,
+    generation: &str,
+) -> RpcResult<[u8; SIGNING_PUBLIC_KEY_BYTES]> {
     if generation == context.security.root.generation.to_string() {
         return context
             .security
@@ -98,7 +102,7 @@ async fn signing_key(context: &mut MetadataContext, generation: &str) -> RpcResu
     }
     let historical =
         registry::authority_at(&mut context.transaction, &context.auth.tenant, generation).await?;
-    sized::<32>(&historical.authority_signing_key)
+    signing_public_key(&historical.authority_signing_key).map_err(Into::into)
 }
 
 async fn assignments(context: &mut MetadataContext) -> RpcResult<()> {

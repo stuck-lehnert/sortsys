@@ -1,5 +1,5 @@
 //! Certificates are appended; a separate checked head selects the active key.
-use super::super::crypto::{identifier, invalid, revision, sized};
+use super::super::crypto::{identifier, invalid, revision};
 use super::IdentityCertificate;
 use crate::{
     control::{Transaction, key},
@@ -20,7 +20,7 @@ pub(in crate::zerotrust) fn identity_head_key(
 }
 
 fn historical_key(certificate: &IdentityCertificate, signature: &str) -> RpcResult<RecordKey> {
-    sized::<64>(signature)?;
+    sortsys_zerotrust::crypto::signature_bytes(signature)?;
     Ok(key(
         "identity-history",
         &format!("{}:{signature}", identity_index(certificate)?),

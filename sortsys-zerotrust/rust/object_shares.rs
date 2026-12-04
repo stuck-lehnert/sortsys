@@ -77,8 +77,15 @@ pub fn verify<F: AsRef<str>>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::crypto::{encode, sized};
+    use crate::crypto::{HPKE_ENCAPSULATION_BYTES, encode, signature_bytes};
     use serde_json::{Value, json};
+
+    fn changed_signature(original: &str) -> String {
+        let mut bytes = signature_bytes(original).unwrap();
+        // Change the challenge without changing the signature's length or hint encoding.
+        bytes[0] ^= 1;
+        encode(&bytes)
+    }
 
     #[test]
     fn browser_object_key_shares_bind_the_source_recipient_issuer_and_epoch() {
@@ -86,8 +93,10 @@ mod tests {
             serde_json::from_str(include_str!("../test/fixtures/object-shares.json")).unwrap();
         let object: EncryptedObject = serde_json::from_value(vector["source"].clone()).unwrap();
         let envelope: SealedBox = serde_json::from_value(vector["share"].clone()).unwrap();
-        let writer = sized::<32>(vector["sourceSigner"].as_str().unwrap()).unwrap();
-        let manager = sized::<32>(vector["grantSigner"].as_str().unwrap()).unwrap();
+        let writer =
+            crate::crypto::signing_public_key(vector["sourceSigner"].as_str().unwrap()).unwrap();
+        let manager =
+            crate::crypto::signing_public_key(vector["grantSigner"].as_str().unwrap()).unwrap();
         let context = ObjectShareContext {
             authority_generation: "3",
             recipient: "patient:recipient",
@@ -98,7 +107,9 @@ mod tests {
         let recipient: IdentityCertificate =
             serde_json::from_value(vector["recipientCertificate"].clone()).unwrap();
         recipient
-            .verify(&sized::<32>(vector["authority"].as_str().unwrap()).unwrap())
+            .verify(
+                &crate::crypto::signing_public_key(vector["authority"].as_str().unwrap()).unwrap(),
+            )
             .unwrap();
         assert_eq!(
             recipient_binding(Some(&recipient), Some(&envelope)).unwrap(),
@@ -133,7 +144,7 @@ mod tests {
             ("nonce", json!(encode(&[0; 12]))),
             ("wrappedKey", json!(encode(&[0; 40]))),
             ("ciphertext", json!(encode(&[0; 32]))),
-            ("signature", json!(encode(&[0; 64]))),
+            ("signature", json!(changed_signature(&object.signature))),
         ] {
             let mut changed = vector["source"].clone();
             changed[field] = value;
@@ -150,9 +161,9 @@ mod tests {
             ("generation", json!("4")),
             ("recipient", json!("patient:other")),
             ("author", json!("doctor:other")),
-            ("enc", json!(encode(&[0; 32]))),
+            ("enc", json!(encode(&[0; HPKE_ENCAPSULATION_BYTES]))),
             ("ciphertext", json!(encode(&[0; 48]))),
-            ("signature", json!(encode(&[0; 64]))),
+            ("signature", json!(changed_signature(&envelope.signature))),
         ] {
             let mut changed = vector["share"].clone();
             changed[field] = value;

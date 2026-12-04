@@ -5,10 +5,11 @@ import {
   verifyCreationOrigin,
   type CreationOrigin,
   type Policy,
+  type SigningPublicKey,
 } from "@sortsys/zerotrust/sortsys";
 
 type CreationTrust = {
-  authority: (generation: string) => CryptoKey;
+  authority: (generation: string) => SigningPublicKey;
   current: { generation: string };
 };
 

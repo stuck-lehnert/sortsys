@@ -220,7 +220,7 @@ pub(super) async fn delete(
         .ok_or_else(denied)?;
     record.verify_identity(&account)?;
     verify(
-        &sized::<32>(&account.credential()?.vault.signing_key)?,
+        &sortsys_zerotrust::crypto::signing_public_key(&account.credential()?.vault.signing_key)?,
         &input.identity_proof,
         &webauthn::deletion_frame(
             &auth.tenant,

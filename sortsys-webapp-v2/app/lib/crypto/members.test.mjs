@@ -6,6 +6,10 @@ import {
   createAccountVault,
   createIdentity,
   createTenantSetup,
+  importSigningKey,
+  sign,
+  SIGNATURE_BYTES,
+  verify,
 } from "@sortsys/zerotrust/sortsys";
 import {
   administratorContext,
@@ -213,7 +217,14 @@ for (const [read, proofQuery] of [
     client.setToken("admin-session");
     const context = await read(client, new AbortController().signal);
     expect(context.history.current.signature).toBe(setup.authority.signature);
-    expect(context.authority.usages).toEqual(["sign"]);
+
+    const challenge = new TextEncoder().encode("administration test");
+    const signature = await sign(context.authority, challenge);
+    const authorityKey = await importSigningKey(setup.authority.authoritySigningKey);
+    await expect(
+      verify(authorityKey, signature, challenge),
+    ).resolves.toBeUndefined();
+
     expect(requests).toEqual([
       ["auth.sessionInfo"],
       [proofQuery, "zerotrust.status"].sort(),
@@ -307,7 +318,7 @@ test("a stored change receipt cannot replace confirmation of the signed suspensi
     envelope: {
       object: "personnel:4:master-data:record",
       policyVersion: "1",
-      signature: base64(new Uint8Array(64)),
+      signature: base64(new Uint8Array(SIGNATURE_BYTES)),
     },
   });
   data.setChange(publication.change);
@@ -329,7 +340,7 @@ test("a terminal deletion needs the signed suspension and cannot be activated or
     envelope: {
       object: "personnel:4:master-data:record",
       policyVersion: "1",
-      signature: base64(new Uint8Array(64)),
+      signature: base64(new Uint8Array(SIGNATURE_BYTES)),
     },
   };
   await expect(control.publication(packet)).rejects.toThrow();
@@ -371,7 +382,7 @@ test("renaming binds a canonical login alias without changing the signed permiss
     envelope: {
       object: "personnel:4:master-data:record",
       policyVersion: "1",
-      signature: base64(new Uint8Array(64)),
+      signature: base64(new Uint8Array(SIGNATURE_BYTES)),
     },
   });
   expect(publication.change.username).toBe("anna.updated");

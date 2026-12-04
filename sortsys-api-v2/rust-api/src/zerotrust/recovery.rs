@@ -165,7 +165,7 @@ impl RecoveryPlan {
         // Reject unauthenticated submissions before hashing large bundles or
         // checking thousands of envelopes. The source root is pinned by begin.
         verify(
-            &sized::<32>(&self.source_authority.recovery_signing_key)?,
+            &sortsys_zerotrust::crypto::signing_public_key(&self.source_authority.recovery_signing_key)?,
             &self.proof,
             &t.frame()?,
         )?;
@@ -195,12 +195,12 @@ impl RecoveryPlan {
             return Err(invalid());
         }
         verify(
-            &sized::<32>(&self.source_authority.recovery_signing_key)?,
+            &sortsys_zerotrust::crypto::signing_public_key(&self.source_authority.recovery_signing_key)?,
             &self.proof,
             &t.frame()?,
         )?;
         verify(
-            &sized::<32>(&next.recovery_signing_key)?,
+            &sortsys_zerotrust::crypto::signing_public_key(&next.recovery_signing_key)?,
             &self.next_proof,
             &t.frame()?,
         )?;
@@ -218,12 +218,12 @@ impl RecoveryPlan {
             &t.tenant,
             &t.next_administrator,
             &sized::<HPKE_PUBLIC_KEY_BYTES>(&self.vault.encryption_key)?,
-            &sized::<32>(&self.vault.signing_key)?,
+            &sortsys_zerotrust::crypto::signing_public_key(&self.vault.signing_key)?,
             generation,
             policy,
             &scopes,
         )?;
-        let authority = sized::<32>(&next.authority_signing_key)?;
+        let authority = sortsys_zerotrust::crypto::signing_public_key(&next.authority_signing_key)?;
         for member in self.members.iter().flatten() {
             if member.account.subject == self.next_setup.owner.user
                 || member.account.username == self.username
@@ -502,7 +502,7 @@ mod tests {
         assert!(substituted.validate().is_err());
         let probe = &fixture["accountProbe"];
         verify(
-            &sized::<32>(&existing.source_authority.recovery_signing_key).unwrap(),
+            &sortsys_zerotrust::crypto::signing_public_key(&existing.source_authority.recovery_signing_key).unwrap(),
             probe["proof"].as_str().unwrap(),
             &sortsys_zerotrust::recovery::account_lookup_frame(
                 probe["tenant"].as_str().unwrap(),

@@ -129,7 +129,7 @@ async fn delivery_number_proofs_share_one_store_read() {
 #[ignore = "scripts/test-native-auth provides disposable DuckDB and loopback listeners"]
 async fn collection_ranges_share_one_request_before_and_after_content_restore() {
     use crate::control::ScanRange;
-    use ed25519_dalek::{Signer, SigningKey};
+    use ml_dsa::{MlDsa87, Signer, SigningKey};
     use sortsys_zerotrust::{content_epoch::ContentEpoch, crypto::encode};
 
     assert_eq!(
@@ -188,7 +188,7 @@ async fn collection_ranges_share_one_request_before_and_after_content_restore() 
     assert_eq!(pages[1].records[0].value.as_deref(), Some("original log"));
     original.validate().await.unwrap();
 
-    let signer = SigningKey::from_bytes(&[71; 32]);
+    let signer = SigningKey::<MlDsa87>::from_seed(&[71; 32].into());
     let mut head = ContentEpoch {
         format: "zt-content-epoch-v1".into(),
         tenant: tenant.into(),
@@ -201,7 +201,13 @@ async fn collection_ranges_share_one_request_before_and_after_content_restore() 
         actor: "test-authority".into(),
         signature: String::new(),
     };
-    head.signature = encode(&signer.sign(&head.frame().unwrap()).to_bytes());
+    head.signature = encode(
+        &signer
+            .try_sign(&head.frame().unwrap())
+            .unwrap()
+            .encode()
+            .as_slice(),
+    );
     let mut restore = second.transaction().unwrap();
     restore
         .put(sortsys_zerotrust::content_epoch::head_key(), &head)

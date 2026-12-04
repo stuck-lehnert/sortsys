@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { SIGNATURE_BYTES } from "../src/encoding";
 import {
   base64,
   createIdentity,
@@ -21,7 +22,7 @@ async function fixture() {
       origins: [source.origin, scope],
       object: `${source.origin.scope}:master-data:record`,
       revision: "17",
-      packetSignature: base64(new Uint8Array(64).fill(5)),
+      packetSignature: base64(new Uint8Array(SIGNATURE_BYTES).fill(5)),
     },
   };
 }
@@ -36,13 +37,13 @@ test("origin renewal requires a separate root signature bound to the exact sourc
   ).rejects.toThrow();
   for (const changed of [
     { ...renewal, revision: "18" },
-    { ...renewal, packetSignature: base64(new Uint8Array(64).fill(6)) },
+    { ...renewal, packetSignature: base64(new Uint8Array(SIGNATURE_BYTES).fill(6)) },
     {
       ...renewal,
       origins: [
         {
           ...renewal.origins[0]!,
-          signature: base64(new Uint8Array(64).fill(7)),
+          signature: base64(new Uint8Array(SIGNATURE_BYTES).fill(7)),
         },
         renewal.origins[1]!,
       ],

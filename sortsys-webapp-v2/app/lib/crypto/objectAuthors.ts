@@ -18,6 +18,7 @@ import {
   type EncryptedObject,
   type Facet,
   type Policy,
+  type SigningPublicKey,
 } from "@sortsys/zerotrust/sortsys";
 import type { trustedHistory } from "./session";
 import { requiredMessageProof } from "./messageProofs";
@@ -368,7 +369,7 @@ export function createObjectAuthorVerifier(
     definition: WriterDefinition,
     first: BirthProof,
     staged: boolean,
-  ): Promise<CryptoKey> {
+  ): Promise<SigningPublicKey> {
     const generation = await objectAuthorGeneration(
       envelope,
       definition,
@@ -387,7 +388,7 @@ export function createObjectAuthorVerifier(
     envelope: EncryptedObject,
     definition: DomainDefinition,
     staged = false,
-  ): Promise<CryptoKey> =>
+  ): Promise<SigningPublicKey> =>
     authorizeObject(envelope, definition, await initial(definition), staged);
   return Object.assign(object, {
     definition,

@@ -30,6 +30,7 @@ import {
   objectWriteAction,
   revision as checkedRevision,
   verifyCreationOrigin,
+  type SigningPublicKey,
 } from "@sortsys/zerotrust/sortsys";
 import type { EncryptedObject, Facet } from "@sortsys/zerotrust/sortsys";
 import {
@@ -1353,7 +1354,7 @@ function openCollection(
         plaintext.fill(0);
       }
     },
-    async openMessage(input: unknown, binding: string, signer: CryptoKey) {
+    async openMessage(input: unknown, binding: string, signer: SigningPublicKey) {
       const envelope = encryptedObject(input);
       messageContext(binding, envelope.generation);
       if (envelope.format !== "sortsys-object-v1")

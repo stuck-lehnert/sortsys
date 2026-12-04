@@ -55,7 +55,7 @@ pub struct ResourceCommandContext<'a> {
 }
 
 pub fn resource_command_binding(verification_key: &str) -> Result<String> {
-    let key = sized::<32>(verification_key)?;
+    let key = crate::crypto::signing_public_key(verification_key)?;
     Ok(crate::crypto::encode(&Sha256::digest(key)))
 }
 
@@ -73,7 +73,7 @@ impl ResourceCommand {
         identifier(&self.purpose)?;
         revision(&self.revision)?;
         self.timestamp_millis()?;
-        sized::<32>(&self.verification_key)?;
+        crate::crypto::signing_public_key(&self.verification_key)?;
         Ok(frame(
             "sortsys/resource-command/v1",
             &[
@@ -96,7 +96,7 @@ impl ResourceCommand {
             return Err(invalid());
         }
         verify(
-            &sized::<32>(&self.verification_key)?,
+            &crate::crypto::signing_public_key(&self.verification_key)?,
             &self.signature,
             &self.frame()?,
         )
@@ -111,7 +111,7 @@ impl ResourceAccessState {
         revision(&self.revision)?;
         revision(&self.generation)?;
         sized::<32>(&self.binding)?;
-        sized::<64>(&self.packet_signature)?;
+        crate::crypto::signature_bytes(&self.packet_signature)?;
         if self.author.tenant != self.tenant || self.author.generation != self.generation {
             return Err(invalid());
         }
@@ -146,7 +146,7 @@ impl ResourceAccessState {
         }
         self.author.verify(authority)?;
         verify(
-            &sized::<32>(&self.author.signing_key)?,
+            &crate::crypto::signing_public_key(&self.author.signing_key)?,
             &self.signature,
             &self.frame()?,
         )

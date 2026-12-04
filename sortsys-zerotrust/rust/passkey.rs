@@ -41,9 +41,9 @@ impl PasskeyVault {
             return Err(invalid());
         }
         sized::<HPKE_PUBLIC_KEY_BYTES>(&self.encryption_key)?;
-        sized::<32>(&self.signing_key)?;
+        crate::crypto::signing_public_key(&self.signing_key)?;
         sized::<40>(&self.wrapped_key)?;
-        sized::<64>(&self.signature)?;
+        crate::crypto::signature_bytes(&self.signature)?;
         Ok(frame(
             "sortsys/passkey-vault/v3",
             &[
@@ -78,7 +78,7 @@ impl PasskeyVault {
             return Err(invalid());
         }
         verify(
-            &sized::<32>(&account.signing_key)?,
+            &crate::crypto::signing_public_key(&account.signing_key)?,
             &self.signature,
             &self.frame()?,
         )

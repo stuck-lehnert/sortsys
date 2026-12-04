@@ -4,6 +4,7 @@ import {
   objectKeyRecipientBinding,
   signResourceAccess,
   TOMBSTONE_FORMAT,
+  SIGNATURE_BYTES,
 } from "@sortsys/zerotrust/sortsys";
 import { lockCryptoSession, trustedHistory } from "../crypto/session";
 import {
@@ -102,7 +103,7 @@ test("missing, stripped, substituted and stale recipient intent cannot authentic
         ...state.recipientKey,
         envelope: {
           ...state.recipientKey.envelope,
-          signature: base64(new Uint8Array(64)),
+          signature: base64(new Uint8Array(SIGNATURE_BYTES)),
         },
       },
     },
@@ -142,7 +143,7 @@ for (const substitution of [
       if (substitution === "wrong-recipient")
         entry.access.recipientKey.recipient.user = "user:6";
       if (substitution === "writer-proof")
-        entry.proofs[0].proof = base64(new Uint8Array(64));
+        entry.proofs[0].proof = base64(new Uint8Array(SIGNATURE_BYTES));
       if (substitution === "ciphertext")
         entry.envelope.ciphertext = base64(new Uint8Array(40));
       if (substitution === "repeated-object")
@@ -185,6 +186,7 @@ test("parent reads require signed inactive intent for deletion and reject metada
 
 test("a saved source cannot confirm a write whose exact recipient intent was replaced", async () => {
   const f = await fixture();
+  let replacedRecipientIntent = false;
   const mutate = f.client.mutate;
   f.client.mutate = async (path, input) => {
     const reply = await mutate(path, input);
@@ -209,6 +211,7 @@ test("a saved source cannot confirm a write whose exact recipient intent was rep
           access: inactive,
           recipientKey: null,
         });
+        replacedRecipientIntent = true;
       }
     }
     return reply;
@@ -225,7 +228,8 @@ test("a saved source cannot confirm a write whose exact recipient intent was rep
         data: { note: "Changed assignment" },
       }),
     ).rejects.toThrow();
+    expect(replacedRecipientIntent).toBe(true);
   } finally {
     store.close();
   }
-});
+}, 30_000);

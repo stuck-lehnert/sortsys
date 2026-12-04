@@ -1,3 +1,4 @@
+import type { SigningKeyPair } from "../signing";
 import {
   createRecoveryCatalog,
   type RecoveryCatalogStorage,
@@ -15,6 +16,7 @@ import type { PolicyCodec, SignedPolicy } from "./policy";
 import { boxFrame, boxPacketFrame, sealBox, sealedBox } from "../boxes";
 import type { SealedBox } from "../boxes";
 import {
+  SIGNATURE_BYTES,
   digest,
   frame,
   InvalidProtectedData,
@@ -114,7 +116,7 @@ export function createSetupCodec<F extends string, O extends string = never>(
         throw new InvalidProtectedData();
       await verify(key, box.signature, boxFrame(box));
     }
-    sized(obj.proof, 64);
+    sized(obj.proof, SIGNATURE_BYTES);
     const setup: TenantSetup<F, O> = {
       authority,
       owner: { ...owner },
@@ -181,7 +183,7 @@ export function createSetupCodec<F extends string, O extends string = never>(
       keys?: { domain: string; generation: string; key: string }[];
       catalogStorage?: RecoveryCatalogStorage;
     } = {},
-  ): Promise<{ setup: TenantSetup<F, O>; authorityKey: CryptoKeyPair }> {
+  ): Promise<{ setup: TenantSetup<F, O>; authorityKey: SigningKeyPair }> {
     const generation = options.generation ?? "1";
     const policyVersion = options.policyVersion ?? "1";
     const recovery = await recoveryIdentity(recoveryPhrase, tenant, generation);
@@ -207,9 +209,7 @@ export function createSetupCodec<F extends string, O extends string = never>(
       },
       authorityKey.privateKey,
     );
-    const rawAuthority = new Uint8Array(
-      await crypto.subtle.exportKey("pkcs8", authorityKey.privateKey),
-    );
+    const rawAuthority = authorityKey.privateKey.exportSeed();
     let authorityEnvelope: SealedBox;
     try {
       authorityEnvelope = await sealBox(

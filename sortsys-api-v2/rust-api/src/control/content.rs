@@ -95,7 +95,7 @@ impl Transaction {
         let head: Option<ContentEpoch> = value.as_deref().map(decode).transpose()?;
         if let Some(head) = &head {
             head.frame()?;
-            sortsys_zerotrust::crypto::sized::<64>(&head.signature)?;
+            sortsys_zerotrust::crypto::signature_bytes(&head.signature)?;
             if head.tenant != tenant {
                 return Err(unavailable());
             }

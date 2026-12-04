@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { areaKey, bytes, createIdentity, encryptObject, InvalidProtectedData, record, VerifiedStore } from "../src/sortsys";
+import type { SigningPublicKey } from "../src/signing";
 
 test("a correctly signed invalid business value is quarantined, preserving the last valid version", async () => {
   const identity = await createIdentity();
@@ -32,8 +33,8 @@ test("locking during decryption prevents a late result from repopulating the pla
   const identity = await createIdentity();
   const key = await areaKey();
   const context = { tenant: "test", scope: "project:1", facet: "scope" as const, object: "position:1", revision: "1", generation: "1", policyVersion: "1", author: "user:1" };
-  let release!: (key: CryptoKey) => void;
-  const waiting = new Promise<CryptoKey>(resolve => { release = resolve; });
+  let release!: (key: SigningPublicKey) => void;
+  const waiting = new Promise<SigningPublicKey>(resolve => { release = resolve; });
   const store = new VerifiedStore({ context, schema: { decode: (value: unknown) => value }, signer: async () => waiting, key: async () => key });
   const input = await store.encrypt(context, { text: "private" }, key, identity.signingKey.privateKey);
   const result = store.receive(context.object, input);

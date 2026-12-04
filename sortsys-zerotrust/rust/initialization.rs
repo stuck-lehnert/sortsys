@@ -42,7 +42,7 @@ impl InitializationSourceProof {
             identifier(value)?;
         }
         crate::crypto::revision(&self.generation)?;
-        sized::<64>(&self.object_signature)?;
+        crate::crypto::signature_bytes(&self.object_signature)?;
         let mut fields = vec![
             self.tenant.as_str(),
             self.context.as_str(),
@@ -52,7 +52,7 @@ impl InitializationSourceProof {
             self.object_signature.as_str(),
         ];
         if let Some(source) = &self.source_signature {
-            sized::<64>(source)?;
+            crate::crypto::signature_bytes(source)?;
             fields.push(source);
             return Ok(frame("sortsys/initialization-source-complete/v1", &fields));
         }

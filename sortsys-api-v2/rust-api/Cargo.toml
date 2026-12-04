@@ -14,7 +14,6 @@ base64 = "0.23"
 bcrypt = "0.19"
 chrono = { version = "0.4", features = ["serde"] }
 chrono-tz = "0.10"
-ed25519-dalek = "2.2"
 futures-util = "0.3"
 getrandom = "0.4"
 hmac = "0.13"
@@ -37,6 +36,7 @@ ts-rs = { version = "12", features = ["chrono-impl", "serde-json-impl"] }
 url = "2"
 
 [dev-dependencies]
+ml-dsa = { version = "=0.1.2", default-features = false, features = ["alloc", "zeroize"] }
 duckdb = { version = "~1.20000.1", default-features = false }
 tokio-tungstenite = "0.30"
 http-body-util = "0.1"

@@ -7,15 +7,17 @@ import {
   InvalidProtectedData,
   randomSecret,
   record,
+  SIGNING_PUBLIC_KEY_BYTES,
+  SIGNING_SEED_BYTES,
   sized,
   unbase64,
   utf8,
 } from "./encoding";
-import { deriveSecret, hpke, importSigningKey, publicIdentity } from "./identity";
+import { deriveSecret, hpke, importSigningKey, publicIdentity, signingPair } from "./identity";
 import type { PrivateIdentity, PublicIdentity } from "./identity";
 
 export type AccountVault = PublicIdentity & {
-  format: "sortsys-account-v2";
+  format: "sortsys-account-v3";
   tenant: string;
   subject: string;
   nonce: string;
@@ -43,7 +45,7 @@ export function accountVaultFrame(
 ): Uint8Array<ArrayBuffer> {
   const vault = accountVault(input);
   return frame(
-    "sortsys/account-vault-envelope/v2",
+    "sortsys/account-vault-envelope/v3",
     keys.map((key) => vault[key]),
   );
 }
@@ -57,8 +59,8 @@ function context(
   identifier(value.tenant);
   identifier(value.subject);
   sized(value.encryptionKey, HPKE_PUBLIC_KEY_BYTES);
-  sized(value.signingKey, 32);
-  return frame("sortsys/account-vault/v2", [
+  sized(value.signingKey, SIGNING_PUBLIC_KEY_BYTES);
+  return frame("sortsys/account-vault/v3", [
     value.tenant,
     value.subject,
     value.encryptionKey,
@@ -68,7 +70,7 @@ function context(
 
 export function accountVault(input: unknown): AccountVault {
   const object = record(input, keys);
-  if (object.format !== "sortsys-account-v2") {
+  if (object.format !== "sortsys-account-v3") {
     throw new InvalidProtectedData();
   }
   for (const name of keys) {
@@ -165,9 +167,7 @@ async function sealAccountVault(
       await hpke.kem.serializePrivateKey(identity.encryptionKey.privateKey)
     ).slice(0),
   );
-  const signingPrivateKey = new Uint8Array(
-    await crypto.subtle.exportKey("pkcs8", identity.signingKey.privateKey),
-  );
+  const signingPrivateKey = identity.signingKey.privateKey.exportSeed();
   let plaintext: Uint8Array<ArrayBuffer> | undefined;
   try {
     plaintext = bytes(
@@ -185,7 +185,7 @@ async function sealAccountVault(
     );
     return accountVault({
       ...header,
-      format: "sortsys-account-v2",
+      format: "sortsys-account-v3",
       nonce: base64(nonce),
       ciphertext: base64(ciphertext),
       wrappedKey,
@@ -256,15 +256,9 @@ export async function openAccountVaultWithKey(
     const encryptionKey = await hpke.kem.deserializePrivateKey(
       sized(bundle.encryptionPrivateKey, HPKE_SEED_BYTES),
     );
-    const signingKey = await crypto.subtle.importKey(
-      "pkcs8",
-      unbase64(bundle.signingPrivateKey, 128),
-      "Ed25519",
-      true,
-      ["sign"],
-    );
-    const exported = await crypto.subtle.exportKey("jwk", signingKey);
-    if (exported.x !== vault.signingKey) {
+    const signingSeed = sized(bundle.signingPrivateKey, SIGNING_SEED_BYTES);
+    const derivedSigningKey = await signingPair(signingSeed).finally(() => signingSeed.fill(0));
+    if (derivedSigningKey.publicKey.encoded !== vault.signingKey) {
       throw new InvalidProtectedData();
     }
 
@@ -304,7 +298,7 @@ export async function openAccountVaultWithKey(
           publicKey: publicEncryptionKey,
         },
         signingKey: {
-          privateKey: signingKey,
+          privateKey: derivedSigningKey.privateKey,
           publicKey: await importSigningKey(vault.signingKey),
         },
       },

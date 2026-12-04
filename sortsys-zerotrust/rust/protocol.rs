@@ -26,8 +26,8 @@ impl AuthorityCertificate {
         identifier(&self.tenant)?;
         revision(&self.generation)?;
         sized::<HPKE_PUBLIC_KEY_BYTES>(&self.recovery_encryption_key)?;
-        sized::<32>(&self.recovery_signing_key)?;
-        sized::<32>(&self.authority_signing_key)?;
+        crate::crypto::signing_public_key(&self.recovery_signing_key)?;
+        crate::crypto::signing_public_key(&self.authority_signing_key)?;
         let mut fields: Vec<&str> = vec![
             &self.tenant,
             &self.generation,
@@ -44,7 +44,7 @@ impl AuthorityCertificate {
     }
     pub fn verify(&self) -> Result<()> {
         verify(
-            &sized::<32>(&self.recovery_signing_key)?,
+            &crate::crypto::signing_public_key(&self.recovery_signing_key)?,
             &self.signature,
             &self.frame()?,
         )
@@ -71,7 +71,7 @@ impl IdentityCertificate {
         identifier(&self.user)?;
         revision(&self.generation)?;
         sized::<HPKE_PUBLIC_KEY_BYTES>(&self.encryption_key)?;
-        sized::<32>(&self.signing_key)?;
+        crate::crypto::signing_public_key(&self.signing_key)?;
         let mut fields = vec![
             self.tenant.as_str(),
             self.generation.as_str(),
@@ -80,7 +80,7 @@ impl IdentityCertificate {
             self.signing_key.as_str(),
         ];
         if let Some(previous) = &self.previous_signature {
-            sized::<64>(previous)?;
+            crate::crypto::signature_bytes(previous)?;
             fields.push(previous);
             return Ok(frame("sortsys/identity-certificate/v2", &fields));
         }
@@ -90,7 +90,7 @@ impl IdentityCertificate {
     pub fn succeeds(&self, previous: &Self) -> Result<()> {
         self.frame()?;
         previous.frame()?;
-        sized::<64>(&previous.signature)?;
+        crate::crypto::signature_bytes(&previous.signature)?;
         if self.tenant != previous.tenant
             || self.generation != previous.generation
             || self.user != previous.user
@@ -249,7 +249,7 @@ mod identity_succession_tests {
         let authority: AuthorityCertificate =
             serde_json::from_value(vector["authority"].clone()).unwrap();
         authority.verify().unwrap();
-        let root = sized::<32>(&authority.authority_signing_key).unwrap();
+        let root = crate::crypto::signing_public_key(&authority.authority_signing_key).unwrap();
         let initial: IdentityCertificate =
             serde_json::from_value(vector["initial"].clone()).unwrap();
         let next: IdentityCertificate = serde_json::from_value(vector["next"].clone()).unwrap();
@@ -274,16 +274,16 @@ mod identity_succession_tests {
         }
         let old: EncryptedObject = serde_json::from_value(vector["oldObject"].clone()).unwrap();
         let new: EncryptedObject = serde_json::from_value(vector["newObject"].clone()).unwrap();
-        old.verify(&sized::<32>(&initial.signing_key).unwrap())
+        old.verify(&crate::crypto::signing_public_key(&initial.signing_key).unwrap())
             .unwrap();
-        new.verify(&sized::<32>(&latest.signing_key).unwrap())
+        new.verify(&crate::crypto::signing_public_key(&latest.signing_key).unwrap())
             .unwrap();
         assert!(
-            old.verify(&sized::<32>(&latest.signing_key).unwrap())
+            old.verify(&crate::crypto::signing_public_key(&latest.signing_key).unwrap())
                 .is_err()
         );
         assert!(
-            new.verify(&sized::<32>(&initial.signing_key).unwrap())
+            new.verify(&crate::crypto::signing_public_key(&initial.signing_key).unwrap())
                 .is_err()
         );
     }

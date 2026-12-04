@@ -3,8 +3,6 @@ use std::collections::{HashMap, HashSet};
 use ts_rs::TS;
 
 use super::crypto::invalid;
-#[cfg(test)]
-use super::crypto::sized;
 use crate::error::RpcResult;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize, TS)]
@@ -553,8 +551,9 @@ pub(super) type EncryptedObject = sortsys_zerotrust::protocol::EncryptedObject<F
 mod policy_frame_tests {
     use super::*;
     use crate::zerotrust::crypto::{HPKE_PUBLIC_KEY_BYTES, encode};
-    use ed25519_dalek::{Signer, SigningKey};
+    use ml_dsa::{Keypair, MlDsa87, Signer, SigningKey};
     use sortsys_zerotrust::administration::{AdministrativeProfile, PolicyAdministration};
+    use sortsys_zerotrust::crypto::{SIGNATURE_BYTES, SIGNING_PUBLIC_KEY_BYTES};
 
     #[test]
     fn delegated_frames_validate_primary_rule_origins_and_reject_nested_administration() {
@@ -564,8 +563,8 @@ mod policy_frame_tests {
             user: "user:1".into(),
             previous_signature: None,
             encryption_key: encode(&[0; HPKE_PUBLIC_KEY_BYTES]),
-            signing_key: encode(&[0; 32]),
-            signature: encode(&[0; 64]),
+            signing_key: encode(&[0; SIGNING_PUBLIC_KEY_BYTES]),
+            signature: encode(&[0; SIGNATURE_BYTES]),
         };
         let mut root = SignedPolicy {
             tenant: certificate.tenant.clone(),
@@ -617,19 +616,25 @@ mod policy_frame_tests {
 
     #[test]
     fn policy_verification_keeps_primary_delegated_and_continued_signatures() {
-        let authority = SigningKey::from_bytes(&[1; 32]);
-        let authority_public = authority.verifying_key().to_bytes();
-        let manager = SigningKey::from_bytes(&[2; 32]);
+        let authority = SigningKey::<MlDsa87>::from_seed(&[1; 32].into());
+        let authority_public = authority.verifying_key().encode();
+        let manager = SigningKey::<MlDsa87>::from_seed(&[2; 32].into());
         let mut author = IdentityCertificate {
             tenant: "frame-test".into(),
             generation: "1".into(),
             user: "user:2".into(),
             previous_signature: None,
             encryption_key: encode(&[0; HPKE_PUBLIC_KEY_BYTES]),
-            signing_key: encode(&manager.verifying_key().to_bytes()),
+            signing_key: encode(manager.verifying_key().encode().as_slice()),
             signature: String::new(),
         };
-        author.signature = encode(&authority.sign(&author.frame().unwrap()).to_bytes());
+        author.signature = encode(
+            &authority
+                .try_sign(&author.frame().unwrap())
+                .unwrap()
+                .encode()
+                .as_slice(),
+        );
 
         let mut primary = SignedPolicy {
             tenant: author.tenant.clone(),
@@ -647,7 +652,13 @@ mod policy_frame_tests {
             administration: None,
             signature: String::new(),
         };
-        primary.signature = encode(&authority.sign(&primary.frame().unwrap()).to_bytes());
+        primary.signature = encode(
+            &authority
+                .try_sign(&primary.frame().unwrap())
+                .unwrap()
+                .encode()
+                .as_slice(),
+        );
         primary.verify(&authority_public).unwrap();
 
         let mut profile = AdministrativeProfile {
@@ -663,8 +674,10 @@ mod policy_frame_tests {
         };
         profile.signature = encode(
             &manager
-                .sign(&profile.as_protocol().frame().unwrap())
-                .to_bytes(),
+                .try_sign(&profile.as_protocol().frame().unwrap())
+                .unwrap()
+                .encode()
+                .as_slice(),
         );
 
         let granted = Rule {
@@ -692,17 +705,35 @@ mod policy_frame_tests {
             }),
             ..primary
         };
-        delegated.signature = encode(&manager.sign(&delegated.frame().unwrap()).to_bytes());
+        delegated.signature = encode(
+            &manager
+                .try_sign(&delegated.frame().unwrap())
+                .unwrap()
+                .encode()
+                .as_slice(),
+        );
         delegated.verify(&authority_public).unwrap();
 
         let mut reordered = delegated.clone();
         reordered.rules[1].actions.reverse();
-        reordered.signature = encode(&manager.sign(&reordered.frame().unwrap()).to_bytes());
+        reordered.signature = encode(
+            &manager
+                .try_sign(&reordered.frame().unwrap())
+                .unwrap()
+                .encode()
+                .as_slice(),
+        );
         assert!(reordered.verify(&authority_public).is_err());
 
         let mut incomplete = delegated.clone();
         incomplete.rules.pop();
-        incomplete.signature = encode(&manager.sign(&incomplete.frame().unwrap()).to_bytes());
+        incomplete.signature = encode(
+            &manager
+                .try_sign(&incomplete.frame().unwrap())
+                .unwrap()
+                .encode()
+                .as_slice(),
+        );
         assert!(incomplete.verify(&authority_public).is_err());
 
         let mut continued = delegated.clone();
@@ -710,7 +741,13 @@ mod policy_frame_tests {
         let administration = continued.administration.as_mut().unwrap();
         administration.previous_signature = delegated.signature;
         administration.continuation = Some(encode(&[4; 32]));
-        continued.signature = encode(&authority.sign(&continued.frame().unwrap()).to_bytes());
+        continued.signature = encode(
+            &authority
+                .try_sign(&continued.frame().unwrap())
+                .unwrap()
+                .encode()
+                .as_slice(),
+        );
         continued.verify(&authority_public).unwrap();
 
         continued.administration.as_mut().unwrap().root.rules[0]
@@ -730,7 +767,8 @@ mod object_tombstone_tests {
             "../../tests/fixtures/zerotrust-tombstones.json"
         ))
         .unwrap();
-        let key = sized::<32>(value["signer"].as_str().unwrap()).unwrap();
+        let key = sortsys_zerotrust::crypto::signing_public_key(value["signer"].as_str().unwrap())
+            .unwrap();
         let initial: EncryptedObject = serde_json::from_value(value["initial"].clone()).unwrap();
         let deleted: EncryptedObject = serde_json::from_value(value["deleted"].clone()).unwrap();
         initial.verify(&key).unwrap();

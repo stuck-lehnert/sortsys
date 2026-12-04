@@ -1,4 +1,13 @@
-import { base64, frame, identifier, InvalidProtectedData, record, revision, sized } from "./encoding";
+import {
+  SIGNATURE_BYTES,
+  base64,
+  frame,
+  identifier,
+  InvalidProtectedData,
+  record,
+  revision,
+  sized,
+} from "./encoding";
 
 export type MigrationFileBlock = { id: string; hash: string };
 export type MigrationFileReceipt = {
@@ -49,6 +58,6 @@ export function migrationFileReceipt(input: unknown): MigrationFileReceipt {
     "ciphertextHash", "blocks", "author", "proof",
   ]) as MigrationFileReceipt;
   migrationFileReceiptFrame(value);
-  sized(value.proof, 64);
+  sized(value.proof, SIGNATURE_BYTES);
   return { ...value, blocks: value.blocks.map(block => ({ ...block })) };
 }

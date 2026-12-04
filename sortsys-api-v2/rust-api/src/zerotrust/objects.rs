@@ -193,7 +193,7 @@ struct KeyGrant {
 #[derive(Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 struct KeyAuthorityInput {
-    signature: String,
+    reference: String,
 }
 
 #[derive(Deserialize, TS)]
@@ -695,7 +695,7 @@ mod policy_transaction_tests {
             "../../tests/fixtures/zerotrust-policy-transactions.json"
         ))
         .unwrap();
-        let key = sized::<32>(value["signer"].as_str().unwrap()).unwrap();
+        let key = sortsys_zerotrust::crypto::signing_public_key(value["signer"].as_str().unwrap()).unwrap();
         let previous: SignedPolicy = serde_json::from_value(value["previous"].clone()).unwrap();
         previous.verify(&key).unwrap();
         let objects: Vec<SaveInput> = serde_json::from_value(value["objects"].clone()).unwrap();

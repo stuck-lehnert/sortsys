@@ -5,8 +5,10 @@ import {
   InvalidProtectedData,
   openBox,
   sign,
+  signingPair,
   verify,
   verifyTenantSetup,
+  type SigningPrivateKey,
 } from "@sortsys/zerotrust/sortsys";
 import {
   trustedHistory,
@@ -17,7 +19,7 @@ import {
 export async function openAuthority(
   client: Client,
   input: unknown,
-): Promise<CryptoKey> {
+): Promise<SigningPrivateKey> {
   const account = unlockedAccount();
   if (!account) throw new InvalidProtectedData();
   const trust = await trustedHistory(client);
@@ -29,7 +31,7 @@ export async function openVerifiedAuthority(
   input: unknown,
   account: UnlockedAccount,
   trust: Awaited<ReturnType<typeof trustedHistory>>,
-): Promise<CryptoKey> {
+): Promise<SigningPrivateKey> {
   if (unlockedAccount() !== account) throw new InvalidProtectedData();
   const current = trust.current;
   const setup = await verifyTenantSetup(input, {
@@ -59,9 +61,7 @@ export async function openVerifiedAuthority(
     pub,
   );
   try {
-    const key = await crypto.subtle.importKey("pkcs8", raw, "Ed25519", true, [
-      "sign",
-    ]);
+    const { privateKey: key } = await signingPair(raw);
     const challenge = frame("sortsys/authority-possession/v1", [
       account.tenant,
       current.generation,

@@ -3,7 +3,7 @@
 mod checks;
 
 use super::{
-    crypto::{identifier, invalid, revision, sized},
+    crypto::{identifier, invalid, revision},
     objects::{
         AuthorityHistory, DomainInfo, ListBatchInput, ObjectPage, conflict, persistence, registry,
     },
@@ -511,7 +511,7 @@ async fn source_authority(
                 &context.auth.tenant,
                 Some(&certificate.generation),
                 None,
-                &sized::<32>(&certificate.authority_signing_key)?,
+                &sortsys_zerotrust::crypto::signing_public_key(&certificate.authority_signing_key)?,
             )?;
         } else {
             let authority: AuthorityHistory = context
@@ -530,7 +530,9 @@ async fn source_authority(
                 &context.auth.tenant,
                 Some(&authority.certificate.generation),
                 None,
-                &sized::<32>(&authority.certificate.authority_signing_key)?,
+                &sortsys_zerotrust::crypto::signing_public_key(
+                    &authority.certificate.authority_signing_key,
+                )?,
             )?;
         }
     }
@@ -718,7 +720,7 @@ pub(super) async fn verify_view(
         tenant,
         Some(&authority.generation),
         None,
-        &sized::<32>(&authority.authority_signing_key)?,
+        &sortsys_zerotrust::crypto::signing_public_key(&authority.authority_signing_key)?,
     )?;
     Ok(())
 }

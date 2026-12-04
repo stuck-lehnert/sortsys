@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { documentMicros, documentTimestamp, documentBlob, documentHead, documentHeadFrame, documentHeadHash, documentObject, signDocumentHead, verifyDocumentHead } from "./documents";
-import { base64, bytes, digest, signedPacketFrame } from "./encoding";
+import { bytes, digest, SIGNING_PUBLIC_KEY_BYTES, signedPacketFrame, unbase64 } from "./encoding";
 import { signingPair } from "./identity";
 
 test("signed document vectors bind independent facet epochs, revision ancestry and immutable manifests", async () => {
@@ -23,5 +23,5 @@ test("signed document vectors bind independent facet epochs, revision ancestry a
   expect(() => documentHead({ ...head, plaintext: "forbidden" })).toThrow();
   expect(() => documentHead({ ...head, parts: [...head.parts, ...head.parts] })).toThrow();
   expect(() => documentHead({ ...head, parts: [{ ...head.parts[0]!, facet: "opaque" }] })).toThrow();
-  expect(base64(await crypto.subtle.exportKey("raw", key.publicKey))).toHaveLength(43);
+  expect(unbase64(key.publicKey.encoded)).toHaveLength(SIGNING_PUBLIC_KEY_BYTES);
 });

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { sealedBox, type SealedBox } from "../src/boxes";
 import { HPKE_ENCAPSULATION_BYTES } from "../src/hpke";
-import { base64, InvalidProtectedData } from "../src/encoding";
+import { base64, InvalidProtectedData, SIGNATURE_BYTES } from "../src/encoding";
 
 test("sealed box validation preserves canonical size and encoding checks", () => {
   const field = (length: number) => base64(new Uint8Array(length));
@@ -15,7 +15,7 @@ test("sealed box validation preserves canonical size and encoding checks", () =>
     author: "writer",
     enc: field(HPKE_ENCAPSULATION_BYTES),
     ciphertext: field(16),
-    signature: field(64),
+    signature: field(SIGNATURE_BYTES),
   };
 
   expect(sealedBox(box)).toEqual(box);
@@ -27,7 +27,7 @@ test("sealed box validation preserves canonical size and encoding checks", () =>
   const sizes = {
     enc: HPKE_ENCAPSULATION_BYTES - 1,
     ciphertext: 15,
-    signature: 63,
+    signature: SIGNATURE_BYTES - 1,
   } as const;
   for (const name of ["enc", "ciphertext", "signature"] as const) {
     const canonical = box[name];

@@ -1,6 +1,6 @@
 //! Public, certified creation authority. No private tenant key is delegated.
 use super::{
-    crypto::{frame, invalid, revision, sized, verify},
+    crypto::{frame, invalid, revision, verify},
     objects::packet_hash,
     wire::{Action, Effect, Facet, IdentityCertificate, Rule},
 };
@@ -133,7 +133,7 @@ impl CreationRenewalInput {
             return Err(invalid());
         }
         revision(&self.revision)?;
-        sized::<64>(&self.packet_signature)?;
+        sortsys_zerotrust::crypto::signature_bytes(&self.packet_signature)?;
         let mut hashes = Vec::new();
         for (origin, facet) in self.origins.iter().zip([Facet::MasterData, Facet::Scope]) {
             if origin.tenant != master.tenant
@@ -361,7 +361,7 @@ impl CreationOrigin {
         let mut hash = Sha256::new();
         hash.update(authority);
         hash.update(&body);
-        hash.update(sized::<64>(&self.signature)?);
+        hash.update(sortsys_zerotrust::crypto::signature_bytes(&self.signature)?);
         let key: [u8; 32] = hash.finalize().into();
         static VERIFIED: OnceLock<Mutex<HashSet<[u8; 32]>>> = OnceLock::new();
         let cache = VERIFIED.get_or_init(|| Mutex::new(HashSet::new()));
@@ -376,7 +376,7 @@ impl CreationOrigin {
             parent.origin().verify(authority)?;
         }
         verify(
-            &sized::<32>(&self.capability.creator.signing_key)?,
+            &sortsys_zerotrust::crypto::signing_public_key(&self.capability.creator.signing_key)?,
             &self.signature,
             &body,
         )?;
@@ -655,8 +655,10 @@ mod tests {
             let definition: super::super::objects::DomainDefinition =
                 serde_json::from_value(vector["definition"].clone()).unwrap();
             let origin = definition.creation.unwrap();
-            let authority =
-                super::super::crypto::sized::<32>(vector["authority"].as_str().unwrap()).unwrap();
+            let authority = sortsys_zerotrust::crypto::signing_public_key(
+                vector["authority"].as_str().unwrap(),
+            )
+            .unwrap();
             origin.verify(&authority).unwrap();
             for scope in [
                 "project:abc",
@@ -686,7 +688,9 @@ mod tests {
         ))
         .unwrap();
         let mut origin: CreationOrigin = serde_json::from_value(source["origin"].clone()).unwrap();
-        let authority = sized::<32>(source["authority"].as_str().unwrap()).unwrap();
+        let authority =
+            sortsys_zerotrust::crypto::signing_public_key(source["authority"].as_str().unwrap())
+                .unwrap();
         let active = serde_json::from_value(source["active"].clone()).unwrap();
         let closed = serde_json::from_value(source["closed"].clone()).unwrap();
         let returned: ResourceCommand = serde_json::from_value(source["returned"].clone()).unwrap();
@@ -725,7 +729,9 @@ mod tests {
             "../../tests/fixtures/zerotrust-project-modules.json"
         ))
         .unwrap();
-        let authority = sized::<32>(source["authority"].as_str().unwrap()).unwrap();
+        let authority =
+            sortsys_zerotrust::crypto::signing_public_key(source["authority"].as_str().unwrap())
+                .unwrap();
         let root: DomainDefinition = serde_json::from_value(source["root"].clone()).unwrap();
         let definitions = source["definitions"].as_array().unwrap();
         assert_eq!(definitions.len(), 9);
@@ -733,7 +739,10 @@ mod tests {
             let definition: DomainDefinition = serde_json::from_value(entry.clone()).unwrap();
             let origin = definition.creation.as_ref().unwrap();
             origin.verify(&authority).unwrap();
-            let creator = sized::<32>(&origin.capability.creator.signing_key).unwrap();
+            let creator = sortsys_zerotrust::crypto::signing_public_key(
+                &origin.capability.creator.signing_key,
+            )
+            .unwrap();
             verify(&creator, &definition.proof, &definition.frame().unwrap()).unwrap();
             assert_eq!(
                 serde_json::to_value(origin.parent.as_ref().unwrap()).unwrap(),
@@ -794,12 +803,16 @@ mod tests {
         let source: Value =
             serde_json::from_str(include_str!("../../tests/fixtures/zerotrust-creation.json"))
                 .unwrap();
-        let authority = sized::<32>(source["authority"].as_str().unwrap()).unwrap();
+        let authority =
+            sortsys_zerotrust::crypto::signing_public_key(source["authority"].as_str().unwrap())
+                .unwrap();
         let definition: DomainDefinition =
             serde_json::from_value(source["definition"].clone()).unwrap();
         let origin = definition.creation.as_ref().unwrap();
         origin.verify(&authority).unwrap();
-        let creator = sized::<32>(&origin.capability.creator.signing_key).unwrap();
+        let creator =
+            sortsys_zerotrust::crypto::signing_public_key(&origin.capability.creator.signing_key)
+                .unwrap();
         verify(&creator, &definition.proof, &definition.frame().unwrap()).unwrap();
         for box_ in definition
             .envelopes
@@ -878,7 +891,9 @@ mod tests {
             "../../tests/fixtures/zerotrust-commercial-creation.json"
         ))
         .unwrap();
-        let authority = sized::<32>(source["authority"].as_str().unwrap()).unwrap();
+        let authority =
+            sortsys_zerotrust::crypto::signing_public_key(source["authority"].as_str().unwrap())
+                .unwrap();
         let definition: DomainDefinition =
             serde_json::from_value(source["definition"].clone()).unwrap();
         let origin = definition.creation.as_ref().unwrap();
@@ -887,7 +902,9 @@ mod tests {
             origin.capability.creation_scope().unwrap(),
             "create:commercial"
         );
-        let signer = sized::<32>(&origin.capability.creator.signing_key).unwrap();
+        let signer =
+            sortsys_zerotrust::crypto::signing_public_key(&origin.capability.creator.signing_key)
+                .unwrap();
         verify(&signer, &definition.proof, &definition.frame().unwrap()).unwrap();
         for facet in [
             Facet::Scope,

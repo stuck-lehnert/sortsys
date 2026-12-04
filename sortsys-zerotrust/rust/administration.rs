@@ -102,7 +102,7 @@ impl AdministrativeProfileRef<'_> {
             identifier(value)?;
         }
         revision(self.version)?;
-        sized::<64>(self.root_signature)?;
+        crate::crypto::signature_bytes(self.root_signature)?;
         if self.author.tenant != self.tenant || self.actions.len() > ORDINARY_ACTIONS.len() {
             return Err(invalid());
         }
@@ -202,7 +202,7 @@ impl AdministrativeProfileRef<'_> {
 
         self.author.verify(authority)?;
         verify(
-            &sized::<32>(&self.author.signing_key)?,
+            &crate::crypto::signing_public_key(&self.author.signing_key)?,
             self.signature,
             &frame,
         )
@@ -214,8 +214,8 @@ impl PolicyAdministrationRef<'_> {
         if self.root.administration.is_some() || self.profiles.len() > 10000 {
             return Err(invalid());
         }
-        sized::<64>(self.root_signature)?;
-        sized::<64>(self.previous_signature)?;
+        crate::crypto::signature_bytes(self.root_signature)?;
+        crate::crypto::signature_bytes(self.previous_signature)?;
         let mut fields = vec![
             encode(permissions),
             self.root_signature.to_owned(),
@@ -295,7 +295,7 @@ impl PolicyAdministrationRef<'_> {
             return verify(authority, signature, &permissions);
         }
         verify(
-            &sized::<32>(&self.author.signing_key)?,
+            &crate::crypto::signing_public_key(&self.author.signing_key)?,
             signature,
             &permissions,
         )

@@ -1,4 +1,7 @@
+import { sha256 } from "@noble/hashes/sha2.js";
+import type { SigningPrivateKey, SigningPublicKey } from "../signing";
 import {
+  SIGNATURE_BYTES,
   base64,
   frame,
   identifier,
@@ -31,8 +34,8 @@ export type KeyAuthority<F extends string = string> = {
 export function keyAuthorityAuthor(
   input: Pick<KeyAuthority, "signature">,
 ): string {
-  sized(input.signature, 64);
-  return `delegate:${input.signature}`;
+  const signature = sized(input.signature, SIGNATURE_BYTES);
+  return `delegate:${base64(sha256(signature))}`;
 }
 
 export function createKeyAuthorityCodec<const F extends string>(
@@ -90,14 +93,14 @@ export function createKeyAuthorityCodec<const F extends string>(
       "holder",
       "signature",
     ]);
-    sized(value.signature as string, 64);
+    sized(value.signature as string, SIGNATURE_BYTES);
     const { signature, ...unsigned } = value;
     return { ...fields(unsigned), signature: signature as string };
   }
 
   async function certify(
     input: Omit<KeyAuthority<F>, "signature">,
-    authority: CryptoKey,
+    authority: SigningPrivateKey,
   ): Promise<KeyAuthority<F>> {
     const value = fields(input);
     return {
@@ -115,7 +118,7 @@ export function createKeyAuthorityCodec<const F extends string>(
       facet: F;
       holder?: string;
     },
-    authority: CryptoKey,
+    authority: SigningPublicKey,
   ): Promise<KeyAuthority<F>> {
     const value = parse(input);
     if (

@@ -1,3 +1,4 @@
+import type { SigningPublicKey } from "./signing";
 import { absenceRecord, objectWriteAction } from "./absenceRecords";
 import {
   documentHead,
@@ -7,6 +8,7 @@ import {
   verifyDocumentHead,
 } from "./documents";
 import {
+  SIGNATURE_BYTES,
   digest,
   identifier,
   InvalidProtectedData,
@@ -54,7 +56,7 @@ export function timestampTarget(input: unknown): TimestampTarget {
   identifier(value.scope);
   identifier(value.object);
   revision(value.revision);
-  sized(value.signature as string, 64);
+  sized(value.signature as string, SIGNATURE_BYTES);
   sized(value.digest as string, 32);
   if (typeof value.kind === "string" && value.kind.startsWith("immutable-")) {
     const facet = value.kind.slice("immutable-".length) as Facet;
@@ -99,7 +101,7 @@ export function timestampTarget(input: unknown): TimestampTarget {
  * authorization context; neither plaintext nor a caller's date is submitted. */
 export async function objectTimestampTarget(
   input: unknown,
-  author: CryptoKey,
+  author: SigningPublicKey,
 ): Promise<TimestampTarget | null> {
   const envelope = encryptedObject(input);
   const immutable = immutableRecord(envelope);
@@ -134,7 +136,7 @@ export async function objectTimestampTarget(
  * an explicitly locked document head is an irreversible finalization target. */
 export async function documentTimestampTarget(
   input: unknown,
-  author: CryptoKey,
+  author: SigningPublicKey,
 ): Promise<TimestampTarget | null> {
   const head = documentHead(input);
   if (!head.locked) return null;

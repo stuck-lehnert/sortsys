@@ -6,6 +6,7 @@ import {
   revision,
   sign,
   signPolicy,
+  SIGNATURE_BYTES,
   sized,
   verify,
   verifyPolicy,
@@ -62,7 +63,7 @@ export function memberChangeFrame(change: Omit<MemberChange, "proof">) {
   addressId(change.id);
   revision(change.generation);
   sized(change.expected, 32);
-  sized(change.packetSignature, 64);
+  sized(change.packetSignature, SIGNATURE_BYTES);
   timestampFromMicros(change.atMicros);
   if (
     ![

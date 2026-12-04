@@ -124,13 +124,13 @@ async fn finish(
         return Err(denied());
     }
     crypto::verify(
-        &crypto::sized::<32>(&input.claim.signing_key)?,
+        &sortsys_zerotrust::crypto::signing_public_key(&input.claim.signing_key)?,
         &input.claim.proof,
         &input.claim.frame(&row.invitation)?,
     )?;
     let claim_hash = input.claim.hash(&row.invitation)?;
     crypto::verify(
-        &crypto::sized::<32>(&input.vault.signing_key)?,
+        &sortsys_zerotrust::crypto::signing_public_key(&input.vault.signing_key)?,
         &input.proof,
         &crypto::frame(
             "sortsys/invitation-registration/v1",

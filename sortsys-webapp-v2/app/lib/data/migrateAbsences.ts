@@ -2,6 +2,8 @@ import type { Client } from "@sortsys/v2-client";
 import {
   attestMigrationOrigin,
   InvalidProtectedData,
+  type SigningPrivateKey,
+  type SigningPublicKey,
 } from "@sortsys/zerotrust/sortsys";
 import { administratorContext } from "../crypto/administration";
 import {
@@ -24,8 +26,8 @@ import { acquireDataRuntime } from "./runtime/session";
 type SourceAuthority = {
   tenant: string;
   generation: string;
-  key: CryptoKey;
-  publicKey(generation: string): CryptoKey;
+  key: SigningPrivateKey;
+  publicKey(generation: string): SigningPublicKey;
   live(): void;
 };
 const body = (value: AbsenceRequest | AbsenceDecision) =>

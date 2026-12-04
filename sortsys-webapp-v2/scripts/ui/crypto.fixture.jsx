@@ -11,6 +11,7 @@ import {
   createIdentity,
   createInvitation,
   createTenantSetup,
+  encodeInvitationFragment,
   forgetDeviceVaults,
   frame,
   hasProtectedAccount,
@@ -3740,24 +3741,23 @@ window.cryptoFixture = {
       },
       authority.privateKey,
     );
-    const recovery = await signingPair(),
-      recoverySigningKey = await publicSigningKey(recovery.publicKey);
+    const recovery = await createIdentity();
+    const { signingKey: recoverySigningKey, encryptionKey: recoveryEncryptionKey } =
+      await publicIdentity(recovery);
     const certificate = await certifyAuthority(
       {
         tenant: "test",
         generation: "1",
         recoverySigningKey,
-        recoveryEncryptionKey: base64(
-          crypto.getRandomValues(new Uint8Array(32)),
-        ),
+        recoveryEncryptionKey,
         authoritySigningKey: await publicSigningKey(authority.publicKey),
       },
-      recovery.privateKey,
+      recovery.signingKey.privateKey,
     );
     const link = {
       ...draft,
       recoverySigningKey: corrupted
-        ? base64(crypto.getRandomValues(new Uint8Array(32)))
+        ? await publicSigningKey((await signingPair()).publicKey)
         : recoverySigningKey,
     };
     const { client } = await import("../../app/lib/client");
@@ -3783,7 +3783,7 @@ window.cryptoFixture = {
         "#" +
         (malformed
           ? "invalid-fragment"
-          : base64(new TextEncoder().encode(JSON.stringify(link)))),
+          : encodeInvitationFragment(link)),
     );
     if (waiting) {
       const { acceptVault } = await import("../../app/lib/crypto/session");

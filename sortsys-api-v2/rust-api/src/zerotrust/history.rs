@@ -2,7 +2,7 @@
 use super::crypto::verify;
 use super::{
     access::Security,
-    crypto::{frame, identifier, invalid, revision, sized},
+    crypto::{frame, identifier, invalid, revision},
     wire::{Action, EncryptedObject},
 };
 use crate::{
@@ -58,7 +58,7 @@ impl MigrationOrigin {
         if self.generation != guard.root.generation.to_string() || envelope.revision != "1" {
             return Err(forbidden());
         }
-        sized::<64>(&self.signature)?;
+        sortsys_zerotrust::crypto::signature_bytes(&self.signature)?;
         let mut fields = vec![
             envelope.tenant.as_str(),
             envelope.scope.as_str(),

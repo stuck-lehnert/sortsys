@@ -1,4 +1,7 @@
+import type { SigningPrivateKey, SigningPublicKey } from "../signing";
 import {
+  SIGNATURE_BYTES,
+  SIGNING_PUBLIC_KEY_BYTES,
   base64,
   frame,
   identifier,
@@ -40,7 +43,7 @@ export type ResourceCommandKey = { verificationKey: string; signingSeed: string 
 
 export function resourceCommandKey(input: unknown): ResourceCommandKey {
   const value = record(input, ["verificationKey", "signingSeed"]);
-  sized(value.verificationKey as string, 32);
+  sized(value.verificationKey as string, SIGNING_PUBLIC_KEY_BYTES);
   sized(value.signingSeed as string, 32);
   return value as ResourceCommandKey;
 }
@@ -52,7 +55,7 @@ export async function createResourceCommandKey(): Promise<ResourceCommandKey> {
   try {
     const { publicKey } = await signingPair(seed);
     return {
-      verificationKey: base64(await crypto.subtle.exportKey("raw", publicKey)),
+      verificationKey: publicKey.encoded,
       signingSeed: base64(seed),
     };
   } finally {
@@ -60,12 +63,12 @@ export async function createResourceCommandKey(): Promise<ResourceCommandKey> {
   }
 }
 
-export async function openResourceCommandSigner(input: unknown): Promise<CryptoKey> {
+export async function openResourceCommandSigner(input: unknown): Promise<SigningPrivateKey> {
   const key = resourceCommandKey(input);
   const seed = sized(key.signingSeed, 32);
   try {
     const { publicKey, privateKey } = await signingPair(seed);
-    const verificationKey = base64(await crypto.subtle.exportKey("raw", publicKey));
+    const verificationKey = publicKey.encoded;
     if (verificationKey !== key.verificationKey) throw new InvalidProtectedData();
     return privateKey;
   } finally {
@@ -89,7 +92,7 @@ export type ResourceCommandContext = {
 };
 
 export function resourceCommandBinding(verificationKey: string): Promise<string> {
-  return publicProofDigest(sized(verificationKey, 32));
+  return publicProofDigest(sized(verificationKey, SIGNING_PUBLIC_KEY_BYTES));
 }
 
 export function resourceCommand(input: unknown): ResourceCommand {
@@ -101,7 +104,7 @@ export function resourceCommand(input: unknown): ResourceCommand {
     "verificationKey",
     "signature",
   ]);
-  sized(value.signature as string, 64);
+  sized(value.signature as string, SIGNATURE_BYTES);
   const command = value as ResourceCommand;
   checkCommandFields(command);
   return command;
@@ -114,7 +117,7 @@ function checkCommandFields(value: Omit<ResourceCommand, "signature">) {
   revision(value.issuedAt);
   if (BigInt(value.issuedAt) > 8_640_000_000_000_000n)
     throw new InvalidProtectedData();
-  sized(value.verificationKey, 32);
+  sized(value.verificationKey, SIGNING_PUBLIC_KEY_BYTES);
 }
 
 function resourceCommandFrame(value: Omit<ResourceCommand, "signature">) {
@@ -129,7 +132,7 @@ function resourceCommandFrame(value: Omit<ResourceCommand, "signature">) {
 
 export async function signResourceCommand(
   value: Omit<ResourceCommand, "signature">,
-  key: CryptoKey,
+  key: SigningPrivateKey,
 ): Promise<ResourceCommand> {
   const command = {
     tenant: value.tenant,
@@ -191,7 +194,7 @@ export function resourceAccessState(input: unknown): ResourceAccessState {
   revision(value.revision);
   revision(value.generation);
   sized(value.binding as string, 32);
-  sized(value.packetSignature as string, 64);
+  sized(value.packetSignature as string, SIGNATURE_BYTES);
   if (hasCommand) sized(value.commandBinding as string, 32);
   const author = identityCertificate(value.author);
   if (
@@ -233,7 +236,7 @@ export async function resourceAccessFrame(
 
 export async function signResourceAccess(
   input: Omit<ResourceAccessState, "signature">,
-  key: CryptoKey,
+  key: SigningPrivateKey,
 ): Promise<ResourceAccessState> {
   const value = resourceAccessState({ ...input, signature: "" });
   return {
@@ -245,7 +248,7 @@ export async function signResourceAccess(
 export async function verifyResourceAccess(
   input: unknown,
   expected: ResourceAccessContext,
-  authority: (generation: string) => CryptoKey,
+  authority: (generation: string) => SigningPublicKey,
 ): Promise<ResourceAccessState> {
   const value = resourceAccessState(input);
   if (

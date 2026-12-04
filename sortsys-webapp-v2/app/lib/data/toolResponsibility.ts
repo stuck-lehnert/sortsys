@@ -7,6 +7,7 @@ import {
   type EncryptedObject,
   type IdentityCertificate,
   TOMBSTONE_FORMAT,
+  type SigningPrivateKey,
 } from "@sortsys/zerotrust/sortsys";
 import { toolCollection, toolDomain, TOOL_MODEL } from "./toolData";
 import { publicId } from "./products";
@@ -68,7 +69,7 @@ export async function toolResponsibilityPacket(
   envelope: EncryptedObject,
   value: unknown,
   author: IdentityCertificate,
-  key: CryptoKey,
+  key: SigningPrivateKey,
 ) {
   if (!origin) return undefined;
   const booking = bookingValue(origin, envelope, value);

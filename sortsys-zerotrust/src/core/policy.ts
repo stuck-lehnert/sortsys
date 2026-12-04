@@ -1,4 +1,6 @@
+import type { SigningPrivateKey, SigningPublicKey } from "../signing";
 import {
+  SIGNATURE_BYTES,
   base64,
   frame,
   identifier,
@@ -416,7 +418,7 @@ export function createPolicyCodec<
       administration: administrationInput,
       ...unsigned
     } = value;
-    sized(signature as string, 64);
+    sized(signature as string, SIGNATURE_BYTES);
     const permissions = policy(unsigned);
     const transaction = hasTransaction
       ? policyTransaction(transactionInput)
@@ -436,7 +438,7 @@ export function createPolicyCodec<
       ]);
       if (!Array.isArray(source.profiles) || source.profiles.length > 10000)
         throw new InvalidProtectedData();
-      sized(source.previousSignature as string, 64);
+      sized(source.previousSignature as string, SIGNATURE_BYTES);
       const root = parseSigned(source.root, false);
       const author = identityCertificate(source.author);
       const profiles = source.profiles.map(administrativeProfiles.parse);
@@ -528,7 +530,7 @@ export function createPolicyCodec<
       version: string;
       transaction?: PolicyTransaction;
     },
-    key: CryptoKey,
+    key: SigningPrivateKey,
   ): Promise<SignedPolicy<F, O>> {
     const root = parseSigned(input.root, false);
     const administration = {
@@ -590,7 +592,7 @@ export function createPolicyCodec<
 
   async function signPolicy(
     input: Policy<F, O>,
-    authority: CryptoKey,
+    authority: SigningPrivateKey,
   ): Promise<SignedPolicy<F, O>> {
     const permissions = policy(input);
     return {
@@ -604,7 +606,7 @@ export function createPolicyCodec<
   async function signPolicyContinuation(
     previous: SignedPolicy<F, O>,
     binding: string,
-    authority: CryptoKey,
+    authority: SigningPrivateKey,
   ): Promise<SignedPolicy<F, O>> {
     sized(binding, 32);
     const current = parseSigned(previous);
@@ -629,7 +631,7 @@ export function createPolicyCodec<
   async function signPolicyTransaction(
     input: Policy<F, O>,
     binding: PolicyTransaction,
-    authority: CryptoKey,
+    authority: SigningPrivateKey,
   ): Promise<SignedPolicy<F, O>> {
     const permissions = policy(input);
     const transaction = preparePolicyTransaction(binding);
@@ -642,14 +644,14 @@ export function createPolicyCodec<
 
   async function verifyPolicy(
     input: unknown,
-    expected: { tenant: string; authority: CryptoKey },
+    expected: { tenant: string; authority: SigningPublicKey },
   ): Promise<VerifiedPolicy<F, O>> {
     return verifyParsedPolicy(parseSigned(input), expected);
   }
 
   async function verifyParsedPolicy(
     value: SignedPolicy<F, O>,
-    expected: { tenant: string; authority: CryptoKey },
+    expected: { tenant: string; authority: SigningPublicKey },
   ): Promise<VerifiedPolicy<F, O>> {
     const { signature, transaction, administration } = value;
     const permissions = unsignedPolicy(value);

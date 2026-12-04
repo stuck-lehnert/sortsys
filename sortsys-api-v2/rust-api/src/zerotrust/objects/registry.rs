@@ -244,7 +244,7 @@ async fn policy_at(
         .await?
         .ok_or_else(not_found)?;
     let authority = authority_at(transaction, tenant, &generation).await?;
-    policy.verify(&sized::<32>(&authority.authority_signing_key)?)?;
+    policy.verify(&sortsys_zerotrust::crypto::signing_public_key(&authority.authority_signing_key)?)?;
     if policy.tenant != tenant || policy.version != version {
         return Err(invalid());
     }
@@ -567,7 +567,7 @@ pub(in crate::zerotrust) fn register(
                     let certificate = load_key_authority(
                         &mut context.transaction,
                         &context.security,
-                        &input.signature,
+                        &input.reference,
                     )
                     .await?;
                     context.transaction.validate().await?;
@@ -1055,8 +1055,8 @@ pub(in crate::zerotrust) async fn definition_at(
     }
     let authority = authority_at(transaction, &guard.policy.tenant, authority_generation).await?;
     let signing_key = if let Some(origin) = &definition.creation {
-        origin.verify(&sized::<32>(&authority.authority_signing_key)?)?;
-        sized::<32>(&origin.capability.creator.signing_key)?
+        origin.verify(&sortsys_zerotrust::crypto::signing_public_key(&authority.authority_signing_key)?)?;
+        sortsys_zerotrust::crypto::signing_public_key(&origin.capability.creator.signing_key)?
     } else if let Some(certificate) = &definition.key_authority {
         certificate.verify(
             &sortsys_zerotrust::key_authorities::KeyAuthorityContext {
@@ -1066,11 +1066,11 @@ pub(in crate::zerotrust) async fn definition_at(
                 facet: definition.facet.name(),
                 holder: None,
             },
-            &sized::<32>(&authority.authority_signing_key)?,
+            &sortsys_zerotrust::crypto::signing_public_key(&authority.authority_signing_key)?,
         )?;
-        sized::<32>(&certificate.holder.signing_key)?
+        sortsys_zerotrust::crypto::signing_public_key(&certificate.holder.signing_key)?
     } else {
-        sized::<32>(&authority.authority_signing_key)?
+        sortsys_zerotrust::crypto::signing_public_key(&authority.authority_signing_key)?
     };
     verify(&signing_key, &definition.proof, &definition.frame()?)?;
     Ok(definition)
@@ -1227,7 +1227,7 @@ async fn list_permission_recipients(
         input.facet,
     )?;
     if !context.auth.is_admin() {
-        let signature: String = context
+        let reference: String = context
             .transaction
             .read(key_authority_holder_key(
                 &context.security.root.generation.to_string(),
@@ -1238,7 +1238,7 @@ async fn list_permission_recipients(
             .await?
             .ok_or_else(forbidden)?;
         let certificate =
-            load_key_authority(&mut context.transaction, &context.security, &signature).await?;
+            load_key_authority(&mut context.transaction, &context.security, &reference).await?;
         if certificate.scope != input.scope || certificate.facet != input.facet {
             return Err(forbidden());
         }
@@ -1325,28 +1325,28 @@ async fn current_key_authorities(
             area.facet,
         ));
     }
-    let signatures: Vec<Option<String>> = context.transaction.many(lookups).await?;
-    for signature in signatures.iter().flatten() {
-        sized::<64>(signature)?;
+    let references: Vec<Option<String>> = context.transaction.many(lookups).await?;
+    for reference in references.iter().flatten() {
+        sortsys_zerotrust::crypto::sized::<32>(reference)?;
     }
     context
         .transaction
         .prefetch(
-            signatures
+            references
                 .iter()
                 .flatten()
-                .map(|signature| key_authority_record(signature))
+                .map(|reference| key_authority_record(reference))
                 .collect(),
         )
         .await?;
     let mut result = Vec::with_capacity(areas.len());
-    for (area, signature) in areas.iter().zip(signatures) {
-        let Some(signature) = signature else {
+    for (area, reference) in areas.iter().zip(references) {
+        let Some(reference) = reference else {
             result.push(None);
             continue;
         };
         let certificate =
-            load_key_authority(&mut context.transaction, &context.security, &signature).await?;
+            load_key_authority(&mut context.transaction, &context.security, &reference).await?;
         let subject = area.holder.as_deref().unwrap_or(&context.security.subject);
         let holder = checked_member(&mut context.transaction, &context.security, subject).await?;
         if certificate.holder.signature != holder.signature
@@ -1396,8 +1396,8 @@ fn key_authority_holder_key(
     )
 }
 
-fn key_authority_record(signature: &str) -> sortsys_zerotrust::metadata::RecordKey {
-    key("key-authorities", &format!("certificate:{signature}"))
+fn key_authority_record(reference: &str) -> sortsys_zerotrust::metadata::RecordKey {
+    key("key-authorities", &format!("certificate:{reference}"))
 }
 
 async fn store_key_authority(
@@ -1405,7 +1405,8 @@ async fn store_key_authority(
     guard: &Security,
     certificate: &KeyAuthority,
 ) -> RpcResult<()> {
-    let record = key_authority_record(&certificate.signature);
+    let reference = certificate.reference()?;
+    let record = key_authority_record(&reference);
     if let Some(existing) = transaction.read::<KeyAuthority>(record.clone()).await? {
         if serde_json::to_value(existing).map_err(internal)?
             != serde_json::to_value(certificate).map_err(internal)?
@@ -1423,7 +1424,7 @@ async fn store_key_authority(
                 &certificate.scope,
                 certificate.facet,
             ),
-            &certificate.signature,
+            &reference,
         )
         .await?;
     Ok(())
@@ -1478,14 +1479,14 @@ async fn validate_key_authority_actor(
 async fn load_key_authority(
     transaction: &mut Transaction,
     guard: &Security,
-    signature: &str,
+    reference: &str,
 ) -> RpcResult<KeyAuthority> {
-    sized::<64>(signature)?;
+    sortsys_zerotrust::crypto::sized::<32>(reference)?;
     let certificate: KeyAuthority = transaction
-        .read(key_authority_record(signature))
+        .read(key_authority_record(reference))
         .await?
         .ok_or_else(not_found)?;
-    if certificate.signature != signature
+    if certificate.reference()? != reference
         || revision(&certificate.generation)? > guard.root.generation
     {
         return Err(invalid());
@@ -1499,7 +1500,7 @@ async fn load_key_authority(
             facet: certificate.facet.name(),
             holder: None,
         },
-        &sized::<32>(&root.authority_signing_key)?,
+        &sortsys_zerotrust::crypto::signing_public_key(&root.authority_signing_key)?,
     )?;
     Ok(certificate)
 }
@@ -1510,10 +1511,10 @@ pub(super) async fn key_authority_for_box(
     area: &DomainRecord,
     envelope: &SealedBox,
 ) -> RpcResult<Option<KeyAuthority>> {
-    let Some(signature) = envelope.author.strip_prefix("delegate:") else {
+    let Some(reference) = envelope.author.strip_prefix("delegate:") else {
         return Ok(None);
     };
-    let certificate = load_key_authority(transaction, guard, signature).await?;
+    let certificate = load_key_authority(transaction, guard, reference).await?;
     if certificate.scope != area.scope || certificate.facet != area.facet {
         return Err(invalid());
     }
@@ -1726,9 +1727,9 @@ async fn put_domain_in_transaction(
         {
             return Err(forbidden());
         }
-        sized::<32>(&origin.capability.creator.signing_key)?.to_vec()
+        sortsys_zerotrust::crypto::signing_public_key(&origin.capability.creator.signing_key)?.to_vec()
     } else if let Some(certificate) = &input.key_authority {
-        sized::<32>(&certificate.holder.signing_key)?.to_vec()
+        sortsys_zerotrust::crypto::signing_public_key(&certificate.holder.signing_key)?.to_vec()
     } else {
         guard.authority.clone()
     };
@@ -1949,7 +1950,7 @@ async fn grant_key_in_transaction(context: &mut MetadataContext, input: KeyGrant
         validate_key_authority_actor(context, certificate).await?;
         (
             certificate.author()?,
-            sized::<32>(&certificate.holder.signing_key)?.to_vec(),
+            sortsys_zerotrust::crypto::signing_public_key(&certificate.holder.signing_key)?.to_vec(),
         )
     } else {
         admin(&context.auth)?;
@@ -2309,10 +2310,10 @@ mod key_authority_tests {
     use super::*;
 
     #[test]
-    fn opaque_signature_and_holder_ids_always_have_valid_metadata_prefixes() {
+    fn opaque_reference_and_holder_ids_always_have_valid_metadata_prefixes() {
         for byte in 0..=u8::MAX {
-            let signature = super::super::super::crypto::encode(&[byte; 64]);
-            key_authority_record(&signature).validate().unwrap();
+            let reference = super::super::super::crypto::encode(&[byte; 32]);
+            key_authority_record(&reference).validate().unwrap();
             key_authority_holder_key(
                 "1",
                 &format!("user:{byte:x}"),

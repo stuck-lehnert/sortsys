@@ -302,7 +302,7 @@ pub(super) async fn save(
     if state.revision != envelope.revision
         || state.packet_signature != envelope.signature
         || state.author.user != context.security.subject
-        || super::crypto::sized::<32>(&state.author.signing_key)?.as_slice()
+        || sortsys_zerotrust::crypto::signing_public_key(&state.author.signing_key)?.as_slice()
             != context.security.signing_key
     {
         return Err(forbidden());

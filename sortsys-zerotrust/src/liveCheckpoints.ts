@@ -1,3 +1,4 @@
+import type { SigningPrivateKey, SigningPublicKey } from "./signing";
 import {
   frame,
   identifier,
@@ -168,7 +169,7 @@ export function liveCheckpointFrame(
 
 export async function signLiveCheckpoint(
   input: Omit<LiveCheckpoint, "format" | "signature">,
-  key: CryptoKey,
+  key: SigningPrivateKey,
 ): Promise<LiveCheckpoint> {
   const format = checkpointFormat(input.replay, input.content);
   const value: Omit<LiveCheckpoint, "signature"> = { ...input, format };
@@ -181,7 +182,7 @@ export async function signLiveCheckpoint(
 export async function verifyLiveCheckpoint(
   input: unknown,
   expected: DocumentChannel & { tenant: string },
-  key: CryptoKey,
+  key: SigningPublicKey,
 ) {
   const value = liveCheckpoint(input);
   if (

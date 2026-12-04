@@ -425,7 +425,7 @@ export type QueryInputs = {
   "zerotrust.invitations.list": void;
   "zerotrust.keyAuthorities.forArea": { scope: string, facet: Facet, holder?: string, };
   "zerotrust.keyAuthorities.forAreas": { areas: Array<KeyAuthorityAreaInput>, };
-  "zerotrust.keyAuthorities.get": { signature: string, };
+  "zerotrust.keyAuthorities.get": { reference: string, };
   "zerotrust.keys.get": { domain: string, generation: string, };
   "zerotrust.keys.history": { domain: string, generations: Array<string>, prepared?: PreparedView, };
   "zerotrust.keys.inspect": { keys: Array<KeyRecipientInput>, };

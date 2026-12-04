@@ -150,12 +150,16 @@ einrichten.
 
 Der Draft verwendet AES-256-GCM über Web Crypto für Datenblöcke und AES-KW für
 deren Datenschlüssel. HPKE schützt Schlüsselpakete mit ML-KEM-1024,
-HKDF-SHA-384 und AES-256-GCM. Das frühere X25519-Paketformat wird nicht
-akzeptiert. Signaturen, Passwortanmeldung und WebAuthn sind damit noch nicht
-auf Post-Quanten-Kryptografie umgestellt. Jede unveränderliche Blockversion
-erhält einen frischen Datenschlüssel; Nonces dürfen unter demselben Schlüssel
-nie wiederverwendet werden. Mandant, Objekt, Inhaltsbereich, Version und
-Schlüsselgeneration werden authentifiziert eingebunden.
+HKDF-SHA-384 und AES-256-GCM. Identitäten, Freigaben und verschlüsselte
+Anwendungsdaten werden mit ML-DSA-87 signiert. Browser und API akzeptieren
+weder das frühere X25519-Paketformat noch klassische Anwendungssignaturen.
+Passwortanmeldung, WebAuthn und Transportverschlüsselung werden durch diese
+Änderung nicht auf Post-Quanten-Kryptografie umgestellt.
+
+Jede unveränderliche Blockversion erhält einen frischen Datenschlüssel;
+Nonces dürfen unter demselben Schlüssel nie wiederverwendet werden. Mandant,
+Objekt, Inhaltsbereich, Version und Schlüsselgeneration werden authentifiziert
+eingebunden.
 
 Nachrichtenformate und Größenlimits stehen im
 [gemeinsamen Framework](../sortsys-zerotrust/README.md). Dessen allgemeiner
@@ -164,32 +168,24 @@ Anwendung ergänzt ihre Inhaltsbereiche und Fachregeln über
 `@sortsys/zerotrust/sortsys` beziehungsweise ihre API-Adapter. Die Tests
 vergleichen browserseitig erzeugte Nachrichten mit der API; eine unabhängige
 kryptografische Prüfung ersetzen sie nicht. HPKE ist in
-[RFC 9180](https://www.rfc-editor.org/rfc/rfc9180.html) beschrieben; die
-[libsodium-Dokumentation](https://doc.libsodium.org/public-key_cryptography/public-key_signatures)
-erklärt die Trennung von Signaturen und authentifizierter Verschlüsselung.
+[RFC 9180](https://www.rfc-editor.org/rfc/rfc9180.html) beschrieben, ML-DSA in
+[FIPS 204](https://doi.org/10.6028/NIST.FIPS.204).
 
 ## Anmeldung, Geräte und Wiederherstellung
 
-Heute erhält `auth.login` das Passwort im Klartext innerhalb der TLS-Verbindung.
-Ein daraus abgeleiteter Verschlüsselungsschlüssel wäre damit auch für die API
-berechenbar. Dieser Anmeldeweg darf bei einem Ein-Passwort-Modell für geschützte
-Konten nicht bestehen bleiben.
+Der Draft verwendet [OPAQUE](https://www.rfc-editor.org/rfc/rfc9807.html) für
+die Passwortanmeldung. Der Browser schützt einen zufälligen Kontoschlüssel mit
+dem lokalen Export-Schlüssel von OPAQUE. Der Kontoschlüssel schützt die privaten
+Identitäts- und Wiederherstellungsdaten. Die API erhält weder das Passwort noch
+den Export-Schlüssel. MFA, gemeinsame Versuchslimits und Sitzungswiderruf
+gelten weiterhin. Die eingesetzte OPAQUE-Suite mit Ristretto255 ist nicht
+postquantenfest. Auch ein kompromittierter Authentifizierungsserver kann
+weiterhin Passwortangriffe ermöglichen.
 
-Vorgesehen ist OPAQUE für die Passwortanmeldung. Der Client verwendet dessen nur
-clientseitig verfügbaren Export-Schlüssel zur Absicherung eines zufälligen
-Kontoschlüssels. Dieser schützt private Identitäts- und Wiederherstellungsdaten.
-Die API erhält das Passwort und den Export-Schlüssel nicht. JWT-Sitzungen, MFA,
-gemeinsame Versuchslimits und Sitzungswiderruf bleiben zusätzliche Prüfungen.
-OPAQUE ersetzt keine ausreichende Passwortstärke: Ein kompromittierter
-Authentifizierungsserver kann weiterhin Passwortangriffe ermöglichen. Maßgeblich
-sind [RFC 9807](https://www.rfc-editor.org/rfc/rfc9807.html) und eine geprüfte,
-zwischen Rust und Browser interoperable Implementierung.
-
-Registrierung, Passwortänderung und Wiederherstellung dürfen ebenfalls keinen
-Klartext-Passwortweg zur API verwenden. Bestehende Konten benötigen eine
-ausdrückliche Einrichtung des neuen Verfahrens; ein alter Bcrypt-Hash lässt sich
-nicht in eine OPAQUE-Registrierung umwandeln. Zur Einrichtung empfiehlt sich ein
-neues Passwort, das bisher nicht an die API übermittelt wurde.
+Auch bei Registrierung, Passwortänderung und Wiederherstellung darf das Passwort
+nicht an die API übermittelt werden. Ein Bcrypt-Hash aus dem PostgreSQL-Import
+lässt sich nicht in einen OPAQUE-Eintrag umwandeln; das Passwort muss neu
+eingerichtet werden.
 
 Ein neues Gerät öffnet nach OPAQUE-Anmeldung und den geltenden MFA-Prüfungen den
 verschlüsselten Kontospeicher. Mit der dort bestätigten Benutzeridentität wird

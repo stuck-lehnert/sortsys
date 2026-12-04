@@ -6,6 +6,7 @@ import {
   bytes,
   InvalidProtectedData,
   randomSecret,
+  SIGNATURE_BYTES,
   sized,
   unbase64,
 } from "../src/encoding";
@@ -323,7 +324,7 @@ test("the signed access state rejects stripping or substituting the recipient en
   ).rejects.toThrow(InvalidProtectedData);
   const changed = await objectKeyRecipientBinding(f.certifiedRecipient, {
     ...f.envelope,
-    signature: base64(new Uint8Array(64)),
+    signature: base64(new Uint8Array(SIGNATURE_BYTES)),
   });
   await expect(
     verifyResourceAccess(

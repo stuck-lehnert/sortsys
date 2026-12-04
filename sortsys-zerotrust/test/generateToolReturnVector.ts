@@ -11,6 +11,7 @@ import {
   resourceCommandBinding,
   signResourceAccess,
   signResourceCommand,
+  SIGNATURE_BYTES,
   TOOL_RETURN_PURPOSE,
 } from "../src/sortsys";
 import { creationFixture } from "./support/creationFixture";
@@ -40,13 +41,13 @@ const active = await signResourceAccess({
   ...fields,
   revision: "7",
   active: true,
-  packetSignature: base64(new Uint8Array(64).fill(1)),
+  packetSignature: base64(new Uint8Array(SIGNATURE_BYTES).fill(1)),
 }, fixture.creator.signingKey.privateKey);
 const closed = await signResourceAccess({
   ...fields,
   revision: "8",
   active: false,
-  packetSignature: base64(new Uint8Array(64).fill(2)),
+  packetSignature: base64(new Uint8Array(SIGNATURE_BYTES).fill(2)),
 }, fixture.creator.signingKey.privateKey);
 const returned = await signResourceCommand({
   tenant: origin.tenant,

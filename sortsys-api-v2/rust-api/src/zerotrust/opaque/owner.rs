@@ -212,7 +212,7 @@ async fn finish(
         &tenant,
         &subject,
         &sized::<HPKE_PUBLIC_KEY_BYTES>(&input.vault.encryption_key)?,
-        &sized::<32>(&input.vault.signing_key)?,
+        &sortsys_zerotrust::crypto::signing_public_key(&input.vault.signing_key)?,
     )?;
     if let Some(context) = &input.setup.authority.context {
         super::super::bootstrap::validate_context(context)?;
@@ -228,7 +228,7 @@ async fn finish(
         locale: input.locale.clone(),
     };
     verify(
-        &sized::<32>(&input.vault.signing_key)?,
+        &sortsys_zerotrust::crypto::signing_public_key(&input.vault.signing_key)?,
         &input.proof,
         &binding.frame()?,
     )?;

@@ -115,7 +115,7 @@ mod tests {
         crypto::encode,
         wire::{Effect, Facet, Rule},
     };
-    use ed25519_dalek::{Signer, SigningKey};
+    use ml_dsa::{Keypair, MlDsa87, Signer, SigningKey};
 
     #[test]
     fn retirement_requires_explicit_permission_across_the_case() {
@@ -161,8 +161,8 @@ mod tests {
 
     #[test]
     fn retirement_signature_binds_the_epoch_and_exact_reference() {
-        let signer = SigningKey::from_bytes(&[17; 32]);
-        let key = signer.verifying_key();
+        let signer = SigningKey::<MlDsa87>::from_seed(&[17; 32].into());
+        let key = signer.verifying_key().encode();
         let mut command = RemoveOffer {
             tenant: "retire-test".into(),
             author: "user:2".into(),
@@ -173,11 +173,17 @@ mod tests {
             expected_reference: "ab".repeat(32),
             signature: String::new(),
         };
-        command.signature = encode(&signer.sign(&command.frame().unwrap()).to_bytes());
+        command.signature = encode(
+            &signer
+                .try_sign(&command.frame().unwrap())
+                .unwrap()
+                .encode()
+                .as_slice(),
+        );
 
         let verify_command = |command: &RemoveOffer| {
             let message = command.frame()?;
-            verify(key.as_bytes(), &command.signature, &message)
+            verify(key.as_slice(), &command.signature, &message)
         };
         verify_command(&command).unwrap();
 

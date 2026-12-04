@@ -1,3 +1,4 @@
+import type { SigningPublicKey } from "./signing";
 import { boxFrame, boxPacketFrame, sealedBox, type SealedBox } from "./boxes";
 import {
   creationAuthor,
@@ -60,7 +61,7 @@ export async function verifyDomainProof(
     facet: Facet;
     generation: string;
   },
-  authority: (generation: string) => CryptoKey,
+  authority: (generation: string) => SigningPublicKey,
 ): Promise<DomainProof> {
   const hasCreation =
     input !== null &&

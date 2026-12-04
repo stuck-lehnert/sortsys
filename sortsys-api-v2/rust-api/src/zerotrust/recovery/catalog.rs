@@ -75,7 +75,7 @@ pub(super) async fn protect_published_pages(
         "recovery-catalog-pages-{}",
         revision(&authority.generation)?
     );
-    let signer = sized::<32>(&authority.authority_signing_key)?;
+    let signer = sortsys_zerotrust::crypto::signing_public_key(&authority.authority_signing_key)?;
     let mut after = None;
     loop {
         let page = transaction.scan::<CatalogPage>(&collection, after).await?;
@@ -129,7 +129,7 @@ async fn authorize(
         return Err(conflict());
     }
     verify(
-        &sized::<32>(&root.profile.authority.recovery_signing_key)?,
+        &sortsys_zerotrust::crypto::signing_public_key(&root.profile.authority.recovery_signing_key)?,
         proof,
         &message,
     )?;

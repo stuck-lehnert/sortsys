@@ -1,5 +1,8 @@
+import type { SigningPrivateKey, SigningPublicKey } from "../signing";
 import { HPKE_PUBLIC_KEY_BYTES } from "../hpke";
 import {
+  SIGNATURE_BYTES,
+  SIGNING_PUBLIC_KEY_BYTES,
   frame,
   identifier,
   InvalidProtectedData,
@@ -35,8 +38,8 @@ export function authorityFrame(
   identifier(input.tenant);
   revision(input.generation);
   sized(input.recoveryEncryptionKey, HPKE_PUBLIC_KEY_BYTES);
-  sized(input.recoverySigningKey, 32);
-  sized(input.authoritySigningKey, 32);
+  sized(input.recoverySigningKey, SIGNING_PUBLIC_KEY_BYTES);
+  sized(input.authoritySigningKey, SIGNING_PUBLIC_KEY_BYTES);
   const fields = [
     input.tenant,
     input.generation,
@@ -54,7 +57,7 @@ export function authorityFrame(
 
 export async function certifyAuthority(
   input: Omit<AuthorityCertificate, "signature">,
-  recoveryKey: CryptoKey,
+  recoveryKey: SigningPrivateKey,
 ): Promise<AuthorityCertificate> {
   return {
     ...input,
@@ -90,7 +93,7 @@ export function authorityCertificate(input: unknown): AuthorityCertificate {
     ...(withContext ? ["context"] : []),
   ]) as AuthorityCertificate;
   authorityFrame(obj);
-  sized(obj.signature, 64);
+  sized(obj.signature, SIGNATURE_BYTES);
   return { ...obj };
 }
 
@@ -119,7 +122,7 @@ export function identityCertificate(input: unknown): IdentityCertificate {
     ]),
   } as IdentityCertificate;
   validateIdentityCertificateFields(value);
-  sized(value.signature, 64);
+  sized(value.signature, SIGNATURE_BYTES);
   return value;
 }
 
@@ -130,8 +133,8 @@ function validateIdentityCertificateFields(
   identifier(input.user);
   revision(input.generation);
   sized(input.encryptionKey, HPKE_PUBLIC_KEY_BYTES);
-  sized(input.signingKey, 32);
-  if (input.previousSignature !== undefined) sized(input.previousSignature, 64);
+  sized(input.signingKey, SIGNING_PUBLIC_KEY_BYTES);
+  if (input.previousSignature !== undefined) sized(input.previousSignature, SIGNATURE_BYTES);
 }
 
 export function identityCertificateFrame(
@@ -168,7 +171,7 @@ export async function verifyIdentityCertificate(
     generation?: string;
     keys?: Pick<IdentityCertificate, "encryptionKey" | "signingKey">;
   },
-  authority: (generation: string) => CryptoKey,
+  authority: (generation: string) => SigningPublicKey,
 ): Promise<IdentityCertificate> {
   const certificate = identityCertificate(input);
   if (
@@ -204,7 +207,7 @@ export function identityCertificateHeads(
 export async function verifyIdentityCertificateHistory(
   input: readonly unknown[],
   tenant: string,
-  authority: (generation: string) => CryptoKey,
+  authority: (generation: string) => SigningPublicKey,
 ) {
   const certificates: IdentityCertificate[] = [];
   for (const value of input) {
@@ -269,7 +272,7 @@ function checkedIdentityCertificateHeads(
 
 export async function certifyIdentity(
   input: Omit<IdentityCertificate, "signature">,
-  authority: CryptoKey,
+  authority: SigningPrivateKey,
 ): Promise<IdentityCertificate> {
   return {
     ...input,

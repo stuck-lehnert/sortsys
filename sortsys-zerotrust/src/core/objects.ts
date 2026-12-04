@@ -1,4 +1,6 @@
+import type { SigningPrivateKey, SigningPublicKey } from "../signing";
 import {
+  SIGNATURE_BYTES,
   base64,
   base64ByteLength,
   digest,
@@ -54,7 +56,7 @@ export type ObjectShareContext = {
 };
 
 /** Already certified for the expected author; not yet checked on this object. */
-type ObjectSigningKeys = CryptoKey | { candidates: readonly CryptoKey[] };
+type ObjectSigningKeys = SigningPublicKey | { candidates: readonly SigningPublicKey[] };
 
 const contextKeys = [
   "tenant",
@@ -131,7 +133,7 @@ export function createObjectCodec<const F extends string>(
     }
     validateBase64Size(obj.nonce, 12);
     validateBase64Size(obj.wrappedKey, 40);
-    validateBase64Size(obj.signature, 64);
+    validateBase64Size(obj.signature, SIGNATURE_BYTES);
     const ciphertextLength = base64ByteLength(
       obj.ciphertext,
       MAX_CONTENT_BYTES + 16,
@@ -149,7 +151,7 @@ export function createObjectCodec<const F extends string>(
     context: ObjectContext<F>,
     plaintext: Uint8Array<ArrayBuffer>,
     key: CryptoKey,
-    author: CryptoKey,
+    author: SigningPrivateKey,
   ): Promise<EncryptedObject<F>> {
     return sealObject(context, plaintext, key, author, "sortsys-object-v1");
   }
@@ -159,7 +161,7 @@ export function createObjectCodec<const F extends string>(
   async function encryptTombstone(
     context: ObjectContext<F>,
     key: CryptoKey,
-    author: CryptoKey,
+    author: SigningPrivateKey,
   ): Promise<EncryptedObject<F>> {
     return sealObject(
       context,
@@ -173,7 +175,7 @@ export function createObjectCodec<const F extends string>(
     input: ObjectContext<F>,
     plaintext: Uint8Array<ArrayBuffer>,
     key: CryptoKey,
-    author: CryptoKey,
+    author: SigningPrivateKey,
     format: EncryptedObject<F>["format"],
   ): Promise<EncryptedObject<F>> {
     if (plaintext.length > MAX_CONTENT_BYTES) throw new InvalidProtectedData();
@@ -263,7 +265,7 @@ export function createObjectCodec<const F extends string>(
   async function verifyObjectSignature(
     object: EncryptedObject<F>,
     author: ObjectSigningKeys,
-  ): Promise<CryptoKey> {
+  ): Promise<SigningPublicKey> {
     const keys = "candidates" in author ? author.candidates : [author];
     const message = objectFrame(object);
     if (keys.length !== 1)
@@ -329,10 +331,10 @@ export function createObjectCodec<const F extends string>(
     object: unknown;
     expected: ObjectContext<F>;
     wrappingKey: CryptoKey;
-    objectSigner: CryptoKey;
+    objectSigner: SigningPublicKey;
     share: ObjectShareContext;
     recipientKey: CryptoKey;
-    signingKey: CryptoKey;
+    signingKey: SigningPrivateKey;
   }): Promise<SealedBox> {
     let raw: Uint8Array<ArrayBuffer> | undefined;
     try {
@@ -365,11 +367,11 @@ export function createObjectCodec<const F extends string>(
   async function decryptSharedObject(input: {
     object: unknown;
     expected: ObjectContext<F>;
-    objectSigner: CryptoKey;
+    objectSigner: SigningPublicKey;
     envelope: unknown;
     share: ObjectShareContext;
     recipientKey: CryptoKey;
-    grantSigner: CryptoKey;
+    grantSigner: SigningPublicKey;
   }): Promise<Uint8Array<ArrayBuffer>> {
     let raw: Uint8Array<ArrayBuffer> | undefined;
     try {

@@ -237,7 +237,7 @@ mod tests {
         .unwrap();
         let checkpoint: LiveCheckpoint =
             serde_json::from_value(fixture["checkpoint"].clone()).unwrap();
-        let key = sized::<32>(fixture["publicKey"].as_str().unwrap()).unwrap();
+        let key = sortsys_zerotrust::crypto::signing_public_key(fixture["publicKey"].as_str().unwrap()).unwrap();
         assert_eq!(encode(&checkpoint.frame().unwrap()), fixture["frame"]);
         verify(&key, &checkpoint.signature, &checkpoint.frame().unwrap()).unwrap();
         let mut other_channel = checkpoint.clone();
@@ -261,7 +261,7 @@ mod tests {
         let vector = &fixture["replayVector"];
         let mut checkpoint: LiveCheckpoint =
             serde_json::from_value(vector["checkpoint"].clone()).unwrap();
-        let key = sized::<32>(vector["publicKey"].as_str().unwrap()).unwrap();
+        let key = sortsys_zerotrust::crypto::signing_public_key(vector["publicKey"].as_str().unwrap()).unwrap();
         assert_eq!(encode(&checkpoint.frame().unwrap()), vector["frame"]);
         verify(&key, &checkpoint.signature, &checkpoint.frame().unwrap()).unwrap();
 

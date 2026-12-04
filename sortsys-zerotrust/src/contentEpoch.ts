@@ -1,4 +1,6 @@
+import type { SigningPrivateKey, SigningPublicKey } from "./signing";
 import {
+  SIGNATURE_BYTES,
   frame,
   identifier,
   InvalidProtectedData,
@@ -86,7 +88,7 @@ export function contentEpochFrame(
 
 export async function signContentEpoch(
   input: Omit<ContentEpoch, "signature">,
-  key: CryptoKey,
+  key: SigningPrivateKey,
 ): Promise<ContentEpoch> {
   const value = contentEpoch({ ...input, signature: "" });
   return { ...value, signature: await sign(key, contentEpochFrame(value)) };
@@ -96,7 +98,7 @@ export async function contentEpochFingerprint(
   input: ContentEpoch,
 ): Promise<string> {
   const value = contentEpoch(input);
-  sized(value.signature, 64);
+  sized(value.signature, SIGNATURE_BYTES);
   return publicProofDigest(
     signedPacketFrame(contentEpochFrame(value), value.signature),
   );
@@ -110,7 +112,7 @@ export async function signContentReview(
   approval: ContentEpoch,
   operation: string,
   stamp: string,
-  key: CryptoKey,
+  key: SigningPrivateKey,
 ): Promise<ContentReview> {
   identifier(operation);
   sized(stamp, 32);
@@ -128,7 +130,7 @@ export async function verifyContentEpoch(
     authorityGeneration?: string;
     actor?: string;
   },
-  authority: (generation: string) => CryptoKey,
+  authority: (generation: string) => SigningPublicKey,
 ): Promise<ContentEpoch> {
   const value = contentEpoch(input);
   if (

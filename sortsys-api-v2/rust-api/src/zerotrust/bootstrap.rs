@@ -62,7 +62,7 @@ async fn verify_stored(
     {
         return Err(invalid());
     }
-    proof.verify(&sized::<32>(&authority.certificate.authority_signing_key)?)?;
+    proof.verify(&sortsys_zerotrust::crypto::signing_public_key(&authority.certificate.authority_signing_key)?)?;
     Ok(())
 }
 

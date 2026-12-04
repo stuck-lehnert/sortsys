@@ -118,7 +118,7 @@ impl ContentEpoch {
     }
 
     pub fn fingerprint(&self) -> Result<String> {
-        sized::<64>(&self.signature)?;
+        crate::crypto::signature_bytes(&self.signature)?;
         Ok(encode(&Sha256::digest(signed_packet_frame(
             &self.frame()?,
             &self.signature,
@@ -250,7 +250,7 @@ mod tests {
         let fixture = fixture();
         let epochs: Vec<ContentEpoch> = serde_json::from_value(fixture["epochs"].clone()).unwrap();
         for (index, epoch) in epochs.iter().enumerate() {
-            let authority = sized::<32>(
+            let authority = crate::crypto::signing_public_key(
                 fixture["authorities"][&epoch.authority_generation]
                     .as_str()
                     .unwrap(),

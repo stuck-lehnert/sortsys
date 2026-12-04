@@ -154,7 +154,7 @@ async fn member(
         .await?
         .ok_or_else(invalid)?;
     authority.certificate.verify()?;
-    certificate.verify(&super::sized::<32>(
+    certificate.verify(&sortsys_zerotrust::crypto::signing_public_key(
         &authority.certificate.authority_signing_key,
     )?)?;
     let stored = transaction

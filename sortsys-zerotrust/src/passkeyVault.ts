@@ -1,5 +1,7 @@
 import { HPKE_PUBLIC_KEY_BYTES } from "./hpke";
 import {
+  SIGNATURE_BYTES,
+  SIGNING_PUBLIC_KEY_BYTES,
   base64,
   digest,
   frame,
@@ -185,9 +187,9 @@ export function passkeyVault(input: unknown): PasskeyVault {
     throw new InvalidProtectedData();
   }
   sized(result.encryptionKey, HPKE_PUBLIC_KEY_BYTES);
-  sized(result.signingKey, 32);
+  sized(result.signingKey, SIGNING_PUBLIC_KEY_BYTES);
   sized(result.wrappedKey, 40);
-  sized(result.signature, 64);
+  sized(result.signature, SIGNATURE_BYTES);
   return result;
 }
 
@@ -267,7 +269,7 @@ export async function createPasskeyVault(
     wrappedKey: base64(
       await crypto.subtle.wrapKey("raw", dataKey, key, "AES-KW"),
     ),
-    signature: base64(new Uint8Array(64)),
+    signature: base64(new Uint8Array(SIGNATURE_BYTES)),
   });
   return {
     ...value,

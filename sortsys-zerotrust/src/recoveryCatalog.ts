@@ -1,3 +1,4 @@
+import type { SigningPrivateKey, SigningPublicKey } from "./signing";
 import { boxPacketFrame, openBox, sealBox, sealedBox, type SealedBox } from "./boxes";
 import {
   base64,
@@ -51,9 +52,9 @@ type Branch = {
 };
 type Node = Leaf | Branch;
 type Context = { tenant: string; generation: string };
-type Access = Context & {
+type Access<SigningKey> = Context & {
   encryptionKey: CryptoKey;
-  signingKey: CryptoKey;
+  signingKey: SigningKey;
   storage?: RecoveryCatalogStorage;
 };
 
@@ -115,7 +116,7 @@ function branch(height: number, children: Child[]): Branch {
 async function sealNode(
   node: Node,
   object: string,
-  access: Access,
+  access: Access<SigningPrivateKey>,
 ): Promise<SealedBox> {
   access.storage?.signal?.throwIfAborted();
   const plaintext = bytes(JSON.stringify(node));
@@ -140,7 +141,7 @@ async function sealNode(
  * Input keys must be ordered by their ASCII (domain, generation) strings. */
 export async function createRecoveryCatalog(
   input: Iterable<RecoveryCatalogKey> | AsyncIterable<RecoveryCatalogKey>,
-  access: Access,
+  access: Access<SigningPrivateKey>,
 ): Promise<SealedBox> {
   const levels: Child[][] = [];
   let leaf: RecoveryCatalogKey[] = [];
@@ -212,7 +213,7 @@ export async function createRecoveryCatalog(
  * using it to authorize a transition. No data is decrypted by storage. */
 export async function* readRecoveryCatalog(
   root: SealedBox,
-  access: Access,
+  access: Access<SigningPublicKey>,
 ): AsyncGenerator<RecoveryCatalogKey> {
   const { storage, generation } = access;
   let previous = "";

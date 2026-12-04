@@ -1,4 +1,6 @@
+import type { SigningPrivateKey, SigningPublicKey } from "./signing";
 import {
+  SIGNATURE_BYTES,
   frame,
   identifier,
   record,
@@ -81,7 +83,7 @@ export function initializationSourceFrame(
   ])
     identifier(value);
   revision(input.generation);
-  sized(input.objectSignature, 64);
+  sized(input.objectSignature, SIGNATURE_BYTES);
   const fields = [
     input.tenant,
     input.context,
@@ -91,7 +93,7 @@ export function initializationSourceFrame(
     input.objectSignature,
   ];
   if (input.sourceSignature !== undefined) {
-    sized(input.sourceSignature, 64);
+    sized(input.sourceSignature, SIGNATURE_BYTES);
     fields.push(input.sourceSignature);
     return frame("sortsys/initialization-source-complete/v1", fields);
   }
@@ -100,7 +102,7 @@ export function initializationSourceFrame(
 
 export async function signInitializationSource(
   input: Omit<InitializationSourceProof, "signature">,
-  authority: CryptoKey,
+  authority: SigningPrivateKey,
 ): Promise<InitializationSourceProof> {
   return {
     ...input,
@@ -113,7 +115,7 @@ export async function verifyInitializationSource(
   expected: {
     tenant: string;
     context: string;
-    authority(generation: string): CryptoKey;
+    authority(generation: string): SigningPublicKey;
   },
 ): Promise<InitializationSourceProof> {
   const withSource =

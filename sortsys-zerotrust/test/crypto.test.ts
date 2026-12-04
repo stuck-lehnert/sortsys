@@ -2,8 +2,29 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { areaKey, base64, bytes, createIdentity, createRecoveryPhrase, decryptObject, encryptObject, fingerprint, frame, importSigningKey, InvalidProtectedData, normalizeRecoveryPhrase, openBox, publicIdentity, randomSecret, recoveryIdentity, sealBox, unbase64, utf8, verify } from "../src/sortsys";
 import type { BoxContext, ObjectContext } from "../src/sortsys";
 import { hpke } from "../src/identity";
+import { sign, SigningPublicKey } from "../src/signing";
 
 const object: ObjectContext = { tenant: "test", scope: "project:123", facet: "calculation", object: "line:456", revision: "1", generation: "1", policyVersion: "1", author: "user:1" };
+
+test("application signatures accept ML-DSA-87 only", async () => {
+  const identity = await createIdentity();
+  const message = bytes("sortsys signing suite");
+  const encoded = (await publicIdentity(identity)).signingKey;
+  const key = await importSigningKey(encoded);
+  const signature = await sign(identity.signingKey.privateKey, message);
+
+  expect(unbase64(encoded).byteLength).toBe(2592);
+  expect(unbase64(signature).byteLength).toBe(4627);
+  await expect(verify(key, signature, message)).resolves.toBeUndefined();
+  await expect(verify(key, signature, bytes("different message"))).rejects.toBeInstanceOf(InvalidProtectedData);
+
+  const oldKeys = await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]);
+  const oldKey = base64(new Uint8Array(await crypto.subtle.exportKey("raw", oldKeys.publicKey)));
+  const oldSignature = base64(new Uint8Array(await crypto.subtle.sign("Ed25519", oldKeys.privateKey, message)));
+
+  await expect(importSigningKey(oldKey)).rejects.toBeInstanceOf(InvalidProtectedData);
+  await expect(verify(key, oldSignature, message)).rejects.toBeInstanceOf(InvalidProtectedData);
+});
 
 describe("protected objects", () => {
   test("native payload round-trip, independent prices and measure keys", async () => {
@@ -81,19 +102,8 @@ describe("protected objects", () => {
       area,
       identity.signingKey.privateKey,
     );
-    const verify = crypto.subtle.verify;
-    const decrypt = crypto.subtle.decrypt;
-    let signatureChecks = 0;
-    let decryptions = 0;
-
-    crypto.subtle.verify = (...args) => {
-      signatureChecks++;
-      return verify.apply(crypto.subtle, args);
-    };
-    crypto.subtle.decrypt = (...args) => {
-      decryptions++;
-      return decrypt.apply(crypto.subtle, args);
-    };
+    const checks = spyOn(SigningPublicKey.prototype, "verify");
+    const decryptions = spyOn(crypto.subtle, "decrypt");
 
     try {
       const results = await Promise.all([
@@ -101,8 +111,8 @@ describe("protected objects", () => {
         decryptObject({ ...encrypted }, object, area, { candidates: [signer] }),
       ]);
       expect(results).toEqual([plain, plain]);
-      expect(signatureChecks).toBe(1);
-      expect(decryptions).toBe(2);
+      expect(checks).toHaveBeenCalledTimes(1);
+      expect(decryptions).toHaveBeenCalledTimes(2);
 
       const tampered = unbase64(encrypted.ciphertext);
       tampered[0] = tampered[0]! ^ 1;
@@ -110,8 +120,8 @@ describe("protected objects", () => {
       await expect(
         decryptObject(changed, object, area, signer),
       ).rejects.toBeInstanceOf(InvalidProtectedData);
-      expect(signatureChecks).toBe(2);
-      expect(decryptions).toBe(2);
+      expect(checks).toHaveBeenCalledTimes(2);
+      expect(decryptions).toHaveBeenCalledTimes(2);
 
       const otherSigner = (await createIdentity()).signingKey.publicKey;
       const differentContext = { ...object, generation: "2" };
@@ -126,11 +136,11 @@ describe("protected objects", () => {
       ).rejects.toBeInstanceOf(InvalidProtectedData);
 
       expect(await decryptObject(encrypted, object, area, signer)).toEqual(plain);
-      expect(signatureChecks).toBe(3);
-      expect(decryptions).toBe(3);
+      expect(checks).toHaveBeenCalledTimes(3);
+      expect(decryptions).toHaveBeenCalledTimes(3);
     } finally {
-      crypto.subtle.verify = verify;
-      crypto.subtle.decrypt = decrypt;
+      checks.mockRestore();
+      decryptions.mockRestore();
     }
   });
 });
@@ -169,7 +179,7 @@ describe("public-key envelopes", () => {
       sender.signingKey.privateKey,
     );
 
-    const checks = spyOn(crypto.subtle, "verify");
+    const checks = spyOn(SigningPublicKey.prototype, "verify");
     const openings = spyOn(hpke, "open");
     const open = (
       packet = encrypted,
@@ -258,6 +268,6 @@ test("wire encoding rejects noncanonical base64 and frames are unambiguous", asy
   const identity = await createIdentity();
   const pub = await publicIdentity(identity);
   expect(await fingerprint(pub)).toHaveLength(43);
-  const signature = base64(await crypto.subtle.sign("Ed25519", identity.signingKey.privateKey, bytes("message")));
+  const signature = await sign(identity.signingKey.privateKey, bytes("message"));
   await verify(await importSigningKey(pub.signingKey), signature, bytes("message"));
 });

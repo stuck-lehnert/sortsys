@@ -162,7 +162,7 @@ impl MemberChange {
         }
         revision(&self.generation)?;
         sized::<32>(&self.expected)?;
-        sized::<64>(&self.packet_signature)?;
+        sortsys_zerotrust::crypto::signature_bytes(&self.packet_signature)?;
         micros(&self.at_micros)?;
         let action = match self.action {
             MemberAction::Activate => "activate",
@@ -273,6 +273,7 @@ pub(super) fn register_contract(builder: ProcedureRegistryBuilder) -> ProcedureR
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sortsys_zerotrust::crypto::SIGNATURE_BYTES;
 
     fn request() -> MemberCreation {
         MemberCreation {
@@ -321,7 +322,7 @@ mod tests {
             request_id: "request:rename".into(),
             expected: encode(&[0; 32]),
             at_micros: "123456789".into(),
-            packet_signature: encode(&[0; 64]),
+            packet_signature: encode(&[0; SIGNATURE_BYTES]),
             permissions: None,
             proof: String::new(),
         }

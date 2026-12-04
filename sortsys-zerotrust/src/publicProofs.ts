@@ -1,6 +1,7 @@
+import type { SigningPublicKey } from "./signing";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { readCachedPromise } from "./core/boundedPromiseCache";
-import { base64, digest, validateBase64Size } from "./encoding";
+import { SIGNATURE_BYTES, base64, digest, validateBase64Size } from "./encoding";
 import { verify } from "./identity";
 
 const SMALL_PUBLIC_FRAME = 64 * 1024;
@@ -23,7 +24,7 @@ export function createPublicProofVerifier(options: { capacity?: number } = {}) {
   const capacity = options.capacity ?? DEFAULT_CAPACITY;
   if (!Number.isSafeInteger(capacity) || capacity < 0 || capacity > 16384)
     throw new RangeError("Invalid public proof cache capacity");
-  const keys = new WeakMap<CryptoKey, string>();
+  const keys = new WeakMap<SigningPublicKey, string>();
   const verified = new Map<string, Promise<void>>();
   let nextKey = 0n;
   return {
@@ -31,11 +32,11 @@ export function createPublicProofVerifier(options: { capacity?: number } = {}) {
       verified.clear();
     },
     async verify(
-      key: CryptoKey,
+      key: SigningPublicKey,
       signature: string,
       message: Uint8Array<ArrayBuffer>,
     ): Promise<void> {
-      validateBase64Size(signature, 64);
+      validateBase64Size(signature, SIGNATURE_BYTES);
       if (capacity === 0 || message.byteLength > SMALL_PUBLIC_FRAME)
         return verify(key, signature, message);
       let keyId = keys.get(key);

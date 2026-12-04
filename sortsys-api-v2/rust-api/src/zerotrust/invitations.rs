@@ -77,7 +77,7 @@ impl Claim {
         }
         revision(&self.revision)?;
         sized::<HPKE_PUBLIC_KEY_BYTES>(&self.encryption_key)?;
-        sized::<32>(&self.signing_key)?;
+        sortsys_zerotrust::crypto::signing_public_key(&self.signing_key)?;
         sized::<32>(&self.confirmation)?;
         Ok(frame(
             "sortsys/invitation-claim/v1",
@@ -94,7 +94,7 @@ impl Claim {
         ))
     }
     pub(super) fn hash(&self, invitation: &Invitation) -> RpcResult<String> {
-        sized::<64>(&self.proof)?;
+        sortsys_zerotrust::crypto::signature_bytes(&self.proof)?;
         Ok(encode(&Sha256::digest(frame(
             "sortsys/invitation-claim-hash/v1",
             &[

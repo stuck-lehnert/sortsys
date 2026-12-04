@@ -15,6 +15,8 @@ import {
   verify,
   verifyStockDeletion,
   verifyStockReferences,
+  type SigningPrivateKey,
+  type SigningPublicKey,
 } from "@sortsys/zerotrust/sortsys";
 import type {
   EncryptedObject,
@@ -84,7 +86,7 @@ export async function stockPacket(
   envelope: EncryptedObject,
   value: unknown,
   generation: string,
-  signingKey: CryptoKey,
+  signingKey: SigningPrivateKey,
 ) {
   return signStockReferences(
     {
@@ -122,7 +124,7 @@ export async function checkStockObjects(
   const selected = objects.filter((object) =>
     stockKind(object.envelope.object),
   );
-  const signingKeys = new Map<string, Promise<CryptoKey>>(),
+  const signingKeys = new Map<string, Promise<SigningPublicKey>>(),
     checked: { object: Opened; state: StockState }[] = [];
   const signingKey: ProofSigner = (author, generation, signature, message) => {
     const id = JSON.stringify([author, generation, signature]);

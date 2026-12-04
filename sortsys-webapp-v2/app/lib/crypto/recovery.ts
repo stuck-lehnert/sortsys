@@ -22,6 +22,7 @@ import {
   recoveryAccountFrame,
   recoveryMemberFrame,
   existingRecoveryAccount,
+  type SigningPrivateKey,
 } from "@sortsys/zerotrust/sortsys";
 import type {
   RecoveryPlan,
@@ -139,7 +140,7 @@ async function currentRecoveryAdministrator(
   client: Client,
   tenant: string,
   generation: string,
-  key: CryptoKey,
+  key: SigningPrivateKey,
 ): Promise<ExistingRecoveryAccount> {
   const nonce = base64(randomSecret());
   const [reply, error] = await client.mutate("zerotrust.recovery.account", {
@@ -158,7 +159,7 @@ async function currentRecoveryMember(
   tenant: string,
   generation: string,
   username: string,
-  key: CryptoKey,
+  key: SigningPrivateKey,
 ): Promise<ExistingRecoveryAccount> {
   const nonce = base64(randomSecret());
   const [reply, error] = await client.mutate("zerotrust.recovery.member", {

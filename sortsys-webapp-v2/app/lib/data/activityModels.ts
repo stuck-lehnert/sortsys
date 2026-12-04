@@ -2,6 +2,7 @@ import {
   absenceDomain,
   InvalidProtectedData,
   TOMBSTONE_FORMAT,
+  type SigningPublicKey,
 } from "@sortsys/zerotrust/sortsys";
 import {
   CONTACT_COLLECTION,
@@ -200,7 +201,7 @@ export async function activitySources(
   area: Collection,
   object: OpenedObject,
   tenant: string,
-  authority: (generation: string) => CryptoKey,
+  authority: (generation: string) => SigningPublicKey,
 ): Promise<readonly RowSource[]> {
   if (object.envelope.format === TOMBSTONE_FORMAT) return [];
   const document = openDataDocument(activityModel(area), area, object, true);

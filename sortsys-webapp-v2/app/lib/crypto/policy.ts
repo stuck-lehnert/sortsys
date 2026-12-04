@@ -6,6 +6,7 @@ import {
   verifyPolicy,
   type Policy,
   type SignedPolicy,
+  type SigningPrivateKey,
 } from "@sortsys/zerotrust/sortsys";
 import type { trustedHistory } from "./session";
 import type { PolicyPublication } from "../data/atomicWrites";
@@ -51,7 +52,7 @@ export async function verifyPolicySnapshot(
  * cannot be reused with another profile packet or another source snapshot. */
 export function preparePolicyPublication(
   client: Client,
-  context: PolicyContext & { authority: CryptoKey; author: string },
+  context: PolicyContext & { authority: SigningPrivateKey; author: string },
   previous: { permissions: Policy; signature: string },
   next: Policy,
 ): PolicyPublication {
@@ -112,7 +113,7 @@ export function preparePolicyPublication(
  * reply is safe to accept only when the exact signed replacement is readable. */
 export async function publishVerifiedPolicy(
   client: Client,
-  context: PolicyContext & { authority: CryptoKey },
+  context: PolicyContext & { authority: SigningPrivateKey },
   next: Policy,
 ) {
   context.live();

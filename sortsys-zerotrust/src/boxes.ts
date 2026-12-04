@@ -1,4 +1,6 @@
+import type { SigningPrivateKey, SigningPublicKey } from "./signing";
 import {
+  SIGNATURE_BYTES,
   base64,
   base64ByteLength,
   frame,
@@ -88,7 +90,7 @@ export function sealedBox(value: unknown): SealedBox {
   context(Object.fromEntries(contextKeys.map((key) => [key, obj[key]])));
   if (obj.format !== "sortsys-hpke-ml-kem-1024-v1") throw new InvalidProtectedData();
   validateBase64Size(obj.enc, HPKE_ENCAPSULATION_BYTES);
-  validateBase64Size(obj.signature, 64);
+  validateBase64Size(obj.signature, SIGNATURE_BYTES);
   if (base64ByteLength(obj.ciphertext, MAX_BYTES + 16) < 16)
     throw new InvalidProtectedData();
 
@@ -99,7 +101,7 @@ export async function sealBox(
   expected: BoxContext,
   plaintext: Uint8Array<ArrayBuffer>,
   recipient: CryptoKey,
-  author: CryptoKey,
+  author: SigningPrivateKey,
 ): Promise<SealedBox> {
   const ctx = context(expected);
   if (plaintext.length > MAX_BYTES) throw new InvalidProtectedData();
@@ -125,7 +127,7 @@ export async function openBox(
   input: unknown,
   expected: BoxContext,
   recipient: CryptoKey,
-  author: CryptoKey,
+  author: SigningPublicKey,
 ): Promise<Uint8Array<ArrayBuffer>> {
   try {
     const box = sealedBox(input);

@@ -1,4 +1,6 @@
+import type { SigningPrivateKey, SigningPublicKey } from "../signing";
 import {
+  SIGNATURE_BYTES,
   base64,
   frame,
   identifier,
@@ -88,7 +90,7 @@ export function createAdministrativeProfileCodec<
     for (const field of [value.tenant, value.subject, value.scope])
       identifier(field);
     revision(value.version);
-    sized(value.rootSignature as string, 64);
+    sized(value.rootSignature as string, SIGNATURE_BYTES);
     if (
       !allowedFacets.has(value.facet as string) ||
       !Array.isArray(value.actions) ||
@@ -167,7 +169,7 @@ export function createAdministrativeProfileCodec<
 
   async function signProfile(
     input: Omit<AdministrativeProfile<F>, "signature">,
-    key: CryptoKey,
+    key: SigningPrivateKey,
   ): Promise<AdministrativeProfile<F>> {
     const value = parse({ ...input, signature: "" });
     return { ...value, signature: await sign(key, profileFrame(value)) };
@@ -178,7 +180,7 @@ export function createAdministrativeProfileCodec<
     expected: {
       root: Policy<F, O>;
       signature: string;
-      authority: CryptoKey;
+      authority: SigningPublicKey;
       generation: string;
     },
   ): Promise<AdministrativeProfile<F>> {

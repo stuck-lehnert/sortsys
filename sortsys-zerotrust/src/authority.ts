@@ -1,5 +1,7 @@
+import type { SigningPrivateKey } from "./signing";
 import { HPKE_PUBLIC_KEY_BYTES } from "./hpke";
 import {
+  SIGNING_PUBLIC_KEY_BYTES,
   base64,
   frame,
   identifier,
@@ -40,7 +42,7 @@ export function serviceCertificateFrame(
   identifier(input.id);
   revision(input.generation);
   sized(input.encryptionKey, HPKE_PUBLIC_KEY_BYTES);
-  sized(input.signingKey, 32);
+  sized(input.signingKey, SIGNING_PUBLIC_KEY_BYTES);
   if (
     !input.scopes.length || input.scopes.length > 10000 ||
     !input.facets.length || input.facets.length > FACETS.length
@@ -64,7 +66,7 @@ export function serviceCertificateFrame(
 
 export async function certifyService(
   input: Omit<ServiceCertificate, "signature">,
-  authority: CryptoKey,
+  authority: SigningPrivateKey,
 ): Promise<ServiceCertificate> {
   return {
     ...input,

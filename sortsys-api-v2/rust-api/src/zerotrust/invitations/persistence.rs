@@ -96,7 +96,7 @@ pub(in crate::zerotrust) async fn registration_target(
     let row = stored(transaction, id).await?;
     row.live(&root.profile.authority.generation)?;
     verify(
-        &sized::<32>(&root.profile.authority.authority_signing_key)?,
+        &sortsys_zerotrust::crypto::signing_public_key(&root.profile.authority.authority_signing_key)?,
         &row.invitation.signature,
         &row.invitation.frame()?,
     )?;
@@ -366,7 +366,7 @@ async fn join(service: &AuthService, request: &RequestContext, input: Claim) -> 
         return Err(forbidden());
     }
     verify(
-        &sized::<32>(&input.signing_key)?,
+        &sortsys_zerotrust::crypto::signing_public_key(&input.signing_key)?,
         &input.proof,
         &input.frame(&row.invitation)?,
     )?;

@@ -32,6 +32,7 @@ import {
   decryptObject,
   type Policy,
 } from "../src/sortsys";
+import { SIGNATURE_BYTES, SIGNING_PUBLIC_KEY_BYTES } from "../src/encoding";
 import { creationFixture } from "./support/creationFixture";
 
 async function fixture() {
@@ -116,7 +117,7 @@ test("a resource state binds one exact ciphertext and its certified author", asy
   expect(verified).not.toBe(f.state);
   for (const changed of [
     { ...f.state, active: false },
-    { ...f.state, packetSignature: base64(new Uint8Array(64)) },
+    { ...f.state, packetSignature: base64(new Uint8Array(SIGNATURE_BYTES)) },
     { ...f.state, revision: "2" },
     { ...f.state, author: f.assignee },
     { ...f.state, binding: base64(new Uint8Array(32)) },
@@ -146,14 +147,14 @@ test("a command verification key is commit-bound and its signing seed stays sepa
     ...key, signingSeed: alternate.signingSeed,
   })).rejects.toThrow();
 
-  const commandBinding = await digest(sized(key.verificationKey, 32));
+  const commandBinding = await digest(sized(key.verificationKey, SIGNING_PUBLIC_KEY_BYTES));
   const bound = await signResourceAccess({ ...f.state, commandBinding }, f.creator.signingKey.privateKey);
   const { commandBinding: _, ...omitted } = bound;
   expect(JSON.stringify(bound)).not.toContain(key.signingSeed);
   await verifyResourceAccess(bound, f.expected, () => f.authorityKey.publicKey);
   for (const changed of [
     omitted,
-    { ...bound, commandBinding: await digest(sized(alternate.verificationKey, 32)) },
+    { ...bound, commandBinding: await digest(sized(alternate.verificationKey, SIGNING_PUBLIC_KEY_BYTES)) },
   ]) {
     await expect(verifyResourceAccess(changed, f.expected, () => f.authorityKey.publicKey)).rejects.toThrow();
   }
@@ -338,7 +339,7 @@ test("a later certified reader needs both a root intent and the authenticated ac
       revision: "7",
       binding: await creationResourceBinding(f.origin),
       active: true,
-      packetSignature: base64(new Uint8Array(64)),
+      packetSignature: base64(new Uint8Array(SIGNATURE_BYTES)),
       author: f.origin.capability.creator,
     },
     f.creator.signingKey.privateKey,

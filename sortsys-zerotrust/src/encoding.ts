@@ -1,3 +1,8 @@
+// FIPS 204 ML-DSA-87 wire lengths; private vaults store only the seed.
+export const SIGNING_PUBLIC_KEY_BYTES = 2592;
+export const SIGNATURE_BYTES = 4627;
+export const SIGNING_SEED_BYTES = 32;
+
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });
 const base64urlAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -158,7 +163,7 @@ export async function digest(value: BufferSource): Promise<string> {
 }
 
 export function signedPacketFrame(message: Uint8Array<ArrayBuffer>, signature: string): Uint8Array<ArrayBuffer> {
-  sized(signature, 64);
+  sized(signature, SIGNATURE_BYTES);
   return frame("sortsys/signed-packet/v1", [base64(message), signature]);
 }
 

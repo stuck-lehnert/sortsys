@@ -27,7 +27,6 @@ pub(super) fn validate_packet(input: &SaveInput) -> RpcResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::zerotrust::crypto::sized;
     use serde_json::Value;
 
     #[test]
@@ -36,7 +35,7 @@ mod tests {
             "../../tests/fixtures/zerotrust-immutable-records.json"
         ))
         .unwrap();
-        let signer = sized::<32>(source["signer"].as_str().unwrap()).unwrap();
+        let signer = sortsys_zerotrust::crypto::signing_public_key(source["signer"].as_str().unwrap()).unwrap();
         for case in source["cases"].as_array().unwrap() {
             let envelope: EncryptedObject =
                 serde_json::from_value(case["envelope"].clone()).unwrap();

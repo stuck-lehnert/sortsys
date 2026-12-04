@@ -1046,6 +1046,13 @@
       },
       {
         "ecosystem": "Rust",
+        "name": "keccak",
+        "version": "0.2.2",
+        "license": "Apache-2.0 OR MIT",
+        "source": "https://github.com/RustCrypto/sponges"
+      },
+      {
+        "ecosystem": "Rust",
         "name": "lazy_static",
         "version": "1.5.1",
         "license": "MIT OR Apache-2.0",
@@ -1176,6 +1183,20 @@
         "version": "1.2.4",
         "license": "MIT",
         "source": "https://github.com/tokio-rs/mio"
+      },
+      {
+        "ecosystem": "Rust",
+        "name": "ml-dsa",
+        "version": "0.1.2",
+        "license": "Apache-2.0 OR MIT",
+        "source": "https://github.com/RustCrypto/signatures"
+      },
+      {
+        "ecosystem": "Rust",
+        "name": "module-lattice",
+        "version": "0.2.4",
+        "license": "Apache-2.0 OR MIT",
+        "source": "https://github.com/RustCrypto/KEMs"
       },
       {
         "ecosystem": "Rust",
@@ -1599,6 +1620,13 @@
       },
       {
         "ecosystem": "Rust",
+        "name": "shake",
+        "version": "0.1.0",
+        "license": "MIT OR Apache-2.0",
+        "source": "https://github.com/RustCrypto/XOFs"
+      },
+      {
+        "ecosystem": "Rust",
         "name": "sharded-slab",
         "version": "0.1.7",
         "license": "MIT",
@@ -1680,6 +1708,13 @@
         "version": "0.8.1",
         "license": "Apache-2.0 OR MIT",
         "source": "https://github.com/RustCrypto/formats"
+      },
+      {
+        "ecosystem": "Rust",
+        "name": "sponge-cursor",
+        "version": "0.1.0",
+        "license": "MIT OR Apache-2.0",
+        "source": "https://github.com/RustCrypto/utils"
       },
       {
         "ecosystem": "Rust",
@@ -2669,10 +2704,31 @@
       },
       {
         "ecosystem": "npm",
+        "name": "@noble/ciphers",
+        "version": "2.4.0",
+        "license": "MIT",
+        "source": "https://www.npmjs.com/package/%40noble%2Fciphers/v/2.4.0"
+      },
+      {
+        "ecosystem": "npm",
+        "name": "@noble/curves",
+        "version": "2.4.0",
+        "license": "MIT",
+        "source": "https://www.npmjs.com/package/%40noble%2Fcurves/v/2.4.0"
+      },
+      {
+        "ecosystem": "npm",
         "name": "@noble/hashes",
         "version": "2.4.0",
         "license": "MIT",
         "source": "https://www.npmjs.com/package/%40noble%2Fhashes/v/2.4.0"
+      },
+      {
+        "ecosystem": "npm",
+        "name": "@noble/post-quantum",
+        "version": "0.7.1",
+        "license": "MIT",
+        "source": "https://www.npmjs.com/package/%40noble%2Fpost-quantum/v/0.7.1"
       },
       {
         "ecosystem": "npm",

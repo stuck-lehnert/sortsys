@@ -1,4 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
+import { SigningPublicKey } from "../src/signing";
 import { bytes, digest, frame, InvalidProtectedData } from "../src/encoding";
 import { certifyAuthority, certifyIdentity } from "../src/core/certificates";
 import {
@@ -48,7 +49,7 @@ test("warm trust history reuses public signature checks but reads the current id
   );
   const history = { authorities: [{ certificate, transition: null }], identities };
 
-  const math = spyOn(crypto.subtle, "verify");
+  const math = spyOn(SigningPublicKey.prototype, "verify");
   try {
     const first = await verifyTrustHistory(history, pin);
     expect(first.identityCertificate("user:52")).toEqual(identities[51]!);
@@ -123,7 +124,7 @@ test("repeated public checks share verification but bind the exact key, signatur
   const message = frame("test/public-proof/v1", ["tenant-a", "notes", "1"]);
   const signature = await sign(first.signingKey.privateKey, message);
   const reader = createPublicProofVerifier();
-  const math = spyOn(crypto.subtle, "verify");
+  const math = spyOn(SigningPublicKey.prototype, "verify");
   try {
     await Promise.all(
       Array.from({ length: 12 }, () =>
@@ -162,7 +163,7 @@ test("public verification remains bounded and ordinary verification never uses i
   const firstSignature = await sign(identity.signingKey.privateKey, first);
   const secondSignature = await sign(identity.signingKey.privateKey, second);
   const reader = createPublicProofVerifier({ capacity: 1 });
-  const math = spyOn(crypto.subtle, "verify");
+  const math = spyOn(SigningPublicKey.prototype, "verify");
   try {
     await reader.verify(identity.signingKey.publicKey, firstSignature, first);
     await reader.verify(identity.signingKey.publicKey, secondSignature, second);
@@ -181,7 +182,7 @@ test("large public frames and disabled caches still perform every signature chec
   const signature = await sign(identity.signingKey.privateKey, message);
   const reader = createPublicProofVerifier();
   const disabled = createPublicProofVerifier({ capacity: 0 });
-  const math = spyOn(crypto.subtle, "verify");
+  const math = spyOn(SigningPublicKey.prototype, "verify");
   try {
     await reader.verify(identity.signingKey.publicKey, signature, message);
     await reader.verify(identity.signingKey.publicKey, signature, message);
@@ -202,8 +203,8 @@ test("public signing-key imports retain only verification keys and canonical enc
     importSigningKey(publicKeys.signingKey),
   ]);
   expect(first).toBe(second);
-  expect(first.usages).toEqual(["verify"]);
-  expect(first.type).toBe("public");
+  expect(first.encoded).toBe(publicKeys.signingKey);
+  expect(first).not.toHaveProperty("exportSeed");
   await expect(importSigningKey(`${publicKeys.signingKey}=`)).rejects.toThrow(
     InvalidProtectedData,
   );

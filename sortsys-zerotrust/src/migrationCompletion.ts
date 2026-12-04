@@ -1,5 +1,6 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import {
+  SIGNATURE_BYTES,
   base64,
   frame,
   identifier,
@@ -137,6 +138,6 @@ export function migrationSeal(input: unknown): MigrationSeal {
     "proof",
   ]) as MigrationSeal;
   migrationSealFrame(value);
-  sized(value.proof, 64);
+  sized(value.proof, SIGNATURE_BYTES);
   return { ...value, source: { ...value.source }, target: { ...value.target } };
 }

@@ -1,6 +1,6 @@
 use serde::Deserialize;
 use sortsys_zerotrust::{
-    crypto::{sized, verify},
+    crypto::{decode, signing_public_key, verify},
     immutable,
     migration::MigrationFileReceipt,
     policy::{Action, Effect, PolicyRef, RuleRef},
@@ -73,7 +73,7 @@ struct BrowserVector {
 #[test]
 fn permanent_records_support_another_application_and_never_allow_later_writes() {
     let input = vector();
-    let key = sized::<32>(&input.signer.signing_key).unwrap();
+    let key = signing_public_key(&input.signer.signing_key).unwrap();
     let permanent = input.permanent;
     permanent.verify(&key).unwrap();
     let binding = immutable::binding(&permanent).unwrap().unwrap();
@@ -105,7 +105,7 @@ fn permanent_records_support_another_application_and_never_allow_later_writes() 
 #[test]
 fn file_receipts_bind_each_reference_and_the_ordered_ciphertext_blocks() {
     let input = vector();
-    let key = sized::<32>(&input.signer.signing_key).unwrap();
+    let key = signing_public_key(&input.signer.signing_key).unwrap();
     let receipt = input.file_receipt;
     verify(&key, &receipt.proof, &receipt.frame().unwrap()).unwrap();
 
@@ -148,9 +148,29 @@ fn vector() -> BrowserVector {
 }
 
 #[test]
+fn application_signatures_reject_ed25519_without_a_fallback() {
+    // RFC 8032, §7.1, test 1: a valid Ed25519 signature of the empty message.
+    let old_key = "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo";
+    let old_signature = concat!(
+        "5VZDAMNgrHKQhuLMgG6CioSHfx645dl02HPgZSJJAVVf",
+        "uIIVkKM7rMYeOXAc-bRr0lv18FlbviRlUUFDjnoQCw",
+    );
+    let old_key_bytes = decode(old_key, 32).unwrap();
+    let input = vector();
+    let key = signing_public_key(&input.signer.signing_key).unwrap();
+    let message = input.page_access.frame().unwrap();
+
+    verify(&key, &input.page_signature, &message).unwrap();
+    assert!(signing_public_key(old_key).is_err());
+    assert!(verify(&old_key_bytes, old_signature, b"").is_err());
+    assert!(verify(&old_key_bytes, &input.page_signature, &message).is_err());
+    assert!(verify(&key, old_signature, &message).is_err());
+}
+
+#[test]
 fn another_application_verifies_browser_packets_without_sortsys_models() {
     let mut input = vector();
-    let key = sized::<32>(&input.signer.signing_key).unwrap();
+    let key = signing_public_key(&input.signer.signing_key).unwrap();
     input.object.verify(&key).unwrap();
     verify(
         &key,
@@ -274,7 +294,7 @@ fn browser_migration_seal_and_streamed_inventory_verify_without_sortsys() {
         sortsys_zerotrust::crypto::encode(&seal.frame().unwrap()),
         fixture["frame"].as_str().unwrap()
     );
-    let key = sized::<32>(fixture["identity"]["signingKey"].as_str().unwrap()).unwrap();
+    let key = signing_public_key(fixture["identity"]["signingKey"].as_str().unwrap()).unwrap();
     seal.verify(&key).unwrap();
     let mut changed = seal.clone();
     changed.target = seal.source.clone();
@@ -302,7 +322,7 @@ fn browser_catalog_grants_bind_ciphertext_action_and_authority_generation() {
     .unwrap();
     let mut access: RecoveryCatalogAccess =
         serde_json::from_value(fixture["access"].clone()).unwrap();
-    let key = sized::<32>(fixture["signingKey"].as_str().unwrap()).unwrap();
+    let key = signing_public_key(fixture["signingKey"].as_str().unwrap()).unwrap();
     let proof = fixture["proof"].as_str().unwrap();
     let message = access.frame().unwrap();
     assert_eq!(encode(&message), fixture["frame"].as_str().unwrap());

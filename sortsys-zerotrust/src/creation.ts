@@ -1,4 +1,6 @@
+import type { SigningPrivateKey, SigningPublicKey } from "./signing";
 import {
+  SIGNATURE_BYTES,
   frame,
   identifier,
   InvalidProtectedData,
@@ -139,12 +141,12 @@ export const creationCapabilityFrame = delegations.frame;
 export const certifyCreationCapability = delegations.certify;
 export async function verifyCreationCapability(
   input: unknown,
-  authority: CryptoKey,
+  authority: SigningPublicKey,
 ): Promise<CreationCapability> {
   return (await verifyCapabilityProof(input, authority)).certificate;
 }
 
-function verifyCapabilityProof(input: unknown, authority: CryptoKey) {
+function verifyCapabilityProof(input: unknown, authority: SigningPublicKey) {
   const value = creationCapability(input);
 
   return delegations.verifyProof(
@@ -317,7 +319,7 @@ async function originFrame(
 }
 export async function createOrigin(
   input: Omit<CreationOrigin, "signature">,
-  creator: CryptoKey,
+  creator: SigningPrivateKey,
 ): Promise<CreationOrigin> {
   const value = creationOrigin({ ...input, signature: "" });
   return {
@@ -347,7 +349,7 @@ export async function creationRenewalFrame(
   )
     throw new InvalidProtectedData();
   revision(input.revision);
-  sized(input.packetSignature, 64);
+  sized(input.packetSignature, SIGNATURE_BYTES);
   const hashes = [];
   for (const [index, origin] of origins.entries()) {
     if (
@@ -379,14 +381,14 @@ export async function creationRenewalFrame(
 }
 export async function verifyCreationOrigin(
   input: unknown,
-  authority: (generation: string) => CryptoKey,
+  authority: (generation: string) => SigningPublicKey,
 ): Promise<CreationOrigin> {
   return (await verifyCreationProof(input, authority)).origin;
 }
 
 export async function verifyCreationProof(
   input: unknown,
-  authority: (generation: string) => CryptoKey,
+  authority: (generation: string) => SigningPublicKey,
 ) {
   const origin = creationOrigin(input);
   const frame = await verifyOriginFrame(origin, authority);
@@ -396,7 +398,7 @@ export async function verifyCreationProof(
 
 async function verifyOriginFrame(
   value: CreationOrigin,
-  authority: (generation: string) => CryptoKey,
+  authority: (generation: string) => SigningPublicKey,
 ): Promise<Uint8Array<ArrayBuffer>> {
   const { frame: capabilityFrame } = await verifyCapabilityProof(
     value.capability,

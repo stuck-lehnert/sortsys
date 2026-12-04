@@ -2,10 +2,11 @@
 //! never replaces live Grant/Read checks and actor validation during publication.
 use crate::{
     Result,
-    crypto::{encode, frame, identifier, invalid, revision, signed_packet_frame, sized, verify},
+    crypto::{encode, frame, identifier, invalid, revision, signed_packet_frame, verify},
     protocol::IdentityCertificate,
 };
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 #[cfg(feature = "typescript")]
 use ts_rs::TS;
 
@@ -56,6 +57,9 @@ impl<F: AsRef<str>> KeyAuthority<F> {
     pub fn author(&self) -> Result<String> {
         self.as_protocol().author()
     }
+    pub fn reference(&self) -> Result<String> {
+        self.as_protocol().reference()
+    }
     pub fn verify(&self, expected: &KeyAuthorityContext<'_>, authority: &[u8]) -> Result<()> {
         self.as_protocol().verify(expected, authority)
     }
@@ -87,8 +91,12 @@ impl KeyAuthorityRef<'_> {
     }
 
     pub fn author(&self) -> Result<String> {
-        sized::<64>(self.signature)?;
-        Ok(format!("delegate:{}", self.signature))
+        Ok(format!("delegate:{}", self.reference()?))
+    }
+
+    pub fn reference(&self) -> Result<String> {
+        let signature = crate::crypto::signature_bytes(self.signature)?;
+        Ok(encode(&Sha256::digest(signature)))
     }
 
     pub fn verify(&self, expected: &KeyAuthorityContext<'_>, authority: &[u8]) -> Result<()> {
