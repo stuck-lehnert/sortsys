@@ -5,6 +5,7 @@ import {
   frame,
   InvalidProtectedData,
   record,
+  SIGNATURE_BYTES,
   signInitializationSource,
   sized,
 } from "@sortsys/zerotrust/sortsys";
@@ -224,7 +225,7 @@ function manifestValue(input: unknown, context: string): BackupManifest {
     !Array.isArray(value.files)
   )
     throw new InvalidProtectedData();
-  sized(value.selectionSignature, 64);
+  sized(value.selectionSignature, SIGNATURE_BYTES);
   return {
     format: value.format,
     schema: value.schema,
@@ -241,7 +242,7 @@ function manifestValue(input: unknown, context: string): BackupManifest {
         typeof page.signature !== "string"
       )
         throw new InvalidProtectedData();
-      sized(page.signature, 64);
+      sized(page.signature, SIGNATURE_BYTES);
       return { id: page.id, signature: page.signature };
     }),
   };

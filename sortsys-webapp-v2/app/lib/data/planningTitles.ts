@@ -44,14 +44,14 @@ export function planningTitleReader(
       sourceRevision,
       policyVersion,
       keyGeneration,
-      sourceSignature,
+      sourceProof,
       extra,
     ] = envelope.object.split(":");
     if (
       kind !== "planning-title" ||
       id !== project ||
       value.project !== project ||
-      !sourceSignature ||
+      !sourceProof ||
       extra !== undefined ||
       envelope.purpose !== PLANNING_TITLE_PURPOSE ||
       envelope.tenant !== account.tenant ||
@@ -62,7 +62,7 @@ export function planningTitleReader(
     revision(sourceRevision);
     revision(policyVersion);
     revision(keyGeneration);
-    sized(sourceSignature, 64);
+    sized(sourceProof, 48);
     const generations = [...new Set(["1", keyGeneration])];
     if (
       !Array.isArray(value.proofs) ||

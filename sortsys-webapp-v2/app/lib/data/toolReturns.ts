@@ -58,7 +58,7 @@ export async function loadToolReturns(
       const verified = await verifyResourceCommand(command, {
         tenant: account.tenant,
         purpose: TOOL_RETURN_PURPOSE,
-        binding: await resourceCommandBinding(key),
+        binding: resourceCommandBinding(key),
       });
       live();
       cached.set(key, verified);

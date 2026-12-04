@@ -34,7 +34,7 @@ const fields = {
   object: `${origin.scope}:master-data:record`,
   generation: origin.capability.generation,
   binding: await creationResourceBinding(origin),
-  commandBinding: await resourceCommandBinding(key.verificationKey),
+  commandBinding: resourceCommandBinding(key.verificationKey),
   author: origin.capability.creator,
 };
 const active = await signResourceAccess({

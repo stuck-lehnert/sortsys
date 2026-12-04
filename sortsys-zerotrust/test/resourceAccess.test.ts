@@ -174,7 +174,7 @@ test("a signed command is specific to its tenant, purpose, revision and booking 
   const context = {
     tenant: command.tenant,
     purpose: command.purpose,
-    binding: await resourceCommandBinding(key.verificationKey),
+    binding: resourceCommandBinding(key.verificationKey),
   };
   expect(await verifyResourceCommand(command, context)).toEqual(command);
   for (const changed of [
@@ -190,7 +190,7 @@ test("a signed command is specific to its tenant, purpose, revision and booking 
   for (const wrong of [
     { ...context, tenant: "other-tenant" },
     { ...context, purpose: "tool-transfer" },
-    { ...context, binding: await resourceCommandBinding(other.verificationKey) },
+    { ...context, binding: resourceCommandBinding(other.verificationKey) },
   ]) {
     await expect(verifyResourceCommand(command, wrong)).rejects.toThrow();
   }
@@ -204,7 +204,7 @@ test("a proved return stops only the temporary booking grants and remains verifi
   const key = await createResourceCommandKey();
   const access = await signResourceAccess({
     ...f.state,
-    commandBinding: await resourceCommandBinding(key.verificationKey),
+    commandBinding: resourceCommandBinding(key.verificationKey),
   }, f.creator.signingKey.privateKey);
   const unsigned = {
     tenant: f.origin.tenant,

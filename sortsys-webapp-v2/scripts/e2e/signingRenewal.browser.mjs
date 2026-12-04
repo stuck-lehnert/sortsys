@@ -71,6 +71,7 @@ try {
   const requestField = start.page.getByRole("textbox", { name: "Anfragecode" });
   await expect(requestField).toBeVisible();
   const request = await requestField.inputValue();
+  assert.ok(request.length > 4096);
   await start.context.close();
 
   const admin = await login(
@@ -98,6 +99,7 @@ try {
   ).toBeVisible();
   await expect(confirm).toHaveCount(0);
   await adminInput.fill(request);
+  await expect(adminInput).toHaveValue(request);
   await review.click();
   await expect(confirm).toBeEnabled();
   await expect(
@@ -109,6 +111,7 @@ try {
   });
   await expect(approvalField).toBeVisible();
   const approval = await approvalField.inputValue();
+  assert.ok(approval.length > request.length);
   await admin.context.close();
 
   const finish = await login(memberSite, "/settings", member, previousPassword);

@@ -1,3 +1,4 @@
+import { sha256 } from "@noble/hashes/sha2.js";
 import type { SigningPrivateKey, SigningPublicKey } from "../signing";
 import {
   SIGNATURE_BYTES,
@@ -91,8 +92,8 @@ export type ResourceCommandContext = {
   binding: string;
 };
 
-export function resourceCommandBinding(verificationKey: string): Promise<string> {
-  return publicProofDigest(sized(verificationKey, SIGNING_PUBLIC_KEY_BYTES));
+export function resourceCommandBinding(verificationKey: string): string {
+  return base64(sha256(sized(verificationKey, SIGNING_PUBLIC_KEY_BYTES)));
 }
 
 export function resourceCommand(input: unknown): ResourceCommand {
@@ -163,7 +164,7 @@ export async function verifyResourceCommand(
   if (
     value.tenant !== expected.tenant ||
     value.purpose !== expected.purpose ||
-    (await resourceCommandBinding(value.verificationKey)) !== expected.binding
+    resourceCommandBinding(value.verificationKey) !== expected.binding
   ) throw new InvalidProtectedData();
   await verifyPublicProof(
     await importSigningKey(value.verificationKey),

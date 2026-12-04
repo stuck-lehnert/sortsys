@@ -2,7 +2,7 @@
 //! recipients come from independently authorized assignment shares.
 use super::{
     access::{MetadataContext, metadata_context_for_domains},
-    crypto::{encode, frame, invalid},
+    crypto::{encode, frame, invalid, sized},
     domain_proofs::DomainProof,
     object_shares::{RecipientAccess, allows_recipient, writer_proofs},
     objects::{ObjectRecord, SaveInput, metadata_check_read, persistence, registry},
@@ -16,7 +16,7 @@ use crate::{
     rpc::{ProcedureRegistryBuilder, RequestContext},
 };
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
+use sha2::{Digest, Sha256, Sha384};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
@@ -287,9 +287,11 @@ pub(super) async fn save(
         return Err(conflict());
     }
     let generation = context.security.root.generation.to_string();
+    let signature = sized::<{ sortsys_zerotrust::crypto::SIGNATURE_BYTES }>(&source.signature)?;
+    let source_proof = encode(&Sha384::digest(signature));
     let binding = format!(
         "planning-title:{project}:{}:{}:{}:{}",
-        source.revision, source.policy_version, source.generation, source.signature,
+        source.revision, source.policy_version, source.generation, source_proof,
     );
     let mut boxes = BTreeMap::new();
     for (recipient, sealed) in eligible.shares.into_iter().zip(&publication.boxes) {

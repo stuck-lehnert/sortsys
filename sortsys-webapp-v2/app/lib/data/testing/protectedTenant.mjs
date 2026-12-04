@@ -13,6 +13,7 @@ import {
   encryptObject,
   objectFrame,
   publicIdentity,
+  sign,
   signInitializationSource,
   signedPacketFrame,
   signPolicy,
@@ -73,7 +74,10 @@ export async function protectedTenant(
           generation: "1",
           author: subject,
           manifest: `${setup.authority.context}:manifest`,
-          objectSignature: base64(new Uint8Array(64).fill(4)),
+          objectSignature: await sign(
+            identity.signingKey.privateKey,
+            bytes("protected tenant fixture manifest"),
+          ),
         },
         authorityKey.privateKey,
       )

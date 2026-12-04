@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test";
-import { base64, createIdentity } from "@sortsys/zerotrust/sortsys";
+import {
+  base64,
+  createIdentity,
+  SIGNATURE_BYTES,
+} from "@sortsys/zerotrust/sortsys";
 import {
   ABSENCE_REQUEST_MODEL,
   ABSENCE_DECISION_MODEL,
@@ -14,7 +18,7 @@ import {
 } from "./absenceData";
 import { row } from "./rowCodec.test.mjs";
 
-const signature = base64(new Uint8Array(64).fill(1));
+const signature = base64(new Uint8Array(SIGNATURE_BYTES).fill(1));
 function request() {
   return {
     format: "sortsys-absence-request-v1",

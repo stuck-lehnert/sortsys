@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test";
-import { base64 } from "@sortsys/zerotrust/sortsys";
+import {
+  base64,
+  InvalidProtectedData,
+  SIGNATURE_BYTES,
+} from "@sortsys/zerotrust/sortsys";
 import { invoiceEntry, newInvoiceDetails } from "./commercialBilling";
 import {
   billingContext,
@@ -162,7 +166,7 @@ test("draft invoice details use exact rates and allow lump sums only for progres
 test("immutable invoice views bind the signed billing snapshot and derive payments independently of mutable metadata", () => {
   const rows = invoiceRows();
   const split = splitCommercialRows("3", rows);
-  const signature = base64(new Uint8Array(64));
+  const signature = base64(new Uint8Array(SIGNATURE_BYTES));
   const seal = {
     format: "sortsys-invoice-seal-v1",
     caseId: "3",
@@ -178,6 +182,17 @@ test("immutable invoice views bind the signed billing snapshot and derive paymen
   expect(
     sealed.model.decode(seal, invoiceSealObject("3"), sealed.area),
   ).toEqual(seal);
+
+  const legacySignature = base64(new Uint8Array(64));
+  for (const invalid of [
+    { ...seal, billingSignature: legacySignature },
+    { ...seal, numberClaim: { ...seal.numberClaim, signature: legacySignature } },
+  ]) {
+    expect(() =>
+      sealed.model.decode(invalid, invoiceSealObject("3"), sealed.area),
+    ).toThrow(InvalidProtectedData);
+  }
+
   const originalMaster = structuredClone(split.get("master-data"));
   originalMaster.rows.find(
     (row) => row.table === "commercial_cases",

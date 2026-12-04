@@ -4,6 +4,7 @@ import { client } from "~/lib/client";
 import {
   completeSigningRenewal,
   createSigningRequest,
+  MAX_SIGNING_TRANSFER_LENGTH,
   reviewSigningRequest,
 } from "~/lib/crypto/signingRenewal";
 import { uiText } from "~/lib/i18n";
@@ -160,7 +161,7 @@ export function PersonalSigningRenewal() {
           name="approvalCode"
           labelText={uiText("Bestätigungscode", "Approval code")}
           rows={3}
-          maxLength={4096}
+          maxLength={MAX_SIGNING_TRANSFER_LENGTH}
         />
         <MyForm.Input
           required
@@ -234,7 +235,7 @@ export function SigningRequestApproval() {
           name="requestCode"
           labelText={uiText("Anfragecode", "Request code")}
           rows={3}
-          maxLength={4096}
+          maxLength={MAX_SIGNING_TRANSFER_LENGTH}
           disabled={approving}
           onValueChange={() => {
             setReview(null);

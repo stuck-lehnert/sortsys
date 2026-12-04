@@ -2,6 +2,7 @@ import type { Client } from "@sortsys/v2-client";
 import {
   InvalidProtectedData,
   record,
+  SIGNING_PUBLIC_KEY_BYTES,
   sized,
   TOMBSTONE_FORMAT,
 } from "@sortsys/zerotrust/sortsys";
@@ -105,7 +106,7 @@ export const TOOL_USAGE_MODEL = defineDataModel<ToolUsage>({
     if (returnKey !== undefined) {
       if (part.facet !== "master-data" || typeof returnKey !== "string")
         throw new InvalidProtectedData();
-      sized(returnKey, 32);
+      sized(returnKey, SIGNING_PUBLIC_KEY_BYTES);
     }
     const deferredRate = payload.deferredRate;
     if (deferredRate !== undefined) {

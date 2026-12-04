@@ -11,6 +11,7 @@ import {
   randomSecret,
   record,
   sign,
+  SIGNATURE_BYTES,
   signingPair,
   sized,
   verify,
@@ -41,8 +42,12 @@ type SigningRequest = {
 };
 type TrustHistory = Awaited<ReturnType<typeof trustedHistory>>;
 
+// The approval carries the request and a certificate: five base64url signatures
+// and two copies of the public keys.
+export const MAX_SIGNING_TRANSFER_LENGTH = 48 * 1024;
+
 function parseTransfer(text: string): unknown {
-  if (text.length > 4096) throw new InvalidProtectedData();
+  if (text.length > MAX_SIGNING_TRANSFER_LENGTH) throw new InvalidProtectedData();
   try {
     return JSON.parse(text);
   } catch {
@@ -67,12 +72,12 @@ function readRequest(input: unknown): SigningRequest {
     "previousSignature",
   ]) as Successor;
   identityCertificateFrame(successor);
-  sized(successor.previousSignature, 64);
+  sized(successor.previousSignature, SIGNATURE_BYTES);
   memberId(successor.user);
   sized(request.nonce, 12);
   sized(request.sealedSeed, 48);
-  sized(request.previousProof, 64);
-  sized(request.newProof, 64);
+  sized(request.previousProof, SIGNATURE_BYTES);
+  sized(request.newProof, SIGNATURE_BYTES);
   return { ...request, successor };
 }
 

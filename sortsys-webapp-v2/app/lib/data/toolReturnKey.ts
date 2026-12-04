@@ -9,6 +9,7 @@ import {
   openBox,
   openResourceCommandSigner,
   record,
+  resourceCommandBinding,
   sealBox,
   sealedBox,
   signResourceCommand,
@@ -25,15 +26,20 @@ export type ToolReturnKey = {
   recovery: SealedBox;
 };
 
+function returnKeyObject(scope: string, verificationKey: string): string {
+  const binding = resourceCommandBinding(verificationKey);
+  return `${scope}:return:${binding}`;
+}
+
 export function toolReturnKey(input: unknown, scope: string): ToolReturnKey {
   const value = record(input, ["verificationKey", "recipient", "recovery"]);
   const verificationKey = value.verificationKey as string;
-  sized(verificationKey, 32);
+  const object = returnKeyObject(scope, verificationKey);
   const recipient = sealedBox(value.recipient);
   const recovery = sealedBox(value.recovery);
   for (const envelope of [recipient, recovery]) {
     if (
-      envelope.object !== `${scope}:return:${verificationKey}` ||
+      envelope.object !== object ||
       envelope.purpose !== "resource-command-key"
     ) throw new InvalidProtectedData();
     sized(envelope.ciphertext, 48);
@@ -78,11 +84,15 @@ export async function prepareToolReturnKeys(
     signal.throwIfAborted();
     if (unlockedAccount() !== account) throw new InvalidProtectedData();
     const key = await createResourceCommandKey();
+    const object = returnKeyObject(
+      `tool-tracking:${tracking}`,
+      key.verificationKey,
+    );
     const seed = sized(key.signingSeed, 32);
     const context = {
       tenant: account.tenant,
       purpose: "resource-command-key" as const,
-      object: `tool-tracking:${tracking}:return:${key.verificationKey}`,
+      object,
       generation: history.current.generation,
       author: account.vault.subject,
     };
@@ -127,7 +137,7 @@ export async function signToolReturn(
   const seed = await openBox(box, {
     tenant: account.tenant,
     purpose: "resource-command-key",
-    object: `tool-tracking:${trackingId}:return:${verificationKey}`,
+    object: returnKeyObject(`tool-tracking:${trackingId}`, verificationKey),
     generation: box.generation,
     recipient: account.vault.subject,
     author: box.author,

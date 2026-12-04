@@ -1,11 +1,13 @@
 import type { Client, MutateInput } from "@sortsys/v2-client";
 import {
+  base64,
   encryptedObject,
   hpke,
   HPKE_PUBLIC_KEY_BYTES,
   InvalidProtectedData,
   record,
   sealBox,
+  SIGNATURE_BYTES,
   sized,
 } from "@sortsys/zerotrust/sortsys";
 import { verifiedAccessContext } from "../crypto/accessContext";
@@ -118,15 +120,23 @@ async function preparePlanningTitle(
     if (index > 0 && recipient.user <= recipients[index - 1]!.user)
       throw new InvalidProtectedData();
   }
-  const name = new TextEncoder().encode(addressText(title, true, 127)!);
+  // Keep the source binding within the envelope identifier limit.
+  const sourceProof = base64(
+    await crypto.subtle.digest(
+      "SHA-384",
+      sized(source.signature, SIGNATURE_BYTES),
+    ),
+  );
   const binding = [
     "planning-title",
     project,
     source.revision,
     source.policyVersion,
     source.generation,
-    source.signature,
+    sourceProof,
   ].join(":");
+  const name = new TextEncoder().encode(addressText(title, true, 127)!);
+
   try {
     const boxes = await mapConcurrent(recipients, 8, async (recipient) => {
       live();

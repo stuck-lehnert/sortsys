@@ -12,6 +12,7 @@ import {
   areaKey,
   base64,
   bytes,
+  createResourceCommandKey,
   decryptObject,
   domainBoxSigner,
   encryptObject,
@@ -569,17 +570,20 @@ async function exerciseOwnToolReturn(
   assert.ok(request);
   const verified = request.command;
   const returnedAt = new Date(Number(verified.issuedAt));
-  const unknownKey = base64(new Uint8Array(32).fill(5));
-  assert.match(await resourceCommandBinding(unknownKey), /^[-_]/);
-  const selection = {
-    verificationKeys: [
-      await resourceCommandBinding(verified.verificationKey),
-      verified.verificationKey,
-      unknownKey,
-    ],
-  };
+  const [, invalidKey] = await peer.query("zerotrust.toolReturns.lookup", {
+    verificationKeys: [resourceCommandBinding(verified.verificationKey)],
+  }, { strategy: "network-only" });
+  assert.equal(invalidKey?.code, "BAD_REQUEST");
+
+  const [, legacyKey] = await peer.query("zerotrust.toolReturns.lookup", {
+    verificationKeys: [base64(new Uint8Array(32).fill(5))],
+  }, { strategy: "network-only" });
+  assert.equal(legacyKey?.code, "BAD_REQUEST");
+
+  const { verificationKey: unknownKey } = await createResourceCommandKey();
+  const selection = { verificationKeys: [verified.verificationKey, unknownKey] };
   assert.deepEqual(await required(peer.query("zerotrust.toolReturns.lookup", selection)), [
-    null, verified, null,
+    verified, null,
   ]);
   const after = await required(peer.query("zerotrust.objects.get", { id: area.prefix }, {
     strategy: "network-only",

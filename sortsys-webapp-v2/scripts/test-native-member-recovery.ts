@@ -113,11 +113,12 @@ async function retainReturnSigner(trackingId: string) {
   const account = unlockedAccount()!;
   const trust = await trustedHistory(member);
   const box = key.recipient;
+  const binding = resourceCommandBinding(key.verificationKey);
   const seed = await openBox(
     box,
     {
       tenant,
-      object: `tool-tracking:${trackingId}:return:${key.verificationKey}`,
+      object: `tool-tracking:${trackingId}:return:${binding}`,
       purpose: "resource-command-key",
       generation: box.generation,
       author: box.author,
@@ -484,7 +485,7 @@ try {
           );
           if (replacement?.resourceAccess) {
             const state = replacement.resourceAccess;
-            const previousBinding = await resourceCommandBinding(formerSigner.verificationKey);
+            const previousBinding = resourceCommandBinding(formerSigner.verificationKey);
             assert.notEqual(state.commandBinding, previousBinding);
             const before = await required(owner.query("zerotrust.objects.get", {
               id: area.prefix,

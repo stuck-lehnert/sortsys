@@ -7,6 +7,7 @@ import {
   openBox,
   openResourceCommandSigner,
   signResourceCommand,
+  SIGNING_PUBLIC_KEY_BYTES,
   sized,
   TOOL_RETURN_PURPOSE,
   type Action,
@@ -84,7 +85,7 @@ async function checkReturnBinding(
       domain: source.domain,
     }, { strategy: "network-only" }));
     assert.ok(origin?.access);
-    const commitment = await digest(sized(publicKey, 32));
+    const commitment = await digest(sized(publicKey, SIGNING_PUBLIC_KEY_BYTES));
     assert.equal(origin.access.commandBinding, commitment);
     assert.equal(origin.access.active, true);
     const member = unlockedAccount()!;
@@ -94,7 +95,7 @@ async function checkReturnBinding(
       {
         tenant: member.tenant,
         purpose: "resource-command-key",
-        object: `${source.scope}:return:${publicKey}`,
+        object: `${source.scope}:return:${commitment}`,
         generation: box.generation,
         recipient: member.vault.subject,
         author: member.vault.subject,

@@ -4,6 +4,7 @@ import {
   immutablePrefix,
   InvalidProtectedData,
   record,
+  SIGNATURE_BYTES,
   sized,
 } from "@sortsys/zerotrust/sortsys";
 import { addressId, partialAddressRecord } from "./addressBook";
@@ -361,7 +362,7 @@ export const INVOICE_SEAL_MODEL = defineDataModel<InvoiceSeal>({
       value.caseId !== binding.id
     )
       throw new InvalidProtectedData();
-    sized(value.billingSignature as string, 64);
+    sized(value.billingSignature as string, SIGNATURE_BYTES);
     const document = record(value.document, ["id", "version", "hash"]);
     addressId(document.id);
     if (
@@ -379,7 +380,7 @@ export const INVOICE_SEAL_MODEL = defineDataModel<InvoiceSeal>({
       )
     )
       throw new InvalidProtectedData();
-    sized(numberClaim.signature as string, 64);
+    sized(numberClaim.signature as string, SIGNATURE_BYTES);
     const master = commercialFacetPayload(
       value.master,
       binding.id,

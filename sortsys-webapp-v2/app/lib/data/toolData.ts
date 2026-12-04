@@ -2,6 +2,7 @@ import {
   CREATION_FACETS,
   InvalidProtectedData,
   record,
+  SIGNING_PUBLIC_KEY_BYTES,
   sized,
   type Facet,
 } from "@sortsys/zerotrust/sortsys";
@@ -480,7 +481,7 @@ export const TOOL_BOOKING_MODEL = defineDataModel<ToolBookingState>({
     if (value.returnKey !== undefined) {
       if (value.trackingId === null || typeof value.returnKey !== "string")
         throw new InvalidProtectedData();
-      sized(value.returnKey, 32);
+      sized(value.returnKey, SIGNING_PUBLIC_KEY_BYTES);
     }
     return value as ToolBookingState;
   },

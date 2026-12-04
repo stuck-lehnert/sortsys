@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import { createClient } from "@sortsys/v2-client";
-import { base64 } from "@sortsys/zerotrust/sortsys";
+import { SIGNATURE_BYTES, base64 } from "@sortsys/zerotrust/sortsys";
 import { RestoreAbsenceConflict } from "../app/lib/backups/absenceReview";
 import {
   activatePreparedContent,
@@ -165,7 +165,7 @@ try {
       format: "sortsys-absence-decision-v1",
       userId: user.id,
       id,
-      requestSignature: base64(new Uint8Array(64).fill(47)),
+      requestSignature: base64(new Uint8Array(SIGNATURE_BYTES).fill(47)),
       status: "approved",
       denialReason: null,
       decidedByUserId: user.id,

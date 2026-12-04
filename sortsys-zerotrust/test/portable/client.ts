@@ -354,7 +354,7 @@ export async function exerciseFramework() {
       JSON.stringify({ observation: "Sample remains stable" }),
   );
   const commandKey = await createResourceCommandKey();
-  const commandBinding = await resourceCommandBinding(commandKey.verificationKey);
+  const commandBinding = resourceCommandBinding(commandKey.verificationKey);
   const accessState = await signResourceAccess(
     {
       tenant: context.tenant,
