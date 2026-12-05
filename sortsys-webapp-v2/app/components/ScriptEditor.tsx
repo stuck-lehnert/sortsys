@@ -109,8 +109,8 @@ declare module "sortsys-client" {
       opts?: {},
     ): Promise<[MutateOutput<PathT>, null] | [null, ScriptClientError]>;
 
-    invalidate(pathOrKey: ScriptQueryPath | string): Promise<void>;
-    invalidateCascading(pathOrKey: ScriptQueryPath | string): Promise<void>;
+    invalidate(path: string): Promise<void>;
+    invalidateCascading(path: string): Promise<void>;
   };
 }
 

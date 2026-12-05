@@ -579,9 +579,10 @@ test("a query and a stream share a pending read without changing the stream opti
   expect(requests).toBe(1);
 });
 
-test("exact and cascading invalidation keep unrelated query namespaces cached", async () => {
+test("exact and cascading invalidation address RPC paths, not storage keys", async () => {
+  const { cache, values } = memoryCache();
   const client = createClient("https://api.example.test", "invalidation", {
-    cache: memoryCache().cache,
+    cache,
     fetch: Object.assign(
       async (url: RequestInfo | URL) =>
         success({ path: new URL(String(url)).pathname }),
@@ -599,6 +600,18 @@ test("exact and cascading invalidation keep unrelated query namespaces cached", 
 
   const readCached = (path: string) =>
     client.queryDynamic(path, undefined, { strategy: "cache-only" });
+
+  const projectsKey = [...values.keys()].find((key) =>
+    key.includes("::rpc:projects.list.query:"),
+  );
+  if (!projectsKey) throw new Error("Project query was not cached");
+
+  await client.invalidate(projectsKey);
+  await client.invalidateCascading(projectsKey);
+  expect(await readCached("projects.list")).toEqual([
+    { path: "/projects.list" },
+    null,
+  ]);
 
   await client.invalidate("projects.list");
   expect(await readCached("projects.list")).toEqual([null, null]);
@@ -1018,7 +1031,6 @@ test("realms keep cache entries separate in a shared cache", async () => {
 
 test("revisions isolate responses and remove stale cache entries", async () => {
   const { cache, values } = memoryCache();
-  values.set("webapp::rpc:legacy.query:input:auth", new Uint8Array([1]));
   values.set(
     "webapp::revision:1234567890::rpc:old.query:input:auth",
     new Uint8Array([2]),
@@ -1039,9 +1051,6 @@ test("revisions isolate responses and remove stale cache entries", async () => {
     strategy: "network-only",
   });
 
-  expect([...values.keys()].some((key) => key.startsWith("webapp::rpc:"))).toBe(
-    false,
-  );
   expect(
     [...values.keys()].some((key) =>
       key.startsWith("webapp::revision:1234567890::rpc:"),

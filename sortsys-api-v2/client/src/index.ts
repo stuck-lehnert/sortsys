@@ -179,15 +179,14 @@ export interface Client {
   ): Promise<[unknown, null] | [null, Error]>;
 
   /**
-   * invalidate the cache given a query path or cache key
-   * (invalidates exact key/path only)
+   * Invalidate cached responses for the exact query path.
    */
-  invalidate(pathOrKey: string): Promise<void>;
+  invalidate(path: string): Promise<void>;
 
   /**
-   * invalidate the cache one level above the given path
+   * Invalidate cached responses under the parent router of the given RPC path.
    */
-  invalidateCascading(pathOrKey: string): Promise<void>;
+  invalidateCascading(path: string): Promise<void>;
 
   /**
    * Set or clear the bearer token used for subsequent requests.
@@ -258,7 +257,6 @@ export function createClient(
   const realmPrefix = `${normalizedRealm}${REALM_SEPARATOR}`;
   const revisionCachePrefix = `${realmPrefix}revision:`;
   const rpcCachePrefix = `${revisionCachePrefix}${normalizedRevision}${REALM_SEPARATOR}rpc:`;
-  const legacyRpcCachePrefix = `${realmPrefix}rpc:`;
   const tokenStorageKey = `${realmPrefix}token`;
   const cache = opts?.cache ?? createCache();
   const cacheable = opts?.cacheable ?? (() => true);
@@ -269,11 +267,10 @@ export function createClient(
     const deletions: Promise<void>[] = [];
 
     for (const key of await cache.keys()) {
-      const isLegacyEntry = key.startsWith(legacyRpcCachePrefix);
       const isOtherRevision =
         key.startsWith(revisionCachePrefix) && !key.startsWith(rpcCachePrefix);
 
-      if (isLegacyEntry || isOtherRevision) {
+      if (isOtherRevision) {
         deletions.push(cache.delete(key));
       }
     }
@@ -314,14 +311,6 @@ export function createClient(
     if (!key.startsWith(rpcCachePrefix)) return null;
 
     return key.slice(rpcCachePrefix.length).split(":")[0] ?? null;
-  }
-
-  function _scopedCacheKey(key: string) {
-    if (key.startsWith(rpcCachePrefix)) return key;
-    if (key.startsWith("rpc:"))
-      return `${revisionCachePrefix}${normalizedRevision}${REALM_SEPARATOR}${key}`;
-
-    return null;
   }
 
   async function _clearRealmCache() {
@@ -462,9 +451,8 @@ export function createClient(
   }
 
   const _streamQueryListeners: [string, () => void][] = [];
-  function _notifyStreamQueryListeners(pathOrKey: string) {
-    pathOrKey = _cachePath(_scopedCacheKey(pathOrKey) ?? "") ?? pathOrKey;
 
+  function _notifyStreamQueryListeners(path: string) {
     for (const [key, listener] of _streamQueryListeners) {
       const listenerPath = _cachePath(key);
       if (!listenerPath) continue;
@@ -473,7 +461,7 @@ export function createClient(
 
       // Stream listeners are grouped by the parent router. A mutation in
       // users.accounts, for example, refreshes a users.list stream.
-      if (pathOrKey.startsWith(parentListenerPath)) {
+      if (path.startsWith(parentListenerPath)) {
         (async () => listener())();
       }
     }
@@ -523,32 +511,17 @@ export function createClient(
       throw new Error(`invalid strategy for _query: ${strategy}`);
     },
 
-    async invalidate(pathOrKey) {
-      const scopedCacheKey = _scopedCacheKey(pathOrKey);
-      if (scopedCacheKey) {
-        await cache.delete(scopedCacheKey);
-        delete _pendingRequests[scopedCacheKey];
-        _notifyStreamQueryListeners(scopedCacheKey);
-        return;
-      }
-
-      const targetQueryPath = `${pathOrKey}.query`;
-      await _invalidateQueries((path) => path === targetQueryPath);
-      _notifyStreamQueryListeners(pathOrKey);
+    async invalidate(path) {
+      const targetQueryPath = `${path}.query`;
+      await _invalidateQueries((cachedPath) => cachedPath === targetQueryPath);
+      _notifyStreamQueryListeners(path);
     },
 
-    async invalidateCascading(pathOrKey) {
-      let rawPath = pathOrKey;
-      const scopedCacheKey = _scopedCacheKey(pathOrKey);
-      if (scopedCacheKey) {
-        rawPath = _cachePath(scopedCacheKey) ?? "";
-        if (rawPath.endsWith(".query")) {
-          rawPath = rawPath.slice(0, -".query".length);
-        }
-      }
+    async invalidateCascading(path) {
+      const separator = path.lastIndexOf(".");
+      if (separator < 0) return;
 
-      if (!rawPath.includes(".")) return;
-      const parentPath = rawPath.split(".").slice(0, -1).join(".");
+      const parentPath = path.slice(0, separator);
       function matches(path: string) {
         if (!path.endsWith(".query")) return false;
         const basePath = path.slice(0, -".query".length);
