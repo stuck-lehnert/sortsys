@@ -139,7 +139,7 @@ mod tests {
             signature: String::new(),
         };
         certificate.signature = encode(
-            &authority
+            authority
                 .try_sign(&certificate.frame().unwrap())
                 .unwrap()
                 .encode()
@@ -160,7 +160,7 @@ mod tests {
             signature: String::new(),
         };
         delegation.signature = encode(
-            &authority
+            authority
                 .try_sign(&delegation.frame().unwrap())
                 .unwrap()
                 .encode()
@@ -238,7 +238,7 @@ mod tests {
         changed.readers[0].signature = encode(&[0; crate::crypto::SIGNATURE_BYTES]);
         // A valid outer signature does not certify an invalid member identity.
         changed.signature = encode(
-            &authority
+            authority
                 .try_sign(&changed.frame().unwrap())
                 .unwrap()
                 .encode()

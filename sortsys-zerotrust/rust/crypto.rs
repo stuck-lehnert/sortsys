@@ -191,7 +191,7 @@ mod tests {
         let first = SigningKey::<MlDsa87>::from_seed(&[7; 32].into());
         let other = SigningKey::<MlDsa87>::from_seed(&[8; 32].into());
         let payload = frame("sortsys/test/v1", &["tenant", "1"]);
-        let signature = encode(&first.try_sign(&payload).unwrap().encode().as_slice());
+        let signature = encode(first.try_sign(&payload).unwrap().encode().as_slice());
         assert!(
             verify(
                 first.verifying_key().encode().as_slice(),

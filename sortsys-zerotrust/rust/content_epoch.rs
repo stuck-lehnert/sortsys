@@ -146,20 +146,15 @@ impl ContentEpoch {
         {
             return Err(invalid());
         }
-        if let Some(previous) = previous {
-            if previous.tenant != self.tenant
-                || revision(&previous.authority_generation)? > revision(&self.authority_generation)?
+
+        for related in [previous, source].into_iter().flatten() {
+            if related.tenant != self.tenant
+                || revision(&related.authority_generation)? > revision(&self.authority_generation)?
             {
                 return Err(invalid());
             }
         }
-        if let Some(source) = source {
-            if source.tenant != self.tenant
-                || revision(&source.authority_generation)? > revision(&self.authority_generation)?
-            {
-                return Err(invalid());
-            }
-        }
+
         Ok(())
     }
 }
