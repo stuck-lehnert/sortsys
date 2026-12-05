@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { after, afterEach, before, beforeEach, test } from "node:test";
-import { chromium } from "playwright";
+import { chromium, expect } from "playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -6156,11 +6156,10 @@ test("organization administration opens only the requested form on a direct link
 
   const companyName = page.getByRole("textbox", { name: /^Company name\b/ });
   await page.getByRole("tab", { name: "Company details", exact: true }).click();
-  await companyName.waitFor();
-  assert.equal(await companyName.inputValue(), "Fixture Company");
+  await expect(companyName).toHaveValue("Fixture Company");
 
   await openApplication("/admin", "en");
-  await companyName.waitFor();
+  await expect(companyName).toHaveValue("Fixture Company");
   assert.equal(await page.locator('input[name="startNumber"]').count(), 0);
 });
 

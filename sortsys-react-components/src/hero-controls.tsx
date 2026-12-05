@@ -65,15 +65,20 @@ function useFieldAutoFocus(autoFocus?: boolean) {
   return Boolean(autoFocus) && !isDialogField;
 }
 
-function keepAutocompleteInputFocused(event: React.MouseEvent<HTMLDivElement>) {
-  if (event.button !== 0 || !(event.target instanceof Element)) return;
+function keepAutocompleteInputFocused(listbox: HTMLDivElement | null) {
+  if (!listbox) return;
 
-  const option = event.target.closest('[role="option"]');
-  if (!option || !event.currentTarget.contains(option)) return;
+  const onMouseDown = (event: MouseEvent) => {
+    if (event.button !== 0 || !(event.target instanceof Element)) return;
 
-  // The list uses virtual focus. A mouse press must not blur the input and
-  // dismiss the option before React Aria can select it on release.
-  event.preventDefault();
+    const option = event.target.closest('[role="option"]');
+    if (option && listbox.contains(option)) event.preventDefault();
+  };
+
+  // React Aria filters event props on ListBox. Prevent the native focus change
+  // without interrupting React Aria's option selection on release.
+  listbox.addEventListener("mousedown", onMouseDown, true);
+  return () => listbox.removeEventListener("mousedown", onMouseDown, true);
 }
 
 // Keep DOM focus in the input so typing and screen-reader announcements retain
@@ -688,7 +693,7 @@ export const ComboBox = forwardRef<HTMLInputElement, any>(function ComboBox(
       <HeroComboBox.Popover {...dialogPopoverPosition(dialogBoundary)}>
         <ListBox
           aria-busy={loading}
-          onMouseDownCapture={keepAutocompleteInputFocused}
+          ref={keepAutocompleteInputFocused}
           renderEmptyState={() => (
             <AutocompleteEmpty
               loading={loading}
@@ -883,7 +888,7 @@ export function FilterableMultiSelect<T = unknown>({
         <HeroComboBox.Popover {...dialogPopoverPosition(dialogBoundary)}>
           <ListBox
             aria-busy={loading}
-            onMouseDownCapture={keepAutocompleteInputFocused}
+            ref={keepAutocompleteInputFocused}
             renderEmptyState={() => (
               <AutocompleteEmpty
                 loading={loading}
