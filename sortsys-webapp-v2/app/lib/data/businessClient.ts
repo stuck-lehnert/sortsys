@@ -1991,12 +1991,6 @@ export function createBusinessClient(
       await adapters.mutate("personalization.dashboard.pins.move", value);
       notify((query) => query === pinQuery);
     },
-    async importLocal(entries: DashboardPin[]) {
-      await adapters.mutate("personalization.dashboard.pins.import", {
-        entries,
-      });
-      notify((path) => path === pinQuery);
-    },
   };
   const commonCostActions = {
     async save(values: readonly CommonCostInput[]) {

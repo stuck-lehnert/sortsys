@@ -4804,7 +4804,7 @@ test("dashboard shows recent visits while actions load and keeps them on failure
   }
 });
 
-test("dashboard pins migrate out of plaintext storage, keep keyboard order and survive a view remount through encrypted data", async () => {
+test("encrypted dashboard pins keep keyboard and drag order across a view remount", async () => {
   const { context, page, external } = await open();
   try {
     await page.evaluate(() => window.cryptoFixture.showDashboardHistory());
@@ -4813,7 +4813,6 @@ test("dashboard pins migrate out of plaintext storage, keep keyboard order and s
     const initial = await page.evaluate(() =>
       window.cryptoFixture.dashboardState(),
     );
-    assert.equal(initial.legacy, null);
     assert.equal(initial.pins[0].title, "Vertrauliches Dach");
     assert.ok(!initial.wire.includes("Vertrauliches Dach"));
     assert.ok(!initial.wire.includes("Private Bauhalle"));

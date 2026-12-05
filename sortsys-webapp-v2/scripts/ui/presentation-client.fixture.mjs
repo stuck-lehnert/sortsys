@@ -196,8 +196,6 @@ export async function installPresentationClient() {
     unpin: (path) =>
       changePin("personalization.dashboard.pins.unpin", { path }),
     move: (value) => changePin("personalization.dashboard.pins.move", value),
-    importLocal: (entries) =>
-      changePin("personalization.dashboard.pins.import", { entries }),
   });
   async function editSettings(query, mutation) {
     const [value, error] = await transport.query(query, undefined);

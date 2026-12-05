@@ -18,7 +18,6 @@ export const PERSONAL_HISTORY_MUTATIONS = new Set([
   "personalization.dashboard.pins.pin",
   "personalization.dashboard.pins.unpin",
   "personalization.dashboard.pins.move",
-  "personalization.dashboard.pins.import",
 ]);
 export const HISTORY_LIMITS = { visits: 100, actions: 200 } as const;
 export type HistoryKind = keyof typeof HISTORY_LIMITS;
@@ -37,7 +36,6 @@ export type HistoryPayload = {
 export type PinsPayload = {
   format: "sortsys-dashboard-pins-v1";
   subject: string;
-  importedLocal: boolean;
   entries: Pin[];
 };
 export type PersonalPayload = HistoryPayload | PinsPayload;
@@ -179,17 +177,11 @@ export function pinsPayload(
   object: string,
   subject: string,
 ): PinsPayload {
-  const value = record(input, [
-    "format",
-    "subject",
-    "importedLocal",
-    "entries",
-  ]);
+  const value = record(input, ["format", "subject", "entries"]);
   if (
     value.format !== "sortsys-dashboard-pins-v1" ||
     value.subject !== subject ||
     object !== historyObject(subject, "pins") ||
-    typeof value.importedLocal !== "boolean" ||
     !Array.isArray(value.entries) ||
     value.entries.length > 12
   )
@@ -197,12 +189,7 @@ export function pinsPayload(
   const entries = value.entries.map(dashboardPin);
   if (new Set(entries.map((entry) => entry.path)).size !== entries.length)
     throw new InvalidProtectedData();
-  return {
-    format: value.format,
-    subject,
-    importedLocal: value.importedLocal,
-    entries,
-  };
+  return { format: value.format, subject, entries };
 }
 export const PERSONAL_HISTORY_MODEL = defineDataModel<PersonalPayload>({
   name: "personal-history",

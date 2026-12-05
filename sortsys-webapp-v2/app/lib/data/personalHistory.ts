@@ -37,7 +37,7 @@ function pinInput(input: unknown, operation: string) {
       fields = ["path", "target", "after", "offset"];
       break;
     default:
-      fields = ["entries"];
+      throw new InvalidProtectedData();
   }
   return partialAddressRecord(input, fields);
 }
@@ -146,17 +146,6 @@ export function createProtectedPersonalHistory(
         operation === "move" || operation === "unpin"
           ? historyPath(data.path)!
           : null;
-      if (
-        operation === "import" &&
-        (!Array.isArray(data.entries) || data.entries.length > 12)
-      )
-        throw new InvalidProtectedData();
-      const imported =
-        operation === "import"
-          ? (data.entries as unknown[]).map(dashboardPin)
-          : [];
-      if (new Set(imported.map((pin) => pin.path)).size !== imported.length)
-        throw new InvalidProtectedData();
       const target =
         operation === "move" && data.target !== undefined
           ? historyPath(data.target)!
@@ -234,13 +223,6 @@ export function createProtectedPersonalHistory(
             ].slice(0, 12);
           else if (operation === "unpin")
             entries = entries.filter((value) => value.path !== sourcePath);
-          else if (operation === "import" && !current?.importedLocal)
-            entries = [
-              ...entries,
-              ...imported.filter(
-                (value) => !entries.some((entry) => entry.path === value.path),
-              ),
-            ].slice(0, 12);
           else if (operation === "move") {
             const sourceIndex = entries.findIndex(
               (value) => value.path === sourcePath,
@@ -270,8 +252,6 @@ export function createProtectedPersonalHistory(
             format: "sortsys-dashboard-pins-v1",
             subject: selected.subject,
             entries,
-            importedLocal:
-              current?.importedLocal === true || operation === "import",
           };
           if (previous) {
             if (JSON.stringify(current) !== JSON.stringify(next))

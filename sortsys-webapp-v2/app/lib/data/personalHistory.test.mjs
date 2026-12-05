@@ -14,7 +14,6 @@ import {
 } from "./personalHistoryData";
 import { gaebViewCollection, gaebViewObject } from "./preferenceData";
 import { copyPersonalHistory } from "./migratePersonalHistory";
-import { importLegacyDashboardPins } from "./legacyDashboardPins";
 import { acquireDataRuntime } from "./runtime/session";
 import { protectedTenant } from "./testing/protectedTenant.mjs";
 import { duckDriver } from "./testing/duckDriver.mjs";
@@ -348,7 +347,7 @@ test("lost acknowledgements use readback, false acknowledgements never appear as
   }
 }, fixtureTimeout(30_000));
 
-test("pin insertion, drag ordering, keyboard ordering, removal and one-time local import preserve current server edits", async () => {
+test("pins support insertion, drag ordering, keyboard ordering and removal", async () => {
   const f = await fixture();
   try {
     for (const id of ["3", "4", "5"])
@@ -382,15 +381,6 @@ test("pin insertion, drag ordering, keyboard ordering, removal and one-time loca
     ]);
     await f.store.mutate("personalization.dashboard.pins.unpin", {
       path: "/projects/5",
-    });
-    await f.store.mutate("personalization.dashboard.pins.import", {
-      entries: [pin("6")],
-    });
-    await f.store.mutate("personalization.dashboard.pins.unpin", {
-      path: "/projects/6",
-    });
-    await f.store.mutate("personalization.dashboard.pins.import", {
-      entries: [pin("6")],
     });
     expect(await paths()).toEqual(["/projects/3", "/projects/4"]);
     for (const input of [
@@ -514,89 +504,17 @@ test("the business facade exposes histories and pin updates without falling thro
   }
 }, fixtureTimeout(5_000));
 
-test("legacy local pins are deleted only after verified migration for the exact tenant and user", async () => {
-  const key = "webapp::dashboard.pinnedVisits:test:1";
-  const other = "webapp::dashboard.pinnedVisits:other:1";
-  const data = new Map([
-    [key, JSON.stringify([pin("3")])],
-    [other, JSON.stringify([pin("4")])],
-  ]);
-  const storage = {
-    getItem: (key) => data.get(key) ?? null,
-    removeItem: (key) => data.delete(key),
-  };
-  await expect(
-    importLegacyDashboardPins(
-      storage,
-      "test",
-      "1",
-      async () => {
-        throw new Error("not saved");
-      },
-      () => {},
-    ),
-  ).rejects.toThrow();
-  expect(data.has(key)).toBe(true);
-  let saved;
-  await importLegacyDashboardPins(
-    storage,
-    "test",
-    "1",
-    async (entries) => (saved = entries),
-    () => {},
-  );
-  expect(saved).toEqual([pin("3")]);
-  expect(data.has(key)).toBe(false);
-  expect(data.has(other)).toBe(true);
-  data.set(key, JSON.stringify([pin("3")]));
-  let active = true;
-  await expect(
-    importLegacyDashboardPins(
-      storage,
-      "test",
-      "1",
-      async () => {
-        active = false;
-      },
-      () => {
-        if (!active) throw new Error("account changed");
-      },
-    ),
-  ).rejects.toThrow();
-  expect(data.has(key)).toBe(true);
-}, fixtureTimeout(5_000));
-
-test("a false success during legacy import retains its plaintext source until encrypted readback succeeds", async () => {
+test("pins are visible only after a verified encrypted save", async () => {
   const f = await fixture();
   const app = createBusinessClient(f.client, { productDriver: duckDriver });
-  const key = "webapp::dashboard.pinnedVisits:test:1";
-  const data = new Map([[key, JSON.stringify([pin("3")])]]);
-  const storage = {
-    getItem: (key) => data.get(key) ?? null,
-    removeItem: (key) => data.delete(key),
-  };
+
   try {
     f.state.discardCommit = true;
-    await expect(
-      importLegacyDashboardPins(
-        storage,
-        "test",
-        "1",
-        app.dashboard.importLocal,
-        () => {},
-      ),
-    ).rejects.toThrow();
-    expect(data.has(key)).toBe(true);
+    await expect(app.dashboard.pin(pin("3"))).rejects.toThrow();
     expect(await app.dashboard.get()).toEqual([]);
+
     f.state.discardCommit = false;
-    await importLegacyDashboardPins(
-      storage,
-      "test",
-      "1",
-      app.dashboard.importLocal,
-      () => {},
-    );
-    expect(data.has(key)).toBe(false);
+    await app.dashboard.pin(pin("3"));
     expect(await app.dashboard.get()).toEqual([pin("3")]);
   } finally {
     f.state.discardCommit = false;

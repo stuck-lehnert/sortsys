@@ -270,9 +270,6 @@ function createWorkflowApi() {
         dashboardPins.splice(Math.max(0, destination), 0, pin);
         return { success: true };
       }
-      case "personalization.dashboard.pins.import":
-        dashboardPins = input.entries;
-        return { success: true };
       case "personalization.gaebView.get":
         return gaebView;
       case "personalization.gaebView.set":

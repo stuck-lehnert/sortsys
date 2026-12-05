@@ -394,16 +394,11 @@ window.cryptoFixture = {
       path: "/projects/4",
       title: "Private Bauhalle",
     });
-    localStorage.setItem(
-      "webapp::dashboard.pinnedVisits:test:1",
-      JSON.stringify([
-        {
-          path: "/projects/3",
-          title: "Vertrauliches Dach",
-          visitedAt: "2026-11-12T12:00:00Z",
-        },
-      ]),
-    );
+    await app.dashboard.pin({
+      path: "/projects/3",
+      title: "Vertrauliches Dach",
+      visitedAt: new Date("2026-11-12T12:00:00Z"),
+    });
     const render = () =>
       root.render(
         <I18nProvider>
@@ -419,7 +414,6 @@ window.cryptoFixture = {
     window.cryptoFixture.dashboardState = async () => ({
       pins: await app.dashboard.get(),
       wire: JSON.stringify(f.calls),
-      legacy: localStorage.getItem("webapp::dashboard.pinnedVisits:test:1"),
     });
     window.cryptoFixture.dashboardDiscard = (value) => {
       f.state.discardCommit = value;
