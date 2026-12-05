@@ -3909,11 +3909,13 @@ test("encrypted device keys survive refresh, reject tampering and are erased on 
     const record = await page.evaluate(() =>
       window.cryptoFixture.cachedRecord(),
     );
+    assert.equal(record.format, "sortsys/device-vault/v1");
     assert.equal(record.nonExtractable, true);
     // The cached AES-256 account data key has a 16-byte authentication tag.
     assert.equal(record.ciphertextLength, 48);
     assert.deepEqual(record.storedFields, [
       "ciphertext",
+      "format",
       "id",
       "key",
       "nonce",
@@ -3921,12 +3923,22 @@ test("encrypted device keys survive refresh, reject tampering and are erased on 
       "tenant",
       "vault",
     ]);
-    await page.evaluate(() => window.cryptoFixture.cachedRecord(true));
-    assert.equal(
-      await page.evaluate(() => window.cryptoFixture.restore()),
-      null,
-    );
-    await page.evaluate(() => window.cryptoFixture.remember());
+
+    for (const tamper of ["ciphertext", "unknown format", "missing format"]) {
+      await page.evaluate(
+        (change) => window.cryptoFixture.cachedRecord(change),
+        tamper,
+      );
+      assert.equal(
+        await page.evaluate(() => window.cryptoFixture.restore()),
+        null,
+        tamper,
+      );
+      const refreshed = await page.evaluate(() =>
+        window.cryptoFixture.remember(),
+      );
+      assert.equal(refreshed.stored, true);
+    }
     await page.evaluate(() => window.cryptoFixture.forget());
     assert.equal(
       (await page.evaluate(() => window.cryptoFixture.cachedRecord())).count,

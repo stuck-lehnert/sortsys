@@ -2,7 +2,10 @@ import { accountVault, accountVaultFrame } from "./vault";
 import type { AccountVault } from "./vault";
 import { base64, frame } from "./encoding";
 
+const FORMAT = "sortsys/device-vault/v1";
+
 type StoredDevice = {
+  format: typeof FORMAT;
   id: string;
   tenant: string;
   subject: string;
@@ -11,7 +14,12 @@ type StoredDevice = {
   nonce: Uint8Array<ArrayBuffer>;
   ciphertext: ArrayBuffer;
 };
+
 const DATABASE = "sortsys-pq-device-vault";
+
+function deviceVaultFrame(format: typeof FORMAT, vault: AccountVault) {
+  return frame(format, [base64(accountVaultFrame(vault))]);
+}
 
 function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -75,7 +83,11 @@ export async function rememberDeviceVault(
     );
     const nonce = crypto.getRandomValues(new Uint8Array(12));
     const ciphertext = await crypto.subtle.encrypt(
-      { name: "AES-GCM", iv: nonce, additionalData: accountVaultFrame(vault) },
+      {
+        name: "AES-GCM",
+        iv: nonce,
+        additionalData: deviceVaultFrame(FORMAT, vault),
+      },
       key,
       raw,
     );
@@ -84,6 +96,7 @@ export async function rememberDeviceVault(
       await new Promise<void>((resolve, reject) => {
         const tx = db.transaction("accounts", "readwrite");
         tx.objectStore("accounts").put({
+          format: FORMAT,
           id: id(vault.tenant, vault.subject),
           tenant: vault.tenant,
           subject: vault.subject,
@@ -117,6 +130,7 @@ export async function restoreDeviceVault(
     const stored = await get(tenant, subject);
     if (
       !stored ||
+      stored.format !== FORMAT ||
       stored.tenant !== tenant ||
       stored.subject !== subject ||
       stored.key.extractable
@@ -129,7 +143,7 @@ export async function restoreDeviceVault(
         {
           name: "AES-GCM",
           iv: stored.nonce,
-          additionalData: accountVaultFrame(vault),
+          additionalData: deviceVaultFrame(stored.format, vault),
         },
         stored.key,
         stored.ciphertext,

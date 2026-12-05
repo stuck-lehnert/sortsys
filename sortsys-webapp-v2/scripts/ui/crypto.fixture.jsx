@@ -3945,7 +3945,7 @@ window.cryptoFixture = {
     );
     return { signingKey: publicKeys.signingKey };
   },
-  async cachedRecord(tamper = false) {
+  async cachedRecord(tamper) {
     const db = await new Promise((resolve, reject) => {
       const req = indexedDB.open("sortsys-pq-device-vault");
       req.onsuccess = () => resolve(req.result);
@@ -3965,15 +3965,25 @@ window.cryptoFixture = {
           result = record
             ? {
                 count: req.result.length,
+                format: record.format,
                 nonExtractable: record.key.extractable === false,
                 storedFields: Object.keys(record).sort(),
                 ciphertextLength: record.ciphertext.byteLength,
               }
             : { count: 0 };
           if (tamper && record) {
-            const ciphertext = new Uint8Array(record.ciphertext);
-            ciphertext[0] ^= 1;
-            record.ciphertext = ciphertext.buffer;
+            if (tamper === "ciphertext") {
+              const ciphertext = new Uint8Array(record.ciphertext);
+              ciphertext[0] ^= 1;
+              record.ciphertext = ciphertext.buffer;
+            } else if (tamper === "unknown format") {
+              record.format = "sortsys/device-vault/unknown";
+            } else if (tamper === "missing format") {
+              delete record.format;
+            } else {
+              reject(new Error(`Unknown device-cache test case: ${tamper}`));
+              return;
+            }
             store.put(record);
           }
         };
