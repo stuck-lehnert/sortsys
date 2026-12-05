@@ -8,6 +8,7 @@ import {
   encryptedObject,
   objectFrame,
   InvalidProtectedData,
+  layeredCiphertextMaxBytes,
   liveCheckpoint,
   liveCheckpointFrame,
   liveSequence,
@@ -244,7 +245,7 @@ export async function openDocumentMessages(
     }
     let plaintext = unbase64(
       payload.data,
-      DOCUMENT_MESSAGE_MAX_BYTES + stores.length * 68,
+      layeredCiphertextMaxBytes(DOCUMENT_MESSAGE_MAX_BYTES, stores.length),
     );
     try {
       const keys = payload.keys.map((input, index) => {

@@ -24,7 +24,7 @@ export * from "./core/resourceAccess";
 export * from "./opentimestamps";
 export * from "./otsCalendars";
 export * from "./otsBlocks";
-export { openLayer, sealLayer } from "./layers";
+export { layeredCiphertextMaxBytes, openLayer, sealLayer } from "./layers";
 export * from "./migrationCompletion";
 export * from "./recoveryCatalog";
 export * from "./metadata";

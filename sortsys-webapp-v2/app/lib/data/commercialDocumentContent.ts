@@ -23,6 +23,7 @@ import {
   type DocumentPart,
   encryptedObject,
   InvalidProtectedData,
+  layeredCiphertextMaxBytes,
   objectPacketHash,
   randomSecret,
   record,
@@ -503,7 +504,7 @@ function openDocumentStore(
             }
             let chunk = unbase64(
               chunkValue.data,
-              CHUNK + COMMERCIAL_FACETS.length * 68,
+              layeredCiphertextMaxBytes(CHUNK, COMMERCIAL_FACETS.length),
             );
             try {
               if (part.facet === "opaque") {
