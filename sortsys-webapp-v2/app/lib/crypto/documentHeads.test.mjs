@@ -1,9 +1,14 @@
-import { afterEach, expect, spyOn, test } from "bun:test";
+import { afterEach, expect, spyOn, test as bunTest } from "bun:test";
 import { verifyDocumentHead } from "@sortsys/zerotrust/sortsys";
 import { lockCryptoSession } from "./session";
 import { createDocumentHeadFixture } from "../data/testing/documentHeads.mjs";
 
 afterEach(() => lockCryptoSession());
+
+function test(name, run) {
+  // These fixtures derive real recovery keys and sign every version with ML-DSA.
+  bunTest(name, run, 30_000);
+}
 
 test("a genuinely signed reader head is rejected before opening XML or walking its history", async () => {
   const current = await createDocumentHeadFixture();
@@ -66,10 +71,19 @@ test("even a full writer cannot unlock read-only history or extend a finalized d
   }
 });
 
-test("history pages preserve a legacy initial version and verified ancestors make later saves incremental", async () => {
+test("a signed history cannot start after version one", async () => {
   const current = await createDocumentHeadFixture();
-  let latest = await current.head(null, { version: "7" });
-  for (let version = 8; version <= 76; version += 1) {
+  const first = await current.head(null, { version: "7" });
+  const latest = await current.head(first);
+
+  await expect(current.verifier.check(latest)).rejects.toThrow();
+  expect(current.counts()).toEqual({ historyReads: 1, keyReads: 0 });
+});
+
+test("history pages reach version one and verified ancestors make later saves incremental", async () => {
+  const current = await createDocumentHeadFixture();
+  let latest = await current.head();
+  for (let version = 2; version <= 70; version += 1) {
     latest = await current.head(latest);
   }
   expect(await current.verifier.check(latest)).toEqual(latest);

@@ -153,7 +153,8 @@ export function createDocumentHeadVerifier(client: Client, context: Context) {
     if (
       value.tenant !== context.account.tenant ||
       value.scope !== context.scope ||
-      (id !== undefined && value.id !== id)
+      (id !== undefined && value.id !== id) ||
+      (value.version === "1") !== (value.previous === "")
     ) {
       throw new InvalidProtectedData();
     }
@@ -208,11 +209,9 @@ export function createDocumentHeadVerifier(client: Client, context: Context) {
         previous = parse(structuredClone(knownPredecessor), id);
         break;
       }
-      const before = BigInt(current.version);
-      if (before <= 1n) {
-        throw new InvalidProtectedData();
-      }
-      const predecessor = String(before - 1n);
+
+      const previousVersion = BigInt(current.version) - 1n;
+      const predecessor = String(previousVersion);
       if (!page.has(predecessor)) {
         const [values, error] = await client.query(
           "zerotrust.documents.history",
@@ -234,7 +233,7 @@ export function createDocumentHeadVerifier(client: Client, context: Context) {
         ) {
           throw new InvalidProtectedData();
         }
-        let expectedVersion = before - 1n;
+        let expectedVersion = previousVersion;
         for (const input of values) {
           const value = parse(input, id);
           if (BigInt(value.version) !== expectedVersion) {
