@@ -8,6 +8,7 @@ import {
   createTenantSetup,
   encryptObject,
   InvalidProtectedData,
+  sign,
   signInitializationSource,
   verifyAuthority,
   verifyMigrationOrigin,
@@ -40,7 +41,10 @@ test("archive attestation opens the authority against the same pinned history as
       generation: current.generation,
       author: subject,
       manifest: `${context}:manifest`,
-      objectSignature: base64(new Uint8Array(64).fill(3)),
+      objectSignature: await sign(
+        identity.signingKey.privateKey,
+        bytes("archive attestation fixture manifest"),
+      ),
     },
     authorityKey.privateKey,
   );
