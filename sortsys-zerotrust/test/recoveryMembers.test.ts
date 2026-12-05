@@ -99,10 +99,13 @@ test("seed recovery binds a member credential while retaining its principal and 
     ).rejects.toThrow();
   }
   const omitted = { ...plan };
-  delete omitted.members;
+  Reflect.deleteProperty(omitted, "members");
   await expect(verifyRecoveryTransition(omitted)).rejects.toThrow();
+  await expect(
+    verifyRecoveryTransition({ ...plan, members: [] }),
+  ).rejects.toThrow();
+
   await expect(recoveredMembersFrame([member, member])).rejects.toThrow();
-  await expect(recoveredMembersFrame([])).rejects.toThrow();
   await expect(recoveredMembersFrame(Array(9).fill(member))).rejects.toThrow();
 });
 

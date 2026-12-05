@@ -103,7 +103,7 @@ export type RecoveryPlan<
   domains: DomainDefinition<F, C>[];
   proof: string;
   nextProof: string;
-  members?: RecoveredMember[];
+  members: RecoveredMember[];
 };
 type ArchivedKey = { domain: string; generation: string; key: string };
 
@@ -353,12 +353,10 @@ export function createRecoveryCodec<
       await digest(accountVaultFrame(input.vault)),
       base64(frame("sortsys/archivekeys/v1", oldKeys)),
       base64(frame("sortsys/new-domains/v1", domains)),
+      await recoveredMembersFrame(input.members),
     ];
-    if (input.members !== undefined) {
-      fields.push(await recoveredMembersFrame(input.members));
-      return digest(frame("sortsys/recovery-bundle/v3", fields));
-    }
-    return digest(frame("sortsys/recovery-bundle/v2", fields));
+
+    return digest(frame("sortsys/recovery-bundle/v3", fields));
   }
 
   // The callback receives an OPAQUE registration request and a public-key proof,
@@ -749,7 +747,7 @@ export function createRecoveryCodec<
       vault,
       oldKeyEnvelopes,
       domains,
-      ...(members.length ? { members } : {}),
+      members,
     };
     const transition: RecoveryTransition = {
       tenant,
@@ -828,7 +826,7 @@ export function createRecoveryCodec<
       generation: next.generation,
       recoverySigningKey: t.nextRecoverySigningKey,
     });
-    for (const raw of plan.members ?? []) {
+    for (const raw of plan.members) {
       const member = recoveredMember(raw);
       if (
         member.account.subject === plan.nextSetup.owner.user ||

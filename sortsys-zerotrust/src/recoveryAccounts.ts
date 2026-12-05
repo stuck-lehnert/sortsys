@@ -112,9 +112,10 @@ export function recoveredMember(input: unknown): RecoveredMember {
 export async function recoveredMembersFrame(
   input: readonly RecoveredMember[],
 ): Promise<string> {
-  if (input.length === 0 || input.length > MAX_RECOVERED_MEMBERS) {
+  if (!Array.isArray(input) || input.length > MAX_RECOVERED_MEMBERS) {
     throw new InvalidProtectedData();
   }
+
   const subjects = new Set<string>();
   const usernames = new Set<string>();
   const hashes: string[] = [];

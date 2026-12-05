@@ -87,9 +87,7 @@ struct RecoveryPlan {
     domains: Vec<DomainDefinition>,
     proof: String,
     next_proof: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    members: Option<Vec<RecoveredMember>>,
+    members: Vec<RecoveredMember>,
 }
 impl RecoveryPlan {
     fn bundle_hash(&self) -> RpcResult<String> {
@@ -103,7 +101,7 @@ impl RecoveryPlan {
             .iter()
             .map(|d| packet_hash(d.frame()?, &d.proof))
             .collect::<RpcResult<Vec<_>>>()?;
-        let mut fields = vec![
+        let fields = [
             self.username.clone(),
             self.account_version.clone().unwrap_or_default(),
             encode(&Sha256::digest(decode(&self.registration_record, 4096)?)),
@@ -117,16 +115,12 @@ impl RecoveryPlan {
                 "sortsys/new-domains/v1",
                 &domains.iter().map(String::as_str).collect::<Vec<_>>(),
             )),
+            recovered_members_frame(&self.members)?,
         ];
-        let domain = if let Some(members) = &self.members {
-            fields.push(recovered_members_frame(members)?);
-            "sortsys/recovery-bundle/v3"
-        } else {
-            "sortsys/recovery-bundle/v2"
-        };
+
         Ok(encode(&Sha256::digest(frame(
-            domain,
-            &fields.iter().map(String::as_str).collect::<Vec<_>>(),
+            "sortsys/recovery-bundle/v3",
+            &fields.each_ref().map(String::as_str),
         ))))
     }
 
@@ -165,7 +159,9 @@ impl RecoveryPlan {
         // Reject unauthenticated submissions before hashing large bundles or
         // checking thousands of envelopes. The source root is pinned by begin.
         verify(
-            &sortsys_zerotrust::crypto::signing_public_key(&self.source_authority.recovery_signing_key)?,
+            &sortsys_zerotrust::crypto::signing_public_key(
+                &self.source_authority.recovery_signing_key,
+            )?,
             &self.proof,
             &t.frame()?,
         )?;
@@ -195,7 +191,9 @@ impl RecoveryPlan {
             return Err(invalid());
         }
         verify(
-            &sortsys_zerotrust::crypto::signing_public_key(&self.source_authority.recovery_signing_key)?,
+            &sortsys_zerotrust::crypto::signing_public_key(
+                &self.source_authority.recovery_signing_key,
+            )?,
             &self.proof,
             &t.frame()?,
         )?;
@@ -224,7 +222,7 @@ impl RecoveryPlan {
             &scopes,
         )?;
         let authority = sortsys_zerotrust::crypto::signing_public_key(&next.authority_signing_key)?;
-        for member in self.members.iter().flatten() {
+        for member in &self.members {
             if member.account.subject == self.next_setup.owner.user
                 || member.account.username == self.username
                 || member.certificate.tenant != t.tenant
@@ -414,35 +412,27 @@ mod tests {
         .unwrap();
         let plan: RecoveryPlan = serde_json::from_value(fixture["plan"].clone()).unwrap();
         plan.validate().unwrap();
-        for field in ["members", "proof", "nextProof"] {
-            let mut changed = fixture["plan"].clone();
-            if field == "members" {
-                changed.as_object_mut().unwrap().remove(field);
-            } else {
-                changed[field] = Value::String(encode(&[0; 64]));
-            }
-            assert!(
-                serde_json::from_value::<RecoveryPlan>(changed)
-                    .unwrap()
-                    .validate()
-                    .is_err()
-            );
-        }
+        let mut missing_members = fixture["plan"].clone();
+        missing_members.as_object_mut().unwrap().remove("members");
+        assert!(serde_json::from_value::<RecoveryPlan>(missing_members).is_err());
+
         let mut changed = plan.clone();
-        changed.members.as_mut().unwrap()[0].account.version = encode(&[0; 32]);
+        changed.proof.clone_from(&plan.next_proof);
         assert!(changed.validate().is_err());
         let mut changed = plan.clone();
-        changed.members.as_mut().unwrap()[0].vault.wrapped_key = encode(&[0; 40]);
+        changed.next_proof.clone_from(&plan.proof);
         assert!(changed.validate().is_err());
         let mut changed = plan.clone();
-        changed
-            .members
-            .as_mut()
-            .unwrap()
-            .push(plan.members.as_ref().unwrap()[0].clone());
+        changed.members[0].account.version = encode(&[0; 32]);
+        assert!(changed.validate().is_err());
+        let mut changed = plan.clone();
+        changed.members[0].vault.wrapped_key = encode(&[0; 40]);
+        assert!(changed.validate().is_err());
+        let mut changed = plan.clone();
+        changed.members.push(plan.members[0].clone());
         assert!(changed.validate().is_err());
         let mut changed = plan;
-        changed.members = Some(vec![]);
+        changed.members.clear();
         assert!(changed.validate().is_err());
     }
 
@@ -467,7 +457,9 @@ mod tests {
             serde_json::from_str(include_str!("../../tests/fixtures/zerotrust-recovery.json"))
                 .unwrap();
         let input: RecoveryPlan = serde_json::from_value(fixture["plan"].clone()).unwrap();
+        assert!(input.members.is_empty());
         input.validate().unwrap();
+
         let mut changed = input.clone();
         changed.domains.clear();
         assert!(changed.validate().is_err());
@@ -502,7 +494,10 @@ mod tests {
         assert!(substituted.validate().is_err());
         let probe = &fixture["accountProbe"];
         verify(
-            &sortsys_zerotrust::crypto::signing_public_key(&existing.source_authority.recovery_signing_key).unwrap(),
+            &sortsys_zerotrust::crypto::signing_public_key(
+                &existing.source_authority.recovery_signing_key,
+            )
+            .unwrap(),
             probe["proof"].as_str().unwrap(),
             &sortsys_zerotrust::recovery::account_lookup_frame(
                 probe["tenant"].as_str().unwrap(),

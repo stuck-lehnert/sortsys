@@ -809,7 +809,7 @@ export type MutationInputs = {
   "zerotrust.objects.stage": { objects: Array<SaveInput>, };
   "zerotrust.policy.replace": { tenant: string, version: string, rules: Array<Rule>, suspended?: Array<string>, transaction?: PolicyTransaction, administration?: PolicyAdministration<SignedPolicy, Facet>, signature: string, };
   "zerotrust.recovery.account": { tenant: string, generation: string, nonce: string, proof: string, };
-  "zerotrust.recovery.begin": { challengeId: string, sourceAuthority: AuthorityCertificate, transition: RecoveryTransition, nextSetup: SetupInput, username: string, accountVersion?: string, registrationRecord: string, vault: AccountVault, oldKeyEnvelopes: Array<SealedBox>, domains: Array<DomainDefinition>, proof: string, nextProof: string, members?: Array<RecoveredMember>, };
+  "zerotrust.recovery.begin": { challengeId: string, sourceAuthority: AuthorityCertificate, transition: RecoveryTransition, nextSetup: SetupInput, username: string, accountVersion?: string, registrationRecord: string, vault: AccountVault, oldKeyEnvelopes: Array<SealedBox>, domains: Array<DomainDefinition>, proof: string, nextProof: string, members: Array<RecoveredMember>, };
   "zerotrust.recovery.catalog.read": { access: RecoveryCatalogAccess, proof: string, };
   "zerotrust.recovery.catalog.write": { access: RecoveryCatalogAccess, proof: string, packet: SealedBox, };
   "zerotrust.recovery.commit": { authorization: UploadAuthorization, manifest: PreparedPayloadManifest, };

@@ -1,5 +1,7 @@
 use crate::Result;
-use crate::crypto::{HPKE_PUBLIC_KEY_BYTES, frame, identifier, revision, signing_public_key, sized};
+use crate::crypto::{
+    HPKE_PUBLIC_KEY_BYTES, frame, identifier, revision, signing_public_key, sized,
+};
 use crate::pagination::validate_token;
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "typescript")]
@@ -113,7 +115,7 @@ impl RecoveredMember {
 pub fn recovered_members_frame(members: &[RecoveredMember]) -> Result<String> {
     use crate::crypto::{encode, frame, invalid};
     use std::collections::HashSet;
-    if members.is_empty() || members.len() > MAX_RECOVERED_MEMBERS {
+    if members.len() > MAX_RECOVERED_MEMBERS {
         return Err(invalid());
     }
     let mut subjects = HashSet::new();
@@ -172,7 +174,9 @@ mod member_recovery_tests {
         let mut duplicate = members.clone();
         duplicate.push(members[0].clone());
         assert!(recovered_members_frame(&duplicate).is_err());
-        assert!(recovered_members_frame(&[]).is_err());
+        assert!(
+            recovered_members_frame(&vec![members[0].clone(); MAX_RECOVERED_MEMBERS + 1]).is_err()
+        );
         let mut changed = members[0].clone();
         changed.account.subject = "account:substituted".into();
         assert!(changed.frame_hash().is_err());

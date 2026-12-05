@@ -60,7 +60,9 @@ pub(super) async fn challenge(
 }
 fn verify_seed(root: &RootState, proof: &str, message: &[u8]) -> RpcResult<()> {
     verify(
-        &sortsys_zerotrust::crypto::signing_public_key(&root.profile.authority.recovery_signing_key)?,
+        &sortsys_zerotrust::crypto::signing_public_key(
+            &root.profile.authority.recovery_signing_key,
+        )?,
         proof,
         message,
     )
@@ -410,7 +412,7 @@ pub(super) async fn begin(service: &AuthService, input: RecoveryPlan) -> RpcResu
     )
     .await?;
     let mut member_accounts = Vec::new();
-    for member in input.members.iter().flatten() {
+    for member in &input.members {
         member_accounts.push(
             super::account::member_target(
                 &mut transaction,
@@ -488,7 +490,7 @@ pub(super) async fn begin(service: &AuthService, input: RecoveryPlan) -> RpcResu
         )
         .await?;
     super::super::passkeys::retire_account_credentials(&mut transaction, owner.0).await?;
-    for (member, mut account) in input.members.iter().flatten().zip(member_accounts) {
+    for (member, mut account) in input.members.iter().zip(member_accounts) {
         account.epoch = account.epoch.checked_add(1).ok_or_else(conflict)?;
         account.roles.clear();
         account.modified_at = now;
@@ -510,7 +512,9 @@ pub(super) async fn begin(service: &AuthService, input: RecoveryPlan) -> RpcResu
         setup::append_identity(
             &mut transaction,
             &member.certificate,
-            &sortsys_zerotrust::crypto::signing_public_key(&input.next_setup.authority.authority_signing_key)?,
+            &sortsys_zerotrust::crypto::signing_public_key(
+                &input.next_setup.authority.authority_signing_key,
+            )?,
         )
         .await?;
     }
@@ -532,7 +536,9 @@ pub(super) async fn begin(service: &AuthService, input: RecoveryPlan) -> RpcResu
     setup::append_identity(
         &mut transaction,
         &input.next_setup.owner,
-        &sortsys_zerotrust::crypto::signing_public_key(&input.next_setup.authority.authority_signing_key)?,
+        &sortsys_zerotrust::crypto::signing_public_key(
+            &input.next_setup.authority.authority_signing_key,
+        )?,
     )
     .await?;
     let version = &input.next_setup.policy.version;
