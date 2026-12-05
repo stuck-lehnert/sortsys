@@ -1,4 +1,4 @@
-import { useState, type ReactNode, type RefObject } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Button, Checkbox, Loading, Modal } from "@sortsys/react-components";
 import type { Client } from "@sortsys/v2-client";
 import { EditorIconButton, type compareGaebPositions } from "@sortsys/gaeb";
@@ -94,6 +94,19 @@ export function CommercialOfferDialog({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [retirement, setRetirement] = useProtectedState<PreparedOfferRetirement | undefined>(undefined);
   const current = detail.case;
+  const canRetire = detail.canRetire && Boolean(actions.retirement);
+  const retirementLifetime = useRef<AbortSignal>(null);
+
+  useLayoutEffect(() => {
+    setRetirement(undefined);
+
+    if (!canRetire) return;
+
+    const lifetime = new AbortController();
+    retirementLifetime.current = lifetime.signal;
+    return () => lifetime.abort();
+  }, [canRetire, current.id, setRetirement]);
+
   const inquiry = detail.documents
     .filter((doc) => doc.purpose === "inquiry")
     .at(-1);
@@ -330,13 +343,19 @@ export function CommercialOfferDialog({
         active={active}
         onHistory={() => setHistoryOpen(true)}
       />
-      {actions.retirement && detail.canRetire ? (
+      {actions.retirement && canRetire ? (
         <EditorIconButton
           showLabel
           icon={TrashCan}
           label={uiText("Angebot löschen", "Delete offer")}
           disabled={busy}
-          onClick={() => void actions.retirement!.prepare().then(setRetirement)}
+          onClick={async () => {
+            const lifetime = retirementLifetime.current;
+            if (!lifetime || lifetime.aborted) return;
+
+            const proposal = await actions.retirement!.prepare();
+            if (!lifetime.aborted) setRetirement(proposal);
+          }}
         />
       ) : actions.retirement?.grant ? (
         <EditorIconButton
@@ -351,20 +370,24 @@ export function CommercialOfferDialog({
   );
   return (
     <>
-      {retirement && actions.retirement && (
+      {canRetire && retirement && actions.retirement && (
         <Modal
           open
           danger
           modalHeading={uiText("Angebot löschen?", "Delete offer?")}
           primaryButtonText={uiText("Angebot löschen", "Delete offer")}
           secondaryButtonText={uiText("Abbrechen", "Cancel")}
-          primaryButtonDisabled={busy || !detail.canRetire}
+          primaryButtonDisabled={busy}
           primaryButtonLoading={busy}
           secondaryButtonDisabled={busy}
           shouldSubmitOnEnter={false}
           onRequestClose={() => { if (!busy) setRetirement(undefined); }}
           onRequestSubmit={async () => {
-            if (await actions.retirement!.submit(retirement)) setRetirement(undefined);
+            const lifetime = retirementLifetime.current;
+            if (!lifetime || lifetime.aborted) return;
+
+            const submitted = await actions.retirement!.submit(retirement);
+            if (submitted && !lifetime.aborted) setRetirement(undefined);
           }}
         >
           <p>{retirement.title}</p>

@@ -13,10 +13,15 @@ export function showOfferRetirement(root, { canRetire }) {
   };
   const proposal = { command: { caseId: offer.id }, title: offer.title };
   const calls = { prepared: 0, submitted: 0 };
+  let preparation;
   let settleSubmission;
 
   window.cryptoFixture.offerRetirement = {
     calls,
+    holdPreparation() {
+      preparation = Promise.withResolvers();
+    },
+    releasePreparation: () => preparation.resolve(),
     settleSubmission: (result) => settleSubmission(result),
   };
 
@@ -36,6 +41,7 @@ export function showOfferRetirement(root, { canRetire }) {
       async prepare() {
         calls.prepared++;
         setError("");
+        await preparation?.promise;
         return proposal;
       },
       async submit(confirmed) {

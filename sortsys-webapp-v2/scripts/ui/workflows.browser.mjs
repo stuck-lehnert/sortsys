@@ -5779,6 +5779,7 @@ test("direct project creation uses the project capability, not offer management"
     customerId: null,
     responsibleProjectLeaderUserId: null,
     orderReceivedAt: null,
+    contacts: [],
   });
   assert.ok(!api.requests.some(({ path }) => path === "commercial.cases.create"));
 });
@@ -9756,7 +9757,7 @@ test("daily-report editing keeps zero weather values and clears an empty field",
   await weather.locator('input[name="windKph"]').fill("");
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await dialog.waitFor({ state: "hidden" });
-  await page.getByRole("heading", { name: "Schraube", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Edit daily report", exact: true }).waitFor();
 
   const writes = api.requests.filter(
     ({ path }) => path === "projects.dailyReports.update",

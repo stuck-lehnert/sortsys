@@ -103,6 +103,33 @@ test("losing deletion permission closes the confirmation without submitting", as
     await expect(confirm).toBeHidden();
     await expect(offer).toBeVisible();
     await expect(remove).toHaveCount(0);
+
+    await page.evaluate(() => window.cryptoFixture.offerRetirement.setAllowed(true));
+    await expect(remove).toBeVisible();
+    await expect(confirm).toBeHidden();
+    assert.deepEqual(await calls(page), { prepared: 1, submitted: 0 });
+  });
+});
+
+test("preparation started before revocation cannot reopen the confirmation", async () => {
+  await exercise(true, async (page, offer) => {
+    const remove = offer.getByRole("button", deleteName);
+    const confirm = page.getByRole("dialog", { name: "Angebot löschen?" });
+
+    await page.evaluate(() => window.cryptoFixture.offerRetirement.holdPreparation());
+    await remove.click();
+    assert.deepEqual(await calls(page), { prepared: 1, submitted: 0 });
+
+    await page.evaluate(() => window.cryptoFixture.offerRetirement.setAllowed(false));
+    await expect(remove).toHaveCount(0);
+    await page.evaluate(() => window.cryptoFixture.offerRetirement.setAllowed(true));
+    await expect(remove).toBeVisible();
+    await page.evaluate(async () => {
+      window.cryptoFixture.offerRetirement.releasePreparation();
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+
+    await expect(confirm).toBeHidden();
     assert.deepEqual(await calls(page), { prepared: 1, submitted: 0 });
   });
 });
