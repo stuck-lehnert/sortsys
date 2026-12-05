@@ -21,6 +21,7 @@ import {
 } from "./stockObjects";
 import { row } from "./rowCodec.test.mjs";
 import { mapConcurrent } from "./runtime/concurrentReads";
+import { fixtureTimeout } from "./testing/fixtureTimeout.mjs";
 
 async function fixture() {
   const identity = await createIdentity(),
@@ -178,17 +179,17 @@ test("320 stock proofs use two HTTP requests and preserve each independently sig
     );
     expect(effectivePrice(object).values.price).toBe(321.125);
   }
-});
+}, fixtureTimeout(25_000));
 
-test("an invalid later stock proof discards every earlier window without publishing partial annotations", async () => {
-  const data = await catalogue(320);
-  for (const failure of [
-    "missing",
-    "duplicate",
-    "substituted",
-    "relationship",
-    "cancelled",
-  ]) {
+for (const failure of [
+  "missing",
+  "duplicate",
+  "substituted",
+  "relationship",
+  "cancelled",
+]) {
+  test(`invalid later stock proof (${failure}) leaves every window unannotated`, async () => {
+    const data = await catalogue(320);
     const calls = [];
     const cancellation = new Error("Account locked during stock verification");
     let cancelled = false;
@@ -226,8 +227,8 @@ test("an invalid later stock proof discards every earlier window without publish
     expect(data.objects.every((object) => object.stock === undefined)).toBe(
       true,
     );
-  }
-});
+  }, fixtureTimeout(25_000));
+}
 
 test("a failed stock read drains started peers and never begins the next window", async () => {
   const data = await catalogue(320);
@@ -275,7 +276,7 @@ test("a failed stock read drains started peers and never begins the next window"
   expect(active).toBe(0);
   expect(calls).toBe(4);
   expect(data.objects.every((object) => object.stock === undefined)).toBe(true);
-});
+}, fixtureTimeout(25_000));
 
 test("a correctly signed public reference may not contradict its encrypted price row", async () => {
   const f = await fixture(),

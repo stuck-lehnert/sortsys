@@ -1,5 +1,14 @@
 import { expect, spyOn, test } from "bun:test";
-import { areaKey, base64, bytes, encryptObject, frame, signingPair, verify } from "@sortsys/zerotrust/sortsys";
+import {
+  areaKey,
+  base64,
+  bytes,
+  encryptObject,
+  frame,
+  objectPacketHash,
+  signingPair,
+  verify,
+} from "@sortsys/zerotrust/sortsys";
 import { row } from "./rowCodec.test.mjs";
 import { publicId } from "./products";
 import { COMMERCIAL_FACETS } from "./commercialAreas";

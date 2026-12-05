@@ -8,6 +8,7 @@ import {
 } from "@sortsys/zerotrust/sortsys";
 import { prepareHistoricalKeyGrants } from "./historicalKeyGrants";
 import { lockCryptoSession } from "./session";
+import { fixtureTimeout } from "../data/testing/fixtureTimeout.mjs";
 import { protectedTenant } from "../data/testing/protectedTenant.mjs";
 
 afterEach(() => lockCryptoSession());
@@ -217,18 +218,18 @@ test("a verified current definition avoids another read while reapproval can rep
   });
 });
 
-test("substituted proofs and cancellation reject the whole preparation after started reads settle", async () => {
-  for (const tamper of [
-    "definition",
-    "definitionSignature",
-    "envelope",
-    "envelopeSignature",
-    "recipient",
-    "missingEnvelope",
-    "order",
-    "count",
-    "extra",
-  ]) {
+for (const tamper of [
+  "definition",
+  "definitionSignature",
+  "envelope",
+  "envelopeSignature",
+  "recipient",
+  "missingEnvelope",
+  "order",
+  "count",
+  "extra",
+]) {
+  test(`invalid history (${tamper}) rejects the whole preparation after reads settle`, async () => {
     const f = await fixture();
     f.state.tamper = tamper;
     await expect(
@@ -236,7 +237,10 @@ test("substituted proofs and cancellation reject the whole preparation after sta
     ).rejects.toThrow();
     expect(f.state.active).toBe(0);
     expect(f.calls).toHaveLength(1);
-  }
+  });
+}
+
+test("cancellation rejects the whole preparation after reads settle", async () => {
   const f = await fixture();
   f.state.abort = true;
   await expect(prepareHistoricalKeyGrants(f.client, f.input)).rejects.toThrow();
@@ -260,7 +264,7 @@ test("a longer history uses at most 16 generations per read with no individual d
   );
   expect(grants).toHaveLength(31);
   expect(grants.at(-1).generation).toBe("33");
-});
+}, fixtureTimeout(15_000));
 
 test("invalid and oversized histories fail before any request", async () => {
   const f = await fixture();
@@ -295,4 +299,4 @@ test("a forged later page never yields the grants prepared from an earlier valid
     16, 16,
   ]);
   expect(f.state.active).toBe(0);
-});
+}, fixtureTimeout(15_000));

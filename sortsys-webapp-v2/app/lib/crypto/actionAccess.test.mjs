@@ -463,7 +463,7 @@ test("key rotation stops before publication when the member listing skips an emp
   expect(f.pending.size).toBe(2);
 });
 
-test("unrelated catalogue conflicts retry from fresh input and remain bounded", async () => {
+test("an unrelated catalogue conflict retries from fresh input", async () => {
   const f = await rotationFixture();
   f.state.publicationConflicts = 1;
   await finishAccessChanges(f.client, new AbortController().signal);
@@ -471,6 +471,9 @@ test("unrelated catalogue conflicts retry from fresh input and remain bounded", 
   expect(
     f.calls.filter((path) => path === "zerotrust.access.publish"),
   ).toHaveLength(2);
+});
+
+test("repeated catalogue conflicts stop without clearing pending changes", async () => {
   const blocked = await rotationFixture();
   blocked.state.publicationConflicts = 10;
   await expect(

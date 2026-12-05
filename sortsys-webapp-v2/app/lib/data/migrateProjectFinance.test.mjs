@@ -2,10 +2,9 @@ import { expect, spyOn, test } from "bun:test";
 import * as copy from "./copyCollection";
 import { prepareProjectFinance } from "./migrateProjectFinance";
 import * as provisioning from "./prepareCollections";
-import * as products from "./products";
 import { financialCollection } from "./projectFinancialData";
 import * as objects from "./protectedObjects";
-import { row } from "./rowCodec.test.mjs";
+import { row } from "./testing/businessRow.mjs";
 
 test("finance copies both invoice prefixes without repeating a domain within a batch", async () => {
   const [manualOffer, managedOffer, manualInvoice, issuedInvoice] = [
@@ -21,18 +20,22 @@ test("finance copies both invoice prefixes without repeating a domain within a b
     amount: 500,
   }));
   const tables = {
-    projects: [{ values: { id: "1" } }, { values: { id: "2" } }],
+    projects: [row("projects", { id: "1" }), row("projects", { id: "2" })],
     project_financial_entries: [manualOffer, managedOffer, manualInvoice, issuedInvoice],
   };
-  const read = spyOn(products, "readBusinessRows")
-    .mockImplementation(async (_, table) => tables[table]);
+  const source = {
+    async query(sql) {
+      const table = / FROM "([^"]+)"$/.exec(sql)[1];
+      return { rows: tables[table].map(({ values }) => values) };
+    },
+  };
   const prepare = spyOn(provisioning, "prepareOwnerCollections")
     .mockResolvedValue(undefined);
   const access = spyOn(objects, "protectedCollections").mockResolvedValue(() => {});
   const publish = spyOn(copy, "copyProtectedAreas").mockResolvedValue(undefined);
 
   try {
-    await prepareProjectFinance({}, {}, "owner", new AbortController().signal);
+    await prepareProjectFinance({}, source, "owner", new AbortController().signal);
 
     expect(publish).toHaveBeenCalledTimes(2);
     expect(access).toHaveBeenCalledTimes(1);
@@ -60,6 +63,6 @@ test("finance copies both invoice prefixes without repeating a domain within a b
     expect(manual.map(decoded)).toEqual([[manualOffer], [manualInvoice], [], []]);
     expect(issued.map(decoded)).toEqual([[issuedInvoice], []]);
   } finally {
-    for (const spy of [publish, access, prepare, read]) spy.mockRestore();
+    for (const spy of [publish, access, prepare]) spy.mockRestore();
   }
 });

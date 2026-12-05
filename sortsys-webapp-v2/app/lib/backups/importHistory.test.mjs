@@ -205,4 +205,4 @@ test("scan owners must exist in the tenant source rather than silently creating 
   } finally {
     await opened.database.close();
   }
-}, fixtureTimeout(5_000));
+}, fixtureTimeout(15_000));

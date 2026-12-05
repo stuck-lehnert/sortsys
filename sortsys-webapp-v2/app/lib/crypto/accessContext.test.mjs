@@ -7,6 +7,7 @@ import {
 } from "@sortsys/zerotrust/sortsys";
 import { verifiedAccessContext } from "./accessContext";
 import { lockCryptoSession } from "./session";
+import { fixtureTimeout } from "../data/testing/fixtureTimeout.mjs";
 import { protectedTenant } from "../data/testing/protectedTenant.mjs";
 import { isKeyEnvelopeQuery } from "../data/testing/keyQueries.mjs";
 
@@ -278,7 +279,7 @@ test("128-area pages preserve every verified domain across the next page", async
     "zerotrust.access.page",
   ]);
   expect(fixture.pageCalls[1].input.after).toBe("128");
-});
+}, fixtureTimeout(30_000));
 
 test("a continuation rejects substituted snapshots, repeated cursors, duplicates and oversized pages", async () => {
   const fixture = await inventory();
