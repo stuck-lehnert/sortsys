@@ -1,5 +1,6 @@
-import { useEffect, useState, type ReactNode, type RefObject } from "react";
+import { useState, type ReactNode, type RefObject } from "react";
 import { Button, Checkbox, Loading, Modal } from "@sortsys/react-components";
+import type { Client } from "@sortsys/v2-client";
 import { EditorIconButton, type compareGaebPositions } from "@sortsys/gaeb";
 import Calculator from "@carbon/icons-react/es/Calculator";
 import Upload from "@carbon/icons-react/es/Upload";
@@ -53,6 +54,7 @@ type Actions = {
   };
 };
 export function CommercialOfferDialog({
+  client,
   detail,
   active,
   busy,
@@ -67,6 +69,7 @@ export function CommercialOfferDialog({
   review,
   children,
 }: {
+  client: Client;
   detail: CommercialDetail;
   active?: CommercialDocument;
   busy: boolean;
@@ -91,15 +94,6 @@ export function CommercialOfferDialog({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [retirement, setRetirement] = useProtectedState<PreparedOfferRetirement | undefined>(undefined);
   const current = detail.case;
-  const retirementActions = actions.retirement;
-  const canRetire = detail.canRetire && retirementActions !== undefined;
-
-  useEffect(() => {
-    if (retirement && (!canRetire || retirement.command.caseId !== current.id)) {
-      setRetirement(undefined);
-    }
-  }, [canRetire, current.id, retirement, setRetirement]);
-
   const inquiry = detail.documents
     .filter((doc) => doc.purpose === "inquiry")
     .at(-1);
@@ -336,44 +330,41 @@ export function CommercialOfferDialog({
         active={active}
         onHistory={() => setHistoryOpen(true)}
       />
-      {retirementActions && canRetire && (
+      {actions.retirement && detail.canRetire ? (
         <EditorIconButton
           showLabel
           icon={TrashCan}
           label={uiText("Angebot löschen", "Delete offer")}
           disabled={busy}
-          onClick={() => void retirementActions.prepare().then(setRetirement)}
+          onClick={() => void actions.retirement!.prepare().then(setRetirement)}
         />
-      )}
-      {!canRetire && retirementActions?.grant && (
+      ) : actions.retirement?.grant ? (
         <EditorIconButton
           showLabel
           icon={TrashCan}
           label={uiText("Löschung für dieses Angebot freigeben", "Allow deletion of this offer")}
           disabled={busy}
-          onClick={retirementActions.grant}
+          onClick={actions.retirement.grant}
         />
-      )}
+      ) : null}
     </>
   );
   return (
     <>
-      {canRetire && retirementActions && retirement?.command.caseId === current.id && (
+      {retirement && actions.retirement && (
         <Modal
           open
           danger
           modalHeading={uiText("Angebot löschen?", "Delete offer?")}
           primaryButtonText={uiText("Angebot löschen", "Delete offer")}
           secondaryButtonText={uiText("Abbrechen", "Cancel")}
-          primaryButtonDisabled={busy}
+          primaryButtonDisabled={busy || !detail.canRetire}
           primaryButtonLoading={busy}
           secondaryButtonDisabled={busy}
           shouldSubmitOnEnter={false}
-          onRequestClose={() => {
-            if (!busy) setRetirement(undefined);
-          }}
+          onRequestClose={() => { if (!busy) setRetirement(undefined); }}
           onRequestSubmit={async () => {
-            if (await retirementActions.submit(retirement)) setRetirement(undefined);
+            if (await actions.retirement!.submit(retirement)) setRetirement(undefined);
           }}
         >
           <p>{retirement.title}</p>
@@ -386,8 +377,8 @@ export function CommercialOfferDialog({
       )}
       {active ? (
         <CommercialDocumentEditor
-          current={current}
           active={active}
+          current={current}
           dialogTitle={
             current.kind === "alternative"
               ? uiText("Nebenangebot", "Alternative offer")
@@ -520,6 +511,7 @@ export function CommercialOfferDialog({
         )}
       </Modal>
       <CommercialHistory
+        client={client}
         open={historyOpen}
         onClose={() => setHistoryOpen(false)}
         events={detail.events}

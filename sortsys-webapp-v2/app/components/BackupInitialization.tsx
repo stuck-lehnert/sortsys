@@ -16,7 +16,7 @@ import { BackupPicker } from "./BackupPicker";
 import { MyButton } from "./MyButton";
 import { MyCallout } from "./MyCallout";
 
-function stepLabel(step: string): string {
+function stepLabel(step: string, detail?: string): string {
   const labels: Record<string, string> = {
     archive: uiText("Sicherung verschlüsseln", "Encrypting backup"),
     members: uiText("Benutzerkonten vorbereiten", "Preparing user accounts"),
@@ -28,9 +28,17 @@ function stepLabel(step: string): string {
       "Personal und Abwesenheiten übernehmen",
       "Restoring personnel and absences",
     ),
-    catalogues: uiText(
-      "Produkte, Kontakte und Werkzeuge übernehmen",
-      "Restoring products, contacts and tools",
+    products: uiText(
+      "Produkte und Preise übernehmen",
+      "Restoring products and prices",
+    ),
+    "address-book": uiText(
+      "Kunden und Kontakte übernehmen",
+      "Restoring customers and contacts",
+    ),
+    tools: uiText(
+      "Werkzeuge und Buchungen übernehmen",
+      "Restoring tools and bookings",
     ),
     projects: uiText(
       "Projekte und zugehörige Dokumente übernehmen",
@@ -40,13 +48,26 @@ function stepLabel(step: string): string {
       "Angebote, Aufmaße und Rechnungen übernehmen",
       "Restoring offers, measurements and invoices",
     ),
+    "commercial-cases": uiText(
+      "Geschäftsvorgänge und Projektfinanzen übernehmen",
+      "Restoring business cases and project finances",
+    ),
+    "commercial-originals": uiText(
+      "GAEB-Originale übernehmen und prüfen",
+      "Restoring and checking GAEB originals",
+    ),
+    "commercial-billing": uiText(
+      "Rechnungsnummern und ausgestellte Rechnungen sichern",
+      "Securing invoice numbers and issued invoices",
+    ),
     personal: uiText(
       "Persönliche Einstellungen und Verläufe übernehmen",
       "Restoring personal settings and history",
     ),
     complete: uiText("Übernahme abschließen", "Completing restoration"),
   };
-  return labels[step] ?? uiText("Sicherung übernehmen", "Restoring backup");
+  return (detail ? labels[detail] : undefined) ??
+    labels[step] ?? uiText("Sicherung übernehmen", "Restoring backup");
 }
 
 export default function BackupInitialization({
@@ -115,7 +136,7 @@ export default function BackupInitialization({
           setNeedsFiles(false);
           await adoptBackup(client, signal, {
             onProgress(value) {
-              if (!signal.aborted) setProgress(stepLabel(value.step));
+              if (!signal.aborted) setProgress(stepLabel(value.step, value.detail));
             },
           });
           if (!signal.aborted) onComplete();

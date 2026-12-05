@@ -3,8 +3,14 @@ import { InvalidProtectedData, record } from "@sortsys/zerotrust/sortsys";
 import { addressId } from "./addressBook";
 import { content, type FileContent } from "./projectFileData";
 import { PRINT_COLLECTION } from "./organizationData";
+import { defineDataModel } from "./runtime/model";
 
 export const PRINT_OBJECT = PRINT_COLLECTION.prefix + "current";
+export const PRINT_TEMPLATE_MODEL = defineDataModel({
+  name: "print-template",
+  tables: [],
+  decode: printTemplatePayload,
+});
 export const MAX_PRINT_ASSET_BYTES = 20 * 1024 * 1024;
 export const TEMPLATE_QUERIES = new Set(["settings.documentTemplate.get"]);
 export const TEMPLATE_MUTATIONS = new Set([

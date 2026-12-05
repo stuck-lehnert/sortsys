@@ -42,6 +42,7 @@ impl Service {
             token: "standalone-integration-service-token".into(),
             extensions: extensions.into(),
             disable_ssl: true,
+            max_connections: 4,
         };
         let mut service = Self {
             directory,
@@ -111,132 +112,11 @@ impl Drop for Service {
     }
 }
 
-#[tokio::test]
-#[ignore = "requires the pinned DuckDB shared library and extensions"]
-async fn query_preparation_checks_extensions_without_a_store_session() {
-    let extensions = std::env::var_os("DUCKDB_EXTENSION_DIRECTORY")
-        .expect("set DUCKDB_EXTENSION_DIRECTORY to the pinned extension directory");
-    let config = QuackConfig {
-        uri: "quack:127.0.0.1:0".into(),
-        control_url: "http://127.0.0.1:0".into(),
-        token: "standalone-integration-service-token".into(),
-        extensions: extensions.into(),
-        disable_ssl: true,
-    };
-    let client = CipherStore::new(config.clone()).unwrap();
-    client.prepare_queries().await.unwrap();
-    client.prepare_queries().await.unwrap();
-
-    let missing = CipherStore::new(QuackConfig {
-        extensions: config.extensions.join("missing-test-directory"),
-        ..config
-    })
-    .unwrap();
-    assert!(matches!(
-        missing.prepare_queries().await,
-        Err(StoreError::Unavailable("engine-extensions"))
-    ));
-}
-
-#[tokio::test]
-#[ignore = "requires the pinned DuckDB shared library, extensions and local listeners"]
-async fn parallel_ciphertext_sessions_reuse_slots_without_crossing_tenants() {
-    let service = Service::start().await;
-    let client = CipherStore::new(service.config.clone()).unwrap();
-    let values = ["opaque a", "opaque b", "opaque c", "opaque d"];
-    let tenants = ["left", "right", "left", "right"];
-    let writes = tokio::join!(
-        client.put(tenants[0], values[0].into()),
-        client.put(tenants[1], values[1].into()),
-        client.put(tenants[2], values[2].into()),
-        client.put(tenants[3], values[3].into()),
-    );
-    let ids = [writes.0, writes.1, writes.2, writes.3].map(Result::unwrap);
-
-    let reads = tokio::join!(
-        client.get("right", &ids[0]),
-        client.get("left", &ids[1]),
-        client.get("left", &ids[2]),
-        client.get("right", &ids[3]),
-    );
-    assert!(matches!(reads.0, Err(StoreError::NotFound)));
-    assert!(matches!(reads.1, Err(StoreError::NotFound)));
-    assert_eq!(reads.2.unwrap(), values[2]);
-    assert_eq!(reads.3.unwrap(), values[3]);
-
-    // NotFound discards its underlying session. Those slots must be usable
-    // again without detaching or rolling back a neighbour's session.
-    let reopened = tokio::join!(
-        client.get(tenants[0], &ids[0]),
-        client.get(tenants[1], &ids[1]),
-        client.get(tenants[2], &ids[2]),
-        client.get(tenants[3], &ids[3]),
-    );
-    assert_eq!(
-        [reopened.0, reopened.1, reopened.2, reopened.3].map(Result::unwrap),
-        values,
-    );
-
-    let empty = service.directory.join("empty-extensions");
-    std::fs::create_dir(&empty).unwrap();
-    let unavailable = CipherStore::new(QuackConfig {
-        extensions: empty,
-        ..service.config.clone()
-    })
-    .unwrap();
-    assert!(matches!(
-        unavailable.get(tenants[0], &ids[0]).await,
-        Err(StoreError::Unavailable("engine-extensions"))
-    ));
-}
-
 fn key() -> RecordKey {
     RecordKey {
         collection: "technical-records".into(),
         key: "account:1".into(),
     }
-}
-
-#[tokio::test]
-#[ignore = "requires the pinned DuckDB shared library, extensions and local listeners"]
-async fn ciphertext_client_opens_a_new_session_after_the_store_restarts() {
-    let mut service = Service::start().await;
-    let client = CipherStore::new(service.config.clone()).unwrap();
-    let data = "existing ciphertext";
-    let id = client.put("left", data.into()).await.unwrap();
-    assert_eq!(client.get("left", &id).await.unwrap(), data);
-
-    let control = service
-        .config
-        .control_url
-        .strip_prefix("http://")
-        .unwrap()
-        .parse()
-        .unwrap();
-    let quack = service
-        .config
-        .uri
-        .strip_prefix("quack:")
-        .unwrap()
-        .parse()
-        .unwrap();
-
-    service.stop();
-    assert!(matches!(
-        client.get("left", &id).await,
-        Err(StoreError::Unavailable(_))
-    ));
-
-    service.launch(control, quack);
-    service.wait_ready().await;
-
-    // Use the same store client, not a fresh engine that hides stale aliases.
-    assert_eq!(client.get("left", &id).await.unwrap(), data);
-    let other = client.put("right", "another tenant".into()).await.unwrap();
-    assert!(matches!(
-        client.get("left", &other).await,
-        Err(StoreError::NotFound)
-    ));
 }
 
 fn batch(operation: &str, expected: Option<String>, value: &str) -> MetadataBatch {

@@ -31,8 +31,8 @@ import {
   showModifyDailyProjectReportModal,
 } from "../../app/modals/dailyProjectReport";
 import { showCreateRegieReportModal, showModifyRegieReportModal } from "../../app/modals/regieReports";
-import { showModifyProjectModal } from "../../app/modals/projects";
 import { showCreateProductModal, showModifyProductModal } from "../../app/modals/products";
+import { showModifyProjectModal } from "../../app/modals/projects";
 import { showCreateDeliveryNoteModal, showModifyDeliveryNoteModal } from "../../app/modals/deliveryNotes";
 import { showCommandPaletteModal } from "../../app/modals/commandPalette";
 import { showPriceImportModal } from "../../app/modals/priceImports";
@@ -58,11 +58,13 @@ import SettingsShell from "../../app/routes/(shell)/settings.shell";
 import OrganizationSettingsPage from "../../app/routes/(shell)/settings.organization";
 import AdminPage from "../../app/routes/(shell)/admin";
 import DeploymentsPage from "../../app/routes/(shell)/deployments";
-import ProjectDetailPage from "../../app/routes/(shell)/projects.$id.index";
+import DailyReportPage from "../../app/routes/(shell)/projects.dailyReports.$day";
 import ProjectFilesPage from "../../app/routes/(shell)/projects.$id.files";
+import ProjectDetailPage from "../../app/routes/(shell)/projects.$id.index";
 import ProjectRegieReportsPage from "../../app/routes/(shell)/projects.$id.regieReports";
-import RegieReportDetailPage from "../../app/routes/(shell)/regieReports.$id";
 import ProjectDetailShell from "../../app/routes/(shell)/projects.$id.shell";
+import ProjectsPage from "../../app/routes/(shell)/projects.index";
+import RegieReportDetailPage from "../../app/routes/(shell)/regieReports.$id";
 
 import OffersPage from "../../app/routes/(shell)/offers.index";
 import NewOfferPage from "../../app/routes/(shell)/offers.new";
@@ -179,6 +181,23 @@ function FormEntrypoints() {
         })}
       >
         Edit regie report
+      </Button>
+      <Button
+        onClick={() => showModifyProjectModal(modals, {
+          id: "c",
+          title: "Baustelle Nord",
+          address: {
+            streetAddress: "Teststraße 14",
+            city: "Berlin",
+            zip: "10115",
+            country: "DE",
+          },
+          customerId: "f",
+          responsibleProjectLeaderUserId: user.id,
+          orderReceivedAt: null,
+        })}
+      >
+        Edit project
       </Button>
       <Button onClick={() => showCreateProductModal(modals)}>
         Create product
@@ -307,8 +326,10 @@ export function ApplicationFixture() {
               <Route path="/fixtures/forms" element={<FormEntrypoints />} />
               <Route path="/dashboard" element={<DashboardPage />} />
               <Route path="/deployments" element={<DeploymentsPage />} />
+              <Route path="/projects" element={<ProjectsPage />} />
               <Route path="/projects/:id" element={<ProjectFixture />}>
                 <Route index element={<ProjectDetailPage />} />
+                <Route path="dailyReports/:day" element={<DailyReportPage />} />
                 <Route path="files/:fileId?" element={<ProjectFilesPage />} />
                 <Route path="contract" element={<ContractPage />} />
               </Route>

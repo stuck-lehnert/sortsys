@@ -118,6 +118,7 @@ section "Installing frozen webapp dependencies"
   bun run test:attachments
   bun run test:attachment-selection
   bun run test:error-boundary
+  node --test scripts/buildServiceWorker.test.mjs
   bun run test:security-deps
   bun run test:pdf
   bun run test:regie-list
@@ -137,6 +138,7 @@ section "Installing frozen webapp dependencies"
   fi
 
   section "Running webapp browser fixtures"
+  node scripts/e2e/serviceWorker.browser.mjs
   bun test scripts/lib/workerTraffic.test.ts
   SORTSYS_UI_ASSETS="$PWD/build/client" bun run test:ui
 

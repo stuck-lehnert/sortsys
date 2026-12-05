@@ -250,7 +250,7 @@ Ausstellung, Zahlungen und das erneute Öffnen nach Rechteentzug und Lesefreigab
 Verlaufseinträge enthalten derzeit noch keinen aufgelösten Mitarbeiternamen. Bei
 neuen Vorgängen verwendet die Referenz vorläufig die Vorgangs-ID hinter Kürzel
 und Jahr; bestehende Referenzen bleiben erhalten. Die technische Bereichsliste
-ist außerdem noch auf 2.000 Bereiche je Mandant begrenzt. Neun Bereiche pro
+ist außerdem auf 4.096 Bereiche je Mandant begrenzt. Neun Bereiche pro
 Vorgang machen deren paginierte Verarbeitung vor einer allgemeinen Freigabe
 notwendig. Pro Vorgang werden außerdem höchstens 10.000 Datenzeilen geprüft.
 Längere Verläufe brauchen eine getrennte, paginierte Verarbeitung.

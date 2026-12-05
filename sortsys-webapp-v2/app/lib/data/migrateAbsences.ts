@@ -48,22 +48,24 @@ export async function copyAbsenceRecords(
     request: absenceRequestArea(user),
     decision: absenceDecisionArea(user),
   }));
-  const people = new Set(users),
-    ids = new Set<string>();
+  const sourceByUser = new Map<string, BusinessRow[]>(users.map((user) => [user, []]));
+  const ids = new Set<string>();
   for (const row of rows) {
-    if (
-      row.table !== "user_vacations" ||
-      !people.has(publicId(row.values.user_id)) ||
-      ids.has(publicId(row.values.id))
-    )
-      throw new InvalidProtectedData();
-    ids.add(publicId(row.values.id));
+    if (row.table !== "user_vacations") throw new InvalidProtectedData();
+
+    const userRows = sourceByUser.get(publicId(row.values.user_id));
+    const id = publicId(row.values.id);
+    if (!userRows || ids.has(id)) throw new InvalidProtectedData();
+
     for (const column of ["requested_by_user_id", "decided_by_user_id"])
       if (
         row.values[column] !== null &&
-        !people.has(publicId(row.values[column]))
+        !sourceByUser.has(publicId(row.values[column]))
       )
-        throw new InvalidProtectedData();
+      throw new InvalidProtectedData();
+
+    ids.add(id);
+    userRows.push(row);
   }
   const lease = acquireDataRuntime(client, signal, driver),
     { runtime } = lease;
@@ -77,11 +79,28 @@ export async function copyAbsenceRecords(
     live();
   }
   try {
+    // There is no write between the initial and final checks of an empty
+    // pair. Verify both areas for each such user once, in pages of 16 areas.
+    const empty = pairs.filter(({ user }) => !sourceByUser.get(user)!.length);
+    for (let offset = 0; offset < empty.length; offset += 8) {
+      live();
+      const batch = empty.slice(offset, offset + 8);
+      const areas = batch.flatMap(({ request, decision }) => [request, decision]);
+
+      await runtime.read(areas, (view) => {
+        for (const { request, decision } of batch) {
+          if (view.documents(request).length || view.documents(decision).length)
+            throw new InvalidProtectedData();
+        }
+      });
+      live();
+    }
+
     for (const pair of pairs) {
-      const selected = [pair.request, pair.decision],
-        expected = rows.filter(
-          (row) => publicId(row.values.user_id) === pair.user,
-        );
+      const expected = sourceByUser.get(pair.user)!;
+      if (!expected.length) continue;
+
+      const selected = [pair.request, pair.decision];
       // Refuse extra objects before resuming. A changed destination is never
       // repaired by overwriting or by manufacturing a replacement source.
       await runtime.read(selected, async (view) => {

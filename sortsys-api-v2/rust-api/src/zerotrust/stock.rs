@@ -7,7 +7,7 @@ use ts_rs::TS;
 use super::{
     access::Security,
     crypto::{frame, identifier, invalid, revision, sized, verify},
-    objects::{conflict, packet_hash},
+    objects::conflict,
     wire::{Action, EncryptedObject, Facet},
 };
 use crate::{
@@ -226,7 +226,7 @@ pub(super) fn verify_references(
         || reference.revision != envelope.revision
         || revision(&reference.authority_generation)? != guard.root.generation
         || reference.policy_version != envelope.policy_version
-        || reference.envelope_hash != packet_hash(envelope.frame()?, &envelope.signature)?
+        || reference.envelope_hash != envelope.packet_hash()?
     {
         return Err(invalid());
     }
@@ -589,7 +589,7 @@ async fn metadata_delete(
         return Err(conflict());
     }
     let envelope = super::objects::metadata_read(&context.repository, &record.reference).await?;
-    if packet_hash(envelope.frame()?, &envelope.signature)? != input.envelope_hash {
+    if envelope.packet_hash()? != input.envelope_hash {
         return Err(conflict());
     }
     let reference: StockReferences = context
@@ -643,18 +643,12 @@ async fn metadata_delete(
             .read::<super::objects::DomainRecord>(key("domains", domain))
             .await?
         {
-            area.sequence = revision(&area.sequence)?
-                .checked_add(1)
-                .ok_or_else(conflict)?
-                .to_string();
-            context
-                .transaction
-                .put(key("domains", domain), &area)
+            if area.id != domain {
+                return Err(conflict());
+            }
+
+            area.advance_objects(&mut context.transaction, content_number, false)
                 .await?;
-            context.transaction.notify(
-                "object",
-                &serde_json::json!({"domain": domain, "sequence": area.content_sequence(content_number)?}),
-            )?;
         }
     }
     context.transaction.commit().await?;

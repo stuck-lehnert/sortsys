@@ -8,6 +8,7 @@ import {
   revision,
 } from "./encoding";
 import { recordKey } from "./recordKeys";
+import { DEFAULT_RECOVERY_LIMITS } from "./recoveryInventory";
 
 export type JournalAppend = {
   stream: string;
@@ -87,7 +88,7 @@ export function journalQuery(input: unknown): JournalQuery {
   ]);
   if (
     !Array.isArray(value.streams) ||
-    value.streams.length > 2000 ||
+    value.streams.length > DEFAULT_RECOVERY_LIMITS.domains ||
     !Array.isArray(value.prefixes) ||
     value.prefixes.length === 0 ||
     value.prefixes.length > 32 ||

@@ -25,9 +25,7 @@ fn document(number: usize) -> sortsys_zerotrust::metadata::RecordKey {
     key("documents", &format!("doc-{number:02}"))
 }
 
-#[tokio::test]
-#[ignore = "scripts/test-native-auth provides disposable DuckDB and loopback listeners"]
-async fn tenant_prepares_an_encrypted_snapshot_across_api_instances() {
+fn disposable_content_view() -> (PathBuf, Config) {
     let root = PathBuf::from(std::env::var("SORTSYS_NATIVE_AUTH_ROOT").unwrap());
     assert_eq!(
         std::env::var("SORTSYS_DISPOSABLE_AUTH_TEST").as_deref(),
@@ -36,12 +34,63 @@ async fn tenant_prepares_an_encrypted_snapshot_across_api_instances() {
     let config = QuackConfig::from_env().unwrap().unwrap();
     assert!(config.control_url.starts_with("http://127.0.0.1:"));
     assert!(config.token.starts_with("sortsys-disposable-"));
-    let first = CipherStore::new(config.clone()).unwrap();
-    let second = CipherStore::new(config.clone()).unwrap();
+
     let mut settings = configuration(config);
     settings.admin_hash = bcrypt::hash("Disposable-operator-password-2026!", 4)
         .unwrap()
         .into();
+    (root, settings)
+}
+
+#[tokio::test]
+#[ignore = "scripts/test-native-auth provides disposable DuckDB, Bun and loopback listeners"]
+async fn tenant_restores_a_reviewed_legacy_offer_across_api_instances() {
+    let (root, settings) = disposable_content_view();
+    processes::run_browser_sequence(
+        &settings,
+        &root,
+        &["owner-commercial-restore"],
+        Some("commercial-restore"),
+    )
+    .await;
+}
+
+async fn run_retirement_fixture(mode: &str) {
+    let (root, settings) = disposable_content_view();
+    let first = Repository::system(CipherStore::new(settings.store.clone()).unwrap());
+    let second = Repository::system(CipherStore::new(settings.store.clone()).unwrap());
+
+    // Only the test binary exposes the guarded retirement function. Run
+    // separate HTTP routers with distinct auth services and store clients.
+    let (first_url, _first_api) = api(auth_service(&settings, first)).await;
+    let (second_url, _second_api) = api(auth_service(&settings, second)).await;
+    browser(mode, &root, Some(&[first_url, second_url])).await;
+}
+
+#[tokio::test]
+#[ignore = "scripts/test-native-auth provides disposable DuckDB, Bun and loopback listeners"]
+async fn restored_offer_cannot_be_retired_using_the_previous_content_epoch() {
+    run_retirement_fixture("owner-commercial-activation-first").await;
+}
+
+#[tokio::test]
+#[ignore = "scripts/test-native-auth provides disposable DuckDB, Bun and loopback listeners"]
+async fn prepared_content_cannot_restore_a_retired_offer_through_another_api() {
+    run_retirement_fixture("owner-commercial-retirement-first").await;
+}
+
+#[tokio::test]
+#[ignore = "scripts/test-native-auth provides disposable DuckDB, Bun and loopback listeners"]
+async fn revoked_offer_delete_grants_deny_submission_and_replay() {
+    run_retirement_fixture("owner-offer-retirement-authorization").await;
+}
+
+#[tokio::test]
+#[ignore = "scripts/test-native-auth provides disposable DuckDB and loopback listeners"]
+async fn tenant_prepares_an_encrypted_snapshot_across_api_instances() {
+    let (root, settings) = disposable_content_view();
+    let first = CipherStore::new(settings.store.clone()).unwrap();
+    let second = CipherStore::new(settings.store.clone()).unwrap();
     let mut first_api = processes::ApiProcess::start(&settings, &root, "first").await;
     let mut second_api = processes::ApiProcess::start(&settings, &root, "second").await;
     assert_ne!(first_api.pid, second_api.pid);
@@ -56,8 +105,8 @@ async fn tenant_prepares_an_encrypted_snapshot_across_api_instances() {
     );
     tokio::pin!(browser);
 
-    // The browser waits for this inspection before activating the view. Its
-    // fixture deadline bounds the hand-off and reports any earlier exit.
+    // The browser waits for the storage inspection before activating the view.
+    // Its fixture deadline bounds both sides of that hand-off.
     tokio::select! {
         () = inspect_prepared_copy(&root, tenant, &first, &second) => browser.await,
         () = &mut browser => panic!("Browser exited before the storage inspection"),

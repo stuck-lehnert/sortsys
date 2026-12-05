@@ -1221,7 +1221,26 @@ for (const kind of ["single", "multiple", "select"]) {
     const bounds = await option.boundingBox();
     assert.ok(bounds.y >= body.y);
     assert.ok(bounds.y + bounds.height <= body.y + body.height);
-    await option.click();
+    if (kind === "select") {
+      await option.click();
+    } else {
+      await option.hover();
+      const input = dialog.getByRole("combobox", {
+        name: `Scrolling ${kind}`,
+        exact: true,
+      });
+
+      await page.mouse.down();
+      try {
+        assert.equal(
+          await input.evaluate((element) => element.matches(":focus")),
+          true,
+        );
+        assert.equal(await option.isVisible(), true);
+      } finally {
+        await page.mouse.up();
+      }
+    }
     await page.waitForFunction(
       () =>
         document.querySelector('output[aria-label="Scrolling selection"]')

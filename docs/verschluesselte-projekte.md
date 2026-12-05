@@ -6,6 +6,12 @@ Titel, Baustellenadresse, Kunde, Projektverantwortlicher und Auftragseingang
 bleiben dabei im Browser. Projektkontakte behalten ihre projektspezifischen
 Bezeichnungen, etwa „Bauleitung“ oder „Koordination“.
 
+Die Einsatzplanung sortiert Projekte nach dem jüngeren Zeitpunkt von Anlage
+und letzter Änderung an den Projektgrunddaten. Liegen zwei Änderungen in
+derselben Millisekunde, bleiben die Mikrosekunden für die Reihenfolge erhalten.
+Anders als in der früheren Version zählt die Liste Änderungen an verknüpften
+Berichten oder Dateien noch nicht mit.
+
 Jedes Projekt besitzt einen eigenen Bereich für seine Grunddaten. Die Freigabe
 eines Projekts öffnet keine anderen Projekte. Eine zusätzliche Freigabe für
 Kunden oder Ansprechpartner ist zum Lesen der Projektgrunddaten nicht nötig.
@@ -39,9 +45,10 @@ Regeln. Auch eine Administrationsrolle allein ersetzt keine signierte
 Lesefreigabe für die Entschlüsselung eines Projekts.
 
 **Neue Projekte anlegen** erlaubt einem bestätigten Mitarbeiter, eigene neue
-Projektbereiche zu erstellen. Jedes neue Projekt wird für den Mitarbeiter und
-den Administrator freigegeben, der die Anlageberechtigung erteilt hat. Der
-Browser stellt außerdem das verschlüsselte Schlüsselpaket für die
+Projektbereiche zu erstellen. In der Projektübersicht startet **Projekt
+erstellen** die Anlage ohne vorheriges Angebot. Jedes neue Projekt wird für
+den Mitarbeiter und den Administrator freigegeben, der die Anlageberechtigung
+erteilt hat. Der Browser stellt außerdem das verschlüsselte Schlüsselpaket für die
 Seed-Phrase-Wiederherstellung bereit. Der private Mandantenschlüssel wird dabei
 nicht an den Mitarbeiter weitergegeben.
 
@@ -100,26 +107,27 @@ berechtigten Projektstände nach.
 
 ## Noch ausstehende Teile
 
-Nach einer Mandantenwiederherstellung müssen Anlageberechtigungen erneut erteilt
-werden. Die Wiederherstellung überträgt bislang alle Projekte an das neue
-Administratorkonto; der Erhalt bestehender Mitarbeiterfreigaben über diesen
-Wechsel ist noch offen. Die Projektanlage erstellt deshalb bereits alle
-bekannten Berichtsbereiche. Soll ein bislang fehlender Bereich nach einer
-Wiederherstellung ergänzt werden, benötigt dieser Schritt den lokal entsperrten
-Administratorschlüssel; eine neu erteilte Projektanlageberechtigung genügt
-nicht.
+Nach einer [Mandantenwiederherstellung](mandanten-wiederherstellung.md) kann
+das wiederhergestellte Administratorkonto weiterhin Projekte anlegen und auf
+bestehende Projekte zugreifen. Andere Konten müssen erneut eingeladen und ihre
+Projekt- und Anlagefreigaben neu erteilt werden. Die Projektanlage erstellt
+bereits alle bekannten Berichtsbereiche. Soll ein bislang fehlender Bereich
+nach einer Wiederherstellung ergänzt werden, benötigt dieser Schritt den lokal
+entsperrten Administratorschlüssel; eine Projektanlageberechtigung genügt nicht.
 
-Die technische Bereichsliste ist derzeit auf 2.000 Bereiche je Mandant begrenzt.
+Die technische Bereichsliste ist auf 4.096 Bereiche je Mandant begrenzt.
 Bei der delegierten Anlage prüft die API diese Grenze vor der Veröffentlichung
-neuer Schlüssel. Für größere Bestände benötigen Verwaltung, Änderungsabgleich
-und Wiederherstellung noch eine Verarbeitung in mehreren Abschnitten.
+neuer Schlüssel. Berechtigungsverzeichnis und Wiederherstellung verarbeiten
+den Bestand bereits seitenweise; für größere Mandanten gilt die Gesamtgrenze
+weiterhin.
 
 Die Suche umfasst Titel und Adresswerte. Der vollständige Vergleich mit der
 bisherigen PostgreSQL-Textsuche und deren Sortierung steht noch aus. Die
-Sortierung nach Aktivität berücksichtigt bislang Erstellungs- und
-Bearbeitungsstand der Grunddaten; Aktivitäten aus Berichten, Dateien oder
-anderen geschützten Bereichen werden erst mit deren Adaptern und der
-bereichsübergreifenden Auswertung einbezogen.
+Sortierung nach Aktivität berücksichtigt bislang nur den Erstellungs- und
+Bearbeitungszeitpunkt der Grunddaten. Die Liste sortiert vor der Begrenzung
+der Suchtreffer und behält bei Zeitgleichheit die Titelreihenfolge. Sichtbare
+Aktivitäten aus Berichten, Dateien und anderen geschützten Bereichen zählen
+bereits auf `master`, hier aber noch nicht.
 
 ## Projekt löschen
 
@@ -129,6 +137,11 @@ Berichte, Einsatzplanung und weitere abhängige Daten. Geöffnete Ansichten
 verlieren den Zugriff auch dann, wenn sie über eine andere API-Instanz
 verbunden sind. Eigene kaufmännische Vorgänge mit separaten Schlüsseln behalten
 ihren Stand.
+
+Für ein gelöschtes Projekt können keine neuen Freigaben erteilt werden. Das
+gilt auch, wenn eine Freigabe vor der Löschung vorbereitet und erst danach
+abgeschickt wurde. Solange die Lesefreigabe für die Projektgrunddaten besteht,
+lässt sich der signierte Löschdatensatz weiterhin prüfen.
 
 Eine Werkzeugbuchung bleibt im Werkzeugbestand erhalten. Wer die Buchung
 bearbeiten und den signierten Projektabschluss lesen darf, kann das Werkzeug

@@ -58,6 +58,7 @@ export async function projectCompleteSnapshot(
               : undefined,
           );
         }
+
         const table = tableDefinition(row.table);
         try {
           await insertTableRows(tx, table, [row.values]);

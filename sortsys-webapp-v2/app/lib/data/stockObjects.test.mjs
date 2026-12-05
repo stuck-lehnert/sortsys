@@ -6,12 +6,12 @@ import {
   bytes,
   createIdentity,
   encryptObject,
+  objectPacketHash,
   publicIdentity,
   signStockDeletion,
   signStockReferences,
   stockBinding,
   verify,
-  objectPacketHash,
 } from "@sortsys/zerotrust/sortsys";
 import {
   checkStockObjects,

@@ -410,9 +410,17 @@ pub(super) async fn write_root(transaction: &mut Transaction, root: &RootState) 
 /// Advance the public access inventory in the same transaction as its change.
 /// Ordinary content revisions deliberately do not invalidate that inventory.
 pub(super) async fn advance_catalog(transaction: &mut Transaction, tenant: &str) -> RpcResult<()> {
+    advance_catalog_by(transaction, tenant, 1).await
+}
+
+pub(super) async fn advance_catalog_by(
+    transaction: &mut Transaction,
+    tenant: &str,
+    changes: u32,
+) -> RpcResult<()> {
     let mut root = metadata_root(transaction, tenant).await?;
     root.catalog_version = super::crypto::revision(&root.catalog_version)?
-        .checked_add(1)
+        .checked_add(i64::from(changes))
         .ok_or_else(super::objects::conflict)?
         .to_string();
     write_root(transaction, &root).await

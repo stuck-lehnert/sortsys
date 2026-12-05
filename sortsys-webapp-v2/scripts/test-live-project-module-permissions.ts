@@ -125,6 +125,24 @@ export async function testProjectModulePermissions(
       const expectedDomain = inventory.find(({ id }) => id === area.domain);
       assert.ok(expectedDomain, `The member can discover ${key}`);
       generationBeforeRevocation = expectedDomain.generation;
+      if (probe === probes[0]) {
+        const readableKey = { domain: area.domain, generation: expectedDomain.generation };
+        const hidden = probes.find((other) => other !== probe);
+        assert.ok(hidden);
+
+        const [single, selected] = await Promise.all([
+          required(memberClient.query("zerotrust.domains.get", readableKey, fresh)),
+          required(memberClient.query("zerotrust.domains.selected", { keys: [readableKey] }, fresh)),
+        ]);
+        assert.deepEqual(selected, [single]);
+
+        const [definitions, selectionError] = await memberClient.query("zerotrust.domains.selected", {
+          keys: [readableKey, { domain: hidden.area.domain, generation: "1" }],
+        }, fresh);
+        assert.equal(definitions, null, "A mixed selection must not return partial domain definitions");
+        assert.equal(selectionError?.code, "FORBIDDEN");
+      }
+
       assert.deepEqual(
         inventory.filter(({ id }) => probes.some(({ area }) => area.domain === id))
           .map(({ id }) => id),
@@ -432,6 +450,9 @@ async function exerciseProjectClosure(
     }] }, fresh),
     ownerClient.query("zerotrust.keys.get", {
       domain: files.domain, generation: fileDomain.generation,
+    }, fresh),
+    ownerClient.query("zerotrust.domains.selected", {
+      keys: [{ domain: files.domain, generation: fileDomain.generation }],
     }, fresh),
     ownerClient.query("zerotrust.fileChunks.getMany", {
       domain: files.domain, ids: [blockId],

@@ -35,6 +35,64 @@ async fn create(
 ) -> RpcResult<Success> {
     let mut context = metadata_context(service, request).await?;
     admin(&context)?;
+
+    let changed = stage_creation(&mut context, input, None).await?;
+    finish_creation(context, changed).await
+}
+
+async fn reserve_initial(
+    service: &AuthService,
+    request: &RequestContext,
+    batch: InitialMemberBatch,
+) -> RpcResult<Success> {
+    let mut context = metadata_context(service, request).await?;
+    admin(&context)?;
+    let source_context = batch.context()?.to_owned();
+    super::super::bootstrap::require_pending_context(&mut context, &source_context).await?;
+
+    // Authorize and validate all reservations against the same CAS, including
+    // the case where one of the usernames is taken on a different API instance.
+    let mut keys = Vec::with_capacity(batch.members.len() * 3);
+    let mut accounts = Vec::with_capacity(batch.members.len());
+    for member in &batch.members {
+        let user = member.user_id()?;
+        accounts.push(accounts::account_key(user.0));
+        keys.extend([
+            key("member-creations", &member.id),
+            key("usernames", &member.username),
+            member_directory_key(user),
+        ]);
+    }
+    context
+        .transaction
+        .prefetch_with_protected(keys, accounts)
+        .await?;
+
+    let mut changed = false;
+    for member in batch.members {
+        changed |= stage_creation(&mut context, member, Some(&source_context)).await?;
+    }
+    finish_creation(context, changed).await
+}
+
+async fn finish_creation(context: MetadataContext, changed: bool) -> RpcResult<Success> {
+    if changed {
+        context.transaction.commit().await?;
+    } else {
+        context.transaction.validate().await?;
+    }
+    Ok(Success { success: true })
+}
+
+fn member_directory_key(user: Id) -> sortsys_zerotrust::metadata::RecordKey {
+    key("member-directory", &format!("{:020}", user.0))
+}
+
+async fn stage_creation(
+    context: &mut MetadataContext,
+    input: MemberCreation,
+    checked_source_context: Option<&str>,
+) -> RpcResult<bool> {
     if input.tenant != context.auth.tenant
         || input.author != context.security.subject
         || revision(&input.generation)? != context.security.root.generation
@@ -60,8 +118,7 @@ async fn create(
         if account.username != input.username || account.deleted_at.is_some() {
             return Err(conflict());
         }
-        context.transaction.validate().await?;
-        return Ok(Success { success: true });
+        return Ok(false);
     }
     if context
         .transaction
@@ -76,10 +133,15 @@ async fn create(
     {
         return Err(conflict());
     }
-    let now = Utc::now();
-    if let Some(source) = &input.source {
-        super::super::bootstrap::require_pending_context(&mut context, &source.context).await?;
+    // A page shares the checked source proof and its CAS guards. Each member
+    // still needs a signature and its own account and username checks.
+    if let Some(source) = &input.source
+        && checked_source_context != Some(source.context.as_str())
+    {
+        super::super::bootstrap::require_pending_context(context, &source.context).await?;
     }
+
+    let now = Utc::now();
     let source = input.source.as_ref();
     let account = accounts::Account {
         id: user.0,
@@ -131,14 +193,13 @@ async fn create(
         .await?;
     context
         .transaction
-        .put(key("member-directory", &format!("{:020}", user.0)), &user.0)
+        .put(member_directory_key(user), &user.0)
         .await?;
     context.transaction.notify(
         "account",
         &serde_json::json!({"subject": format!("user:{}", user.encode())}),
     )?;
-    context.transaction.commit().await?;
-    Ok(Success { success: true })
+    Ok(true)
 }
 async fn creation(
     service: &AuthService,
@@ -478,6 +539,7 @@ pub(crate) fn register(
     service: Arc<AuthService>,
 ) -> ProcedureRegistryBuilder {
     let make = Arc::clone(&service);
+    let initialize = Arc::clone(&service);
     let get = Arc::clone(&service);
     let inspect = Arc::clone(&service);
     builder
@@ -486,6 +548,13 @@ pub(crate) fn register(
             move |ctx, input: MemberCreation| {
                 let service = Arc::clone(&make);
                 async move { create(&service, &ctx, input).await }
+            },
+        )
+        .mutation(
+            "zerotrust.members.reserveInitial",
+            move |ctx, input: InitialMemberBatch| {
+                let service = Arc::clone(&initialize);
+                async move { reserve_initial(&service, &ctx, input).await }
             },
         )
         .query(

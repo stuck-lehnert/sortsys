@@ -125,6 +125,7 @@ export default defineConfig({
       /^react-(aria|stately)(-components)?(?:\/|$)/,
     ],
   },
+  build: { manifest: process.env.SORTSYS_WEBAPP_MEASURE_BUNDLE === "1" },
   worker: { format: "es" },
   plugins: [
     tailwindcss(),

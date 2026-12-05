@@ -46,6 +46,10 @@ möglich, entfernte Bilder sind gesperrt. Bilder, Videos und DWG-Pläne verwende
 ebenfalls lokale Datei-URLs. Diese URLs verlassen den Browser nicht und gelten
 nur während der geöffneten Vorschau.
 
+In der Bildergalerie bleibt das geöffnete Bild ausgewählt, wenn neue Fotos die
+Reihenfolge ändern. Fällt das Bild aus der aktualisierten Liste, schließt der
+Dialog, statt ein anderes Foto unter derselben Adresse anzuzeigen.
+
 Der Browser erzeugt Bildvorschauen und liest Dokumenttext beim Hochladen oder
 beim Speichern einer neuen Dateiversion aus. Zusammen mit den Dateimetadaten
 werden Vorschau und Text verschlüsselt gespeichert. Bildscans ohne eingebetteten

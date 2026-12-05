@@ -3,12 +3,13 @@ use crate::{
     Result,
     crypto::{identifier, invalid, revision},
     metadata::{MAX_RECORD_BYTES, RecordKey},
+    recovery_inventory::DEFAULT_RECOVERY_LIMITS,
 };
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "typescript")]
 use ts_rs::TS;
 
-pub const MAX_STREAMS: usize = 2000;
+pub const MAX_STREAMS: usize = DEFAULT_RECOVERY_LIMITS.domains as usize;
 pub const MAX_PREFIXES: usize = 32;
 pub const MAX_PAGE_SIZE: usize = 128;
 
@@ -137,6 +138,26 @@ pub struct JournalPage {
 mod tests {
     use super::*;
     use serde_json::Value;
+
+    #[test]
+    fn journal_queries_cover_the_entire_recoverable_domain_inventory() {
+        let mut query = JournalQuery {
+            streams: (0..DEFAULT_RECOVERY_LIMITS.domains)
+                .map(|index| format!("stream:{index}"))
+                .collect(),
+            prefixes: vec!["object:".into()],
+            before: None,
+            snapshot: None,
+            known: None,
+            known_total: None,
+            limit: 16,
+        };
+        query.validate().unwrap();
+
+        query.streams.push("stream:overflow".into());
+        assert!(query.validate().is_err());
+    }
+
     #[test]
     fn the_shared_browser_vectors_preserve_exact_times_and_reject_noncanonical_entries() {
         let source: Value =

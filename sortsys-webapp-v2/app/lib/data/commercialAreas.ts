@@ -8,8 +8,8 @@ import type { Collection } from "./protectedObjects";
 export const COMMERCIAL_FACETS = CREATION_FACETS.commercial;
 export type CommercialFacet = (typeof COMMERCIAL_FACETS)[number];
 
-export function isStandaloneOffer(kind: unknown, projectId: unknown): boolean {
-  return (kind === "offer" || kind === "alternative") && projectId === null;
+export function isStandaloneOffer(kind: unknown, projectId: string | null) {
+  return projectId === null && (kind === "offer" || kind === "alternative");
 }
 
 /** Offers exist before a project. Linking a case to a project must never
@@ -29,6 +29,7 @@ export function commercialCollection(
     prefix: `${scope}:${facet}:`,
   };
 }
+
 export function commercialMasterArea(id: string): Collection {
   const area = commercialCollection(id, "master-data");
   return { ...area, prefix: `${area.prefix}case` };

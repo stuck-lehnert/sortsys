@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { DEFAULT_GAEB_TEMPLATE } from "@sortsys/gaeb";
 import type { Client } from "@sortsys/v2-client";
 import { base64 } from "@sortsys/zerotrust/sortsys";
@@ -33,9 +34,7 @@ export async function preparePrintFilesForRestore(
     "../public/icon-black-192x192.png",
     import.meta.url,
   );
-  const templateBytes = new Uint8Array(
-    await Bun.file(templateFile).arrayBuffer(),
-  );
+  const templateBytes = new Uint8Array(await readFile(templateFile));
   const original = new File([originalLogo], savedLogoName, { type: mime });
   const replacement = new File([replacementLogo], "Neues Logo.png", {
     type: mime,

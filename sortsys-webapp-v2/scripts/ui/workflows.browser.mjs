@@ -2387,6 +2387,33 @@ test("compact dashboard reflows at 200 percent zoom", async () => {
   await checkPageLayout("dashboard-zoom-200");
 });
 
+for (const { held, ready, pending } of [
+  {
+    held: "personalization.actions.list",
+    ready: ".dashboard-recent-visits a[href='/customers/b']",
+    pending: ".dashboard-quick-actions",
+  },
+  {
+    held: "personalization.visits.list",
+    ready: ".dashboard-quick-actions button",
+    pending: ".dashboard-recent-visits",
+  },
+]) {
+  test(`dashboard shows its ready shortcuts while ${held} is loading`, async () => {
+    populateDashboard();
+    await openApplication(`/dashboard?holdStream=${held}`);
+
+    const loading = page.getByText("Loading dashboard …", { exact: true });
+    await loading.waitFor();
+    await page.locator(ready).first().waitFor();
+    assert.equal(await page.locator(pending).count(), 0);
+
+    await page.evaluate(() => window.__sortsysReleasePresentationStream());
+    await page.locator(pending).waitFor();
+    await loading.waitFor({ state: "hidden" });
+  });
+}
+
 const dashboardPinningTestName =
   "compact dashboard retains pinning, keyboard reorder, persistence and navigation";
 
@@ -3258,6 +3285,96 @@ test("two GAEB editors autosave parallel changes and reconnect without overwriti
   } finally {
     page = originalPage;
     await second.close();
+  }
+});
+
+test("tool transfer groups share links but only open requests can be decided", async () => {
+  api.setRoles([]);
+  const date = new Date("2026-11-17T08:00:00Z");
+  const request = {
+    toolId: "j",
+    toolTrackingId: "m",
+    projectId: "c",
+    createdByUserId: "f",
+    responsibleUserId: "f",
+    createdAt: date,
+    notes: null,
+    toolUsageCostPerDay: null,
+  };
+  api.respond("tools.get", {
+    id: request.toolId,
+    customId: 11,
+    brand: "Hilti",
+    category: "Bohrhammer",
+    label: "TE 60 ATC AVR",
+  });
+  api.respond("users.get", ({ id }) => ({
+    id,
+    firstName: id === "d" ? "Dana" : "Frank",
+    lastName: "Beispiel",
+  }));
+  api.respond("projects.get", { id: request.projectId, title: "Werkstatt Süd" });
+  api.respond("tools.trackings.transfers.list", [
+    { ...request, id: "k", status: "open", transferToUserId: "d" },
+    { ...request, id: "l", status: "open", transferToUserId: "f" },
+    { ...request, id: "n", status: "accepted", transferToUserId: "d" },
+    { ...request, id: "o", status: "denied", transferToUserId: "d" },
+  ]);
+  const decisions = [];
+  api.respond("tools.trackings.transfers.accept", (input) => {
+    decisions.push(input);
+    return true;
+  });
+
+  await openApplication("/tools/transferRequests", "de");
+  const openRows = page.getByRole("row").filter({ hasText: "Werkstatt Süd" });
+  const assigned = openRows.filter({ hasText: "Dana Beispiel" });
+  const other = openRows.filter({ hasNotText: "Dana Beispiel" });
+  await assigned.getByRole("link", { name: /Hilti/ }).waitFor();
+  assert.equal(await other.getByRole("button", { name: "Annehmen" }).isDisabled(), true);
+  assert.equal(await other.getByRole("button", { name: "Ablehnen" }).isDisabled(), true);
+  const accepted = page.waitForResponse((response) =>
+    new URL(response.url()).pathname.endsWith("/tools.trackings.transfers.accept"),
+  );
+  await assigned.getByRole("button", { name: "Annehmen" }).click();
+  await accepted;
+  assert.deepEqual(decisions, [{ id: "k" }]);
+
+  const deny = assigned.getByRole("button", { name: "Ablehnen" });
+  const denyPath = "tools.trackings.transfers.deny";
+  api.fail(denyPath, "Die Anfrage wurde inzwischen geändert.");
+  await deny.click();
+  const failure = page.getByText("Umbuchung konnte nicht verarbeitet werden", { exact: true });
+  await failure.waitFor();
+  assert.equal(await deny.isEnabled(), true);
+  assert.deepEqual(api.requests.filter(({ path }) => path === denyPath), [
+    { path: denyPath, input: { id: "k" } },
+  ]);
+
+  api.recover(denyPath);
+  api.respond(denyPath, (input) => {
+    decisions.push(input);
+    return true;
+  });
+  const denied = page.waitForResponse((response) =>
+    new URL(response.url()).pathname.endsWith(`/${denyPath}`),
+  );
+  await deny.click();
+  await denied;
+  await failure.waitFor({ state: "hidden" });
+  assert.deepEqual(decisions, [{ id: "k" }, { id: "k" }]);
+
+  for (const title of ["Genehmigt", "Abgelehnt"]) {
+    const trigger = page.getByRole("button", { name: title, exact: true });
+    assert.equal(await trigger.getAttribute("aria-expanded"), "false");
+    await trigger.click();
+    const panelId = await trigger.getAttribute("aria-controls");
+    assert.ok(panelId);
+    const panel = page.locator(`[id=${JSON.stringify(panelId)}]`);
+    await panel.getByRole("link", { name: "Werkstatt Süd" }).waitFor();
+    assert.equal(await panel.getByRole("link", { name: /Hilti/ }).getAttribute("href"), "/tools/j");
+    assert.equal(await panel.getByRole("link", { name: "Dana Beispiel" }).getAttribute("href"), "/users/d");
+    assert.equal(await panel.getByRole("button", { name: /Annehmen|Ablehnen/ }).count(), 0);
   }
 });
 
@@ -4922,10 +5039,13 @@ function seedContractorWorkflows(canManage = true) {
             : null,
         })),
       canManage,
+      canRetire: false,
     };
   });
   api.respond("commercial.cases.create", (input) => {
     const id = `case-${++sequence}`;
+    const createdAt = new Date().toISOString();
+
     cases.set(id, {
       case: {
         ...input,
@@ -4940,10 +5060,19 @@ function seedContractorWorkflows(canManage = true) {
         counterpartyName: null,
         currency: "EUR",
         netAmount: null,
-        createdAt: new Date().toISOString(),
-        modifiedAt: new Date().toISOString(),
+        createdAt,
+        modifiedAt: createdAt,
       },
-      events: [],
+      events: [
+        {
+          id: `${id}-created`,
+          action: "created",
+          previousStatus: null,
+          status: "draft",
+          createdAt,
+          actor: "Fixture Author",
+        },
+      ],
     });
     return { id };
   });
@@ -5626,6 +5755,75 @@ test("the delivery note form offers authorized project changes and keeps quantit
   assert.equal(optionRequests(), reads);
 });
 
+test("direct project creation uses the project capability, not offer management", async () => {
+  api.setRoles(["manage:projects"]);
+  await openApplication("/projects", "de");
+  await page.getByRole("heading", { name: "Projekte", exact: true }).waitFor();
+  const create = page.getByRole("button", { name: "Projekt erstellen", exact: true });
+  assert.equal(await create.count(), 0);
+
+  api.setRoles(["view:projects"]);
+  api.respond("projects.create", ({ title }) => ({ id: "c", title }));
+  await openApplication("/projects?createProject", "de");
+  await create.click();
+  const dialog = page.getByRole("dialog", { name: "Projekt erstellen" });
+  await dialog.getByRole("textbox", { name: "Titel" }).fill("Werkstatt Süd");
+  await dialog.getByRole("button", { name: "Erstellen", exact: true }).click();
+  await page.waitForURL((url) => url.pathname === "/projects/c");
+
+  const writes = api.requests.filter(({ path }) => path === "projects.create");
+  assert.equal(writes.length, 1);
+  assert.deepEqual(writes[0].input, {
+    title: "Werkstatt Süd",
+    address: null,
+    customerId: null,
+    responsibleProjectLeaderUserId: null,
+    orderReceivedAt: null,
+  });
+  assert.ok(!api.requests.some(({ path }) => path === "commercial.cases.create"));
+});
+
+test("project editing preserves address, customer, project leader and unchanged contacts", async () => {
+  api.respond("customers.get", { id: "f", name: "Fixture GmbH" });
+  api.respond("users.get", { id: "d", firstName: "Fixture", lastName: "Leader" });
+  api.respond("projects.contacts.list", [
+    { id: "e", firstName: "Fixture", lastName: "Contact", label: "Bauleitung" },
+  ]);
+  api.respond("projects.update", ({ id, data }) => ({ id, ...data }));
+
+  await openApplication("/fixtures/forms", "de");
+  await page.getByRole("button", { name: "Edit project", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Projekt bearbeiten" });
+  await dialog.getByText("Fixture GmbH", { exact: true }).waitFor();
+  await dialog.getByText("Fixture Leader", { exact: true }).waitFor();
+  await dialog.getByText("Fixture Contact", { exact: true }).waitFor();
+  const role = dialog.getByRole("textbox", { name: "Rolle" });
+  const city = dialog.getByRole("textbox", { name: "Stadt" });
+  assert.equal(await role.inputValue(), "Bauleitung");
+  assert.equal(await city.inputValue(), "Berlin");
+
+  const title = "Baustelle Nord – Abschnitt 2";
+  await dialog.getByRole("textbox", { name: "Titel" }).fill(title);
+  await dialog.getByRole("button", { name: "Speichern", exact: true }).click();
+  await dialog.waitFor({ state: "hidden" });
+
+  const writes = api.requests.filter(({ path }) => path === "projects.update");
+  assert.deepEqual(writes.map(({ input }) => input), [{
+    id: "c",
+    data: {
+      title,
+      address: {
+        streetAddress: "Teststraße 14",
+        city: "Berlin",
+        zip: "10115",
+        country: "DE",
+      },
+      orderReceivedAt: null,
+    },
+  }]);
+  assert.ok(!api.requests.some(({ path }) => path === "projects.contacts.set"));
+});
+
 test("project editing leaves unreadable and pending assignments untouched", async () => {
   api.fail("customers.get", "Synthetic customer denial", "FORBIDDEN");
   api.respond("users.get", { id: "d", firstName: "Fixture", lastName: "Leader" });
@@ -5833,19 +6031,35 @@ test("contractor subcontract package selects contract work, compares purchase bi
   await importOffer
     .getByRole("textbox", { name: "Subcontractor / company", exact: true })
     .fill("Electrical Ltd");
-  const [chooser] = await Promise.all([
-    page.waitForEvent("filechooser"),
-    importOffer
-      .getByRole("button", { name: "Choose file", exact: true })
-      .click(),
-  ]);
-  await chooser.setFiles({
-    name: "Supplier.x84",
-    mimeType: "application/xml",
-    buffer: Buffer.from(
-      bidXml.replaceAll("125.500", "80.000").replaceAll("251.00", "160.00"),
-    ),
-  });
+  const supplierBid = bidXml
+    .replaceAll("125.500", "80.000")
+    .replaceAll("251.00", "160.00");
+  const chooseSupplierBid = async (xml) => {
+    const [chooser] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      importOffer.getByRole("button", { name: "Choose file", exact: true }).click(),
+    ]);
+    await chooser.setFiles({
+      name: "Supplier.x84",
+      mimeType: "application/xml",
+      buffer: Buffer.from(xml),
+    });
+  };
+  const bidWritesBefore = api.requests.filter(
+    ({ path }) => path === "commercial.documents.create",
+  ).length;
+  await chooseSupplierBid(
+    supplierBid.replace('RNoPart="0001"', 'RNoPart="0002"'),
+  );
+  await importOffer
+    .getByText("The offer contains items that are not in the inquiry.")
+    .waitFor();
+  assert.equal(
+    api.requests.filter(({ path }) => path === "commercial.documents.create").length,
+    bidWritesBefore,
+    "An out-of-scope position is rejected before uploading the bid",
+  );
+  await chooseSupplierBid(supplierBid);
   await editor.waitFor();
   await editor.getByText("Read only", { exact: true }).waitFor();
   await importOffer.waitFor({ state: "hidden" });
@@ -5854,10 +6068,27 @@ test("contractor subcontract package selects contract work, compares purchase bi
     1,
     "The editor stays open without a workflow overview",
   );
-  await editor
-    .getByRole("button", { name: "Compare purchase offers", exact: true })
-    .click();
-  await page.getByRole("button", { name: /Select an offer/ }).click();
+  const compare = editor.getByRole("button", {
+    name: "Compare purchase offers",
+    exact: true,
+  });
+  const comparison = page.getByRole("dialog", {
+    name: "Compare purchase offers",
+    exact: true,
+  });
+  api.hold("commercial.documents.get");
+  try {
+    await compare.click();
+    await comparison.getByText("Loading purchase offers …").waitFor();
+    assert.equal(
+      await comparison.getByRole("button", { name: /Select an offer/ }).count(),
+      0,
+    );
+  } finally {
+    api.release("commercial.documents.get");
+  }
+  await comparison.getByRole("columnheader", { name: "Electrical Ltd" }).waitFor();
+  await comparison.getByRole("button", { name: /Select an offer/ }).click();
   await page.getByRole("option", { name: /Electrical Ltd/ }).click();
   await page.getByRole("listbox").waitFor({ state: "hidden" });
   await page
@@ -5907,6 +6138,29 @@ test("contractor subcontract package selects contract work, compares purchase bi
     { timeout: 10000 },
   );
   await checkPageLayout("contractor-subcontract-awarded");
+});
+
+test("organization administration opens only the requested form on a direct link", async () => {
+  await openApplication("/admin?tab=invoices", "en");
+  const numbering = page.getByRole("button", {
+    name: /Invoice numbering scheme/,
+  });
+  await numbering.and(page.locator(":enabled")).waitFor();
+
+  assert.equal(await page.locator('input[name="companyName"]').count(), 0);
+  assert.equal(
+    api.requests.some(({ path }) => path === "settings.organization.get"),
+    false,
+  );
+
+  const companyName = page.getByRole("textbox", { name: /^Company name\b/ });
+  await page.getByRole("tab", { name: "Company details", exact: true }).click();
+  await companyName.waitFor();
+  assert.equal(await companyName.inputValue(), "Fixture Company");
+
+  await openApplication("/admin", "en");
+  await companyName.waitFor();
+  assert.equal(await page.locator('input[name="startNumber"]').count(), 0);
 });
 
 test("organization administration distinguishes loading, failed and empty usage", async () => {
@@ -6034,7 +6288,9 @@ for (const [locale, width] of [
     await page.waitForURL((url) => url.pathname === "/admin");
     await street().waitFor();
     await openApplication("/settings", locale);
-    assert.equal(await page.getByRole("tab").count(), 3);
+    const settingsTabs = page.getByRole("tablist");
+    await settingsTabs.waitFor();
+    assert.equal(await settingsTabs.getByRole("tab").count(), 3);
     assert.equal(
       await page
         .getByRole("tab", {
@@ -6596,7 +6852,10 @@ test("offer scope autosaves before pricing and changed quantities reuse the exis
     name: "Workflow history",
     exact: true,
   });
-  await history.waitFor();
+  const created = history
+    .getByRole("listitem")
+    .filter({ hasText: "Workflow created" });
+  await created.getByText("Fixture Author", { exact: true }).waitFor();
   await history.getByRole("button", { name: "Close", exact: true }).click();
   assert.equal(offer.sourceDocumentId, inquiry.id);
   assert.equal(offer.sourceVersion, inquiry.version);
@@ -7784,10 +8043,18 @@ test("offer overlay preserves the current route, filters, loaded pages, focus an
   await search.fill("Offer");
   const searchNode = await search.elementHandle();
   await page.getByText("Offer 49", { exact: true }).waitFor();
+
+  const requestsBeforeMore = api.requests.length;
   await page.getByRole("button", { name: "Show more", exact: true }).click();
   const last = page
     .getByRole("row")
     .filter({ has: page.getByText("Offer 59", { exact: true }) });
+  await last.waitFor();
+  const reads = api.requests.slice(requestsBeforeMore)
+    .filter(({ path }) => path === "commercial.cases.overview")
+    .map(({ input: { limit, offset } }) => ({ limit, offset }));
+  assert.deepEqual(reads, [{ limit: 100n, offset: 0n }]);
+
   await last.scrollIntoViewIfNeeded();
   await last.focus();
   const before = await page.evaluate(() => ({
@@ -8984,6 +9251,147 @@ test("regie-report additions focus employees, products and special item names", 
   }
 });
 
+test("customer activity distinguishes loading, retries older pages and retains separate changes", async () => {
+  const title = "Fixture Customer";
+  const date = new Date("2026-10-27T08:00:00Z");
+  const activity = (number) => ({
+    id: `event-${number}`,
+    action: "updated",
+    resourceType: "customer",
+    resourceId: "b",
+    resourceTitle: title,
+    title,
+    description: `Change ${number}`,
+    entityTable: "customers",
+    changedColumns: [],
+    occurredAt: date,
+  });
+  const first = Array.from({ length: 50 }, (_, index) => activity(index + 1));
+  let olderAttempts = 0;
+  api.respond("personalization.activity.list", ({ cursor }) => {
+    if (!cursor) return first;
+
+    olderAttempts += 1;
+    if (olderAttempts === 1) throw new Error("Older page temporarily unavailable");
+
+    return [activity(50), activity(51)];
+  });
+
+  await openApplication("/customers/b?holdStream=personalization.activity.list");
+  await page.getByRole("heading", { name: title }).waitFor();
+  await page.getByText("Loading activity …", { exact: true }).waitFor();
+  assert.equal(
+    await page.getByText("No activity available yet.", { exact: true }).count(),
+    0,
+  );
+
+  await page.evaluate(() => window.__sortsysReleasePresentationStream());
+  const rows = page.locator(".entity-activity-timeline").getByRole("listitem");
+  await rows.filter({ hasText: "Change 6" }).waitFor();
+  assert.equal(await rows.count(), 6);
+  await page.getByRole("button", { name: "Show more", exact: true }).click();
+  await rows.getByText("Change 50", { exact: true }).waitFor();
+  assert.equal(await rows.count(), 50);
+
+  const loadOlder = page.getByRole("button", { name: "Load older activities" });
+  const error = page.getByText("Older activities could not be loaded.", { exact: true });
+  await loadOlder.click();
+  await error.waitFor();
+  assert.equal(await rows.count(), 50);
+
+  await loadOlder.click();
+  await rows.filter({ hasText: "Change 51" }).waitFor();
+  await error.waitFor({ state: "hidden" });
+  assert.equal(await rows.count(), 51);
+  assert.equal(await loadOlder.count(), 0);
+  const older = api.requests.filter(
+    ({ path, input }) => path === "personalization.activity.list" && input?.cursor,
+  );
+  assert.deepEqual(older.map(({ input }) => input.cursor), ["event-50", "event-50"]);
+});
+
+test("project data sheet opens a PDF without an external connection", async () => {
+  api.respond("projects.contacts.list", [existingContact]);
+  api.respond("tools.trackings.list", []);
+
+  await openApplication("/projects/c", "de");
+  await page.getByText("Ansprechpartner (1)", { exact: true }).waitFor();
+  await page
+    .getByText(/Anlieferungen bitte mindestens einen Werktag vorher/)
+    .waitFor();
+
+  const print = page.getByRole("button", { name: "Datenblatt", exact: true });
+  const [file] = await Promise.all([
+    page.waitForEvent("download", { timeout: 30000 }),
+    print.click(),
+  ]);
+  // Headless Chromium has no PDF viewer and downloads the preview's blob URL.
+  assert.ok(file.url().startsWith(`blob:${server.origin}/`), file.url());
+  const bytes = await readFile(await file.path());
+  assert.equal(bytes.subarray(0, 5).toString(), "%PDF-");
+});
+
+for (const code of [null, "NOT_FOUND", "FORBIDDEN"]) {
+  test(`contact project tile distinguishes a ${code ?? "successful"} customer read`, async () => {
+    api.respond("contacts.get", existingContact);
+    api.respond("contacts.customers.list", []);
+    api.respond("contacts.projects.list", [
+      { id: "c", title: "Fixture linked project", customerId: "b", address: null },
+    ]);
+    if (code) api.fail("customers.get", "Fixture customer not readable", code);
+
+    const [customerResponse] = await Promise.all([
+      page.waitForResponse((response) =>
+        new URL(response.url()).pathname.includes("customers.get"),
+      ),
+      (async () => {
+        await openApplication(`/contacts/${existingContact.id}`, "de");
+        await page.getByRole("button", { name: "Projekte (1)", exact: true }).click();
+      })(),
+    ]);
+    await customerResponse.finished();
+    await page.getByRole("link", { name: "Fixture linked project" }).waitFor();
+
+    if (code === "NOT_FOUND") {
+      await page.getByText("Kunde", { exact: true }).waitFor({ state: "hidden" });
+    } else if (code === "FORBIDDEN") {
+      await page.getByText("Unbekannt", { exact: true }).waitFor();
+    } else {
+      await page.getByRole("link", { name: "Fixture Customer" }).waitFor();
+    }
+  });
+}
+
+for (const code of ["NOT_FOUND", "FORBIDDEN"]) {
+  test(`project overview distinguishes a ${code} customer read`, async () => {
+    api.respond("projects.contacts.list", [existingContact]);
+    api.respond("tools.trackings.list", []);
+    api.fail("customers.get", "Synthetic customer read error", code);
+
+    await openApplication("/projects/c?customerId=b", "de");
+    const banner = page.getByText(
+      "Verknüpfte Projektdaten konnten nicht geladen werden",
+      { exact: true },
+    );
+    if (code === "FORBIDDEN") {
+      await banner.waitFor();
+      return;
+    }
+
+    const [file] = await Promise.all([
+      page.waitForEvent("download", { timeout: 30000 }),
+      page.getByRole("button", { name: "Datenblatt", exact: true }).click(),
+    ]);
+    const bytes = await readFile(await file.path());
+
+    assert.equal(bytes.subarray(0, 5).toString(), "%PDF-");
+    assert.ok(
+      api.requests.some(({ path, input }) => path === "customers.get" && input.id === "b"),
+    );
+    assert.equal(await banner.count(), 0);
+  });
+}
+
 test("project regie reports distinguish a pending or failed load from an empty list", async () => {
   api.respond("projects.get", { id: "c", title: "Baustelle Nord" });
   api.hold("projects.get");
@@ -9348,6 +9756,7 @@ test("daily-report editing keeps zero weather values and clears an empty field",
   await weather.locator('input[name="windKph"]').fill("");
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await dialog.waitFor({ state: "hidden" });
+  await page.getByRole("heading", { name: "Schraube", exact: true }).waitFor();
 
   const writes = api.requests.filter(
     ({ path }) => path === "projects.dailyReports.update",
@@ -9359,6 +9768,37 @@ test("daily-report editing keeps zero weather values and clears an empty field",
   assert.equal(data.weather.temperatureC, 0);
   assert.equal(data.weather.precipitationMm, 0);
   assert.equal(data.weather.windKph, null);
+});
+
+test("daily-report detail displays zero measurements and links only readable records", async () => {
+  api.respond("projects.get", { id: "c", title: "Baustelle Nord" });
+  api.respond("users.get", ({ id }) => id === "d"
+    ? { id, firstName: "Dana", lastName: "Beispiel" }
+    : null,
+  );
+  api.respond("projects.dailyReports.get", {
+    projectId: "c",
+    day: new Date(2024, 5, 17),
+    createdAt: new Date(2024, 5, 17),
+    createdByUserId: "d",
+    weather: { summary: null, temperatureC: 0, precipitationMm: 0, windKph: 0 },
+    workHours: [{ userId: "e", hours: 2 }],
+    photos: [],
+  });
+
+  await openApplication("/projects/c/dailyReports/2024-06-17", "de");
+  for (const value of ["0,00 °C", "0,00 mm", "0,00 km/h"]) {
+    await page.getByText(value, { exact: true }).waitFor();
+  }
+
+  await page.getByRole("link", { name: "Baustelle Nord", exact: true })
+    .and(page.locator('a[href="/projects/c"]')).waitFor();
+  await page.getByRole("link", { name: "Dana Beispiel", exact: true })
+    .and(page.locator('a[href="/users/d"]')).waitFor();
+
+  await page.getByRole("button", { name: "Arbeitszeit", exact: true }).click();
+  await page.getByText("Unbekannt", { exact: true }).waitFor();
+  assert.equal(await page.locator('a[href="/users/e"]').count(), 0);
 });
 
 test("regie-report removal keeps the other hours entry", async () => {
@@ -9424,88 +9864,6 @@ test("regie-report editing loads references together and preserves an unshared e
   ]);
 });
 
-test("project data sheet opens a PDF without an external connection", async () => {
-  api.respond("projects.contacts.list", [existingContact]);
-  api.respond("tools.trackings.list", []);
-
-  await openApplication("/projects/c", "de");
-  await page.getByText("Ansprechpartner (1)", { exact: true }).waitFor();
-  await page
-    .getByText(/Anlieferungen bitte mindestens einen Werktag vorher/)
-    .waitFor();
-
-  const print = page.getByRole("button", { name: "Datenblatt", exact: true });
-  const [file] = await Promise.all([
-    page.waitForEvent("download", { timeout: 30000 }),
-    print.click(),
-  ]);
-  // Headless Chromium has no PDF viewer and downloads the preview's blob URL.
-  assert.ok(file.url().startsWith(`blob:${server.origin}/`), file.url());
-  const bytes = await readFile(await file.path());
-  assert.equal(bytes.subarray(0, 5).toString(), "%PDF-");
-});
-
-for (const code of [null, "NOT_FOUND", "FORBIDDEN"]) {
-  test(`contact project tile distinguishes a ${code ?? "successful"} customer read`, async () => {
-    api.respond("contacts.get", existingContact);
-    api.respond("contacts.customers.list", []);
-    api.respond("contacts.projects.list", [
-      { id: "c", title: "Fixture linked project", customerId: "b", address: null },
-    ]);
-    if (code) api.fail("customers.get", "Fixture customer not readable", code);
-
-    const [customerResponse] = await Promise.all([
-      page.waitForResponse((response) =>
-        new URL(response.url()).pathname.includes("customers.get"),
-      ),
-      (async () => {
-        await openApplication(`/contacts/${existingContact.id}`, "de");
-        await page.getByRole("button", { name: "Projekte (1)", exact: true }).click();
-      })(),
-    ]);
-    await customerResponse.finished();
-    await page.getByRole("link", { name: "Fixture linked project" }).waitFor();
-
-    if (code === "NOT_FOUND") {
-      await page.getByText("Kunde", { exact: true }).waitFor({ state: "hidden" });
-    } else if (code === "FORBIDDEN") {
-      await page.getByText("Unbekannt", { exact: true }).waitFor();
-    } else {
-      await page.getByRole("link", { name: "Fixture Customer" }).waitFor();
-    }
-  });
-}
-
-for (const code of ["NOT_FOUND", "FORBIDDEN"]) {
-  test(`project overview distinguishes a ${code} customer read`, async () => {
-    api.respond("projects.contacts.list", [existingContact]);
-    api.respond("tools.trackings.list", []);
-    api.fail("customers.get", "Synthetic customer read error", code);
-
-    await openApplication("/projects/c?customerId=b", "de");
-    const banner = page.getByText(
-      "Verknüpfte Projektdaten konnten nicht geladen werden",
-      { exact: true },
-    );
-    if (code === "FORBIDDEN") {
-      await banner.waitFor();
-      return;
-    }
-
-    const [file] = await Promise.all([
-      page.waitForEvent("download", { timeout: 30000 }),
-      page.getByRole("button", { name: "Datenblatt", exact: true }).click(),
-    ]);
-    const bytes = await readFile(await file.path());
-
-    assert.equal(bytes.subarray(0, 5).toString(), "%PDF-");
-    assert.ok(
-      api.requests.some(({ path, input }) => path === "customers.get" && input.id === "b"),
-    );
-    assert.equal(await banner.count(), 0);
-  });
-}
-
 test("product creation focuses and saves a newly added unit", async () => {
   let created;
   api.respond("products.units.list", ["kg", "m²", "Stk"]);
@@ -9545,7 +9903,6 @@ test("product creation focuses and saves a newly added unit", async () => {
 
   await dialog.getByRole("button", { name: "Create", exact: true }).click();
   await dialog.waitFor({ state: "hidden" });
-  await page.getByRole("heading", { name: "Schraube", exact: true }).waitFor();
 
   const creates = api.requests.filter(({ path }) => path === "products.create");
   assert.equal(creates.length, 1);
@@ -9733,153 +10090,4 @@ test("editing the document designation updates the workflow heading and overview
     await page.getByText("Initial designation", { exact: true }).count(),
     0,
   );
-});
-
-test("tool transfer groups share links but only open requests can be decided", async () => {
-  api.setRoles([]);
-  const date = new Date("2026-11-17T08:00:00Z");
-  const request = {
-    toolId: "j",
-    toolTrackingId: "m",
-    projectId: "c",
-    createdByUserId: "f",
-    responsibleUserId: "f",
-    createdAt: date,
-    notes: null,
-    toolUsageCostPerDay: null,
-  };
-  api.respond("tools.get", {
-    id: request.toolId,
-    customId: 11,
-    brand: "Hilti",
-    category: "Bohrhammer",
-    label: "TE 60 ATC AVR",
-  });
-  api.respond("users.get", ({ id }) => ({
-    id,
-    firstName: id === "d" ? "Dana" : "Frank",
-    lastName: "Beispiel",
-  }));
-  api.respond("projects.get", { id: request.projectId, title: "Werkstatt Süd" });
-  api.respond("tools.trackings.transfers.list", [
-    { ...request, id: "k", status: "open", transferToUserId: "d" },
-    { ...request, id: "l", status: "open", transferToUserId: "f" },
-    { ...request, id: "n", status: "accepted", transferToUserId: "d" },
-    { ...request, id: "o", status: "denied", transferToUserId: "d" },
-  ]);
-  const decisions = [];
-  api.respond("tools.trackings.transfers.accept", (input) => {
-    decisions.push(input);
-    return true;
-  });
-
-  await openApplication("/tools/transferRequests", "de");
-  const openRows = page.getByRole("row").filter({ hasText: "Werkstatt Süd" });
-  const assigned = openRows.filter({ hasText: "Dana Beispiel" });
-  const other = openRows.filter({ hasNotText: "Dana Beispiel" });
-  await assigned.getByRole("link", { name: /Hilti/ }).waitFor();
-  assert.equal(await other.getByRole("button", { name: "Annehmen" }).isDisabled(), true);
-  assert.equal(await other.getByRole("button", { name: "Ablehnen" }).isDisabled(), true);
-  const accepted = page.waitForResponse((response) =>
-    new URL(response.url()).pathname.endsWith("/tools.trackings.transfers.accept"),
-  );
-  await assigned.getByRole("button", { name: "Annehmen" }).click();
-  await accepted;
-  assert.deepEqual(decisions, [{ id: "k" }]);
-
-  const deny = assigned.getByRole("button", { name: "Ablehnen" });
-  const denyPath = "tools.trackings.transfers.deny";
-  api.fail(denyPath, "Die Anfrage wurde inzwischen geändert.");
-  await deny.click();
-  const failure = page.getByText("Umbuchung konnte nicht verarbeitet werden", { exact: true });
-  await failure.waitFor();
-  assert.equal(await deny.isEnabled(), true);
-  assert.deepEqual(api.requests.filter(({ path }) => path === denyPath), [
-    { path: denyPath, input: { id: "k" } },
-  ]);
-
-  api.recover(denyPath);
-  api.respond(denyPath, (input) => {
-    decisions.push(input);
-    return true;
-  });
-  const denied = page.waitForResponse((response) =>
-    new URL(response.url()).pathname.endsWith(`/${denyPath}`),
-  );
-  await deny.click();
-  await denied;
-  await failure.waitFor({ state: "hidden" });
-  assert.deepEqual(decisions, [{ id: "k" }, { id: "k" }]);
-
-  for (const title of ["Genehmigt", "Abgelehnt"]) {
-    const trigger = page.getByRole("button", { name: title, exact: true });
-    assert.equal(await trigger.getAttribute("aria-expanded"), "false");
-    await trigger.click();
-    const panelId = await trigger.getAttribute("aria-controls");
-    assert.ok(panelId);
-    const panel = page.locator(`[id=${JSON.stringify(panelId)}]`);
-    await panel.getByRole("link", { name: "Werkstatt Süd" }).waitFor();
-    assert.equal(await panel.getByRole("link", { name: /Hilti/ }).getAttribute("href"), "/tools/j");
-    assert.equal(await panel.getByRole("link", { name: "Dana Beispiel" }).getAttribute("href"), "/users/d");
-    assert.equal(await panel.getByRole("button", { name: /Annehmen|Ablehnen/ }).count(), 0);
-  }
-});
-
-test("customer activity distinguishes loading, retries older pages and retains separate changes", async () => {
-  const title = "Fixture Customer";
-  const date = new Date("2026-10-27T08:00:00Z");
-  const activity = (number) => ({
-    id: `event-${number}`,
-    action: "updated",
-    resourceType: "customer",
-    resourceId: "b",
-    resourceTitle: title,
-    title,
-    description: `Change ${number}`,
-    entityTable: "customers",
-    changedColumns: [],
-    occurredAt: date,
-  });
-  const first = Array.from({ length: 50 }, (_, index) => activity(index + 1));
-  let olderAttempts = 0;
-  api.respond("personalization.activity.list", ({ cursor }) => {
-    if (!cursor) return first;
-
-    olderAttempts += 1;
-    if (olderAttempts === 1) throw new Error("Older page temporarily unavailable");
-
-    return [activity(50), activity(51)];
-  });
-
-  await openApplication("/customers/b?holdStream=personalization.activity.list");
-  await page.getByRole("heading", { name: title }).waitFor();
-  await page.getByText("Loading activity …", { exact: true }).waitFor();
-  assert.equal(
-    await page.getByText("No activity available yet.", { exact: true }).count(),
-    0,
-  );
-
-  await page.evaluate(() => window.__sortsysReleasePresentationStream());
-  const rows = page.locator(".entity-activity-timeline").getByRole("listitem");
-  await rows.filter({ hasText: "Change 6" }).waitFor();
-  assert.equal(await rows.count(), 6);
-  await page.getByRole("button", { name: "Show more", exact: true }).click();
-  await rows.getByText("Change 50", { exact: true }).waitFor();
-  assert.equal(await rows.count(), 50);
-
-  const loadOlder = page.getByRole("button", { name: "Load older activities" });
-  const error = page.getByText("Older activities could not be loaded.", { exact: true });
-  await loadOlder.click();
-  await error.waitFor();
-  assert.equal(await rows.count(), 50);
-
-  await loadOlder.click();
-  await rows.filter({ hasText: "Change 51" }).waitFor();
-  await error.waitFor({ state: "hidden" });
-  assert.equal(await rows.count(), 51);
-  assert.equal(await loadOlder.count(), 0);
-  const older = api.requests.filter(
-    ({ path, input }) => path === "personalization.activity.list" && input?.cursor,
-  );
-  assert.deepEqual(older.map(({ input }) => input.cursor), ["event-50", "event-50"]);
 });

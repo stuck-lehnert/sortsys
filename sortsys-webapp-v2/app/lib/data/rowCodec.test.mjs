@@ -1,7 +1,15 @@
 import { expect, test } from "bun:test";
-import { decodeBusinessRow } from "./rowCodec";
+import { createBusinessRow, decodeBusinessRow } from "./rowCodec";
 import { row } from "./testing/businessRow.mjs";
 export { row };
+
+test("new rows carry the snapshot schema and reject the same invalid values", () => {
+  const snapshot = row("project_contacts");
+  expect(createBusinessRow(snapshot.table, snapshot.values)).toEqual(snapshot);
+  expect(() =>
+    createBusinessRow(snapshot.table, { ...snapshot.values, contact_id: 1 }),
+  ).toThrow();
+});
 
 test("private rows reject unknown fields, credential columns and imprecise integers", () => {
   const user = row("users");

@@ -7,6 +7,7 @@ use super::*;
 use crate::{
     auth::AuthService,
     control::{Repository, ScanRange, Transaction, key},
+    quack_store::{MAX_CIPHERTEXT_BYTES, MAX_CIPHERTEXT_WRITE_ITEMS},
 };
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -912,41 +913,43 @@ async fn commit_batch_inner(
         metadata_context_for_domains(service, request, Some(&domains)).await?
     };
     let content_number = super::super::content::content_number(&mut context.transaction).await?;
-    if preuploaded {
-        let mut records = Vec::with_capacity(input.objects.len() * 4);
-        for packet in &input.objects {
-            records.extend(publication_records(packet)?);
-        }
-        context.transaction.prefetch(records).await?;
-    }
-    let mut retained = Vec::new();
-    for packet in &input.objects {
-        let count = retained_record_count(packet);
-        if count > 0 {
-            retained.extend(publication_records(packet)?.into_iter().take(count));
-        }
-    }
-    context.transaction.prefetch_protected(retained).await?;
-    let mut write_guards: Vec<_> = input
-        .objects
-        .iter()
-        .flat_map(|packet| {
-            super::super::resource_access::booking_write_keys(packet)
-                .into_iter()
-                .chain(super::super::commercial_links::publication_records(packet))
-        })
-        .collect();
 
+    // Read the packet and domain addresses together instead of making each
+    // write discover them separately. Both present and absent rows remain
+    // guarded in the same transaction as the authorization and publication.
+    let mut records: Vec<_> = domains
+        .iter()
+        .flat_map(|id| registry::domain_keys(id))
+        .collect();
+    let mut retained = Vec::new();
     if writes_document
         || input
             .objects
             .iter()
             .any(|packet| packet.envelope.scope.starts_with("commercial:"))
     {
-        write_guards.push(super::super::commercial_links::retirement_fence_key());
+        records.push(super::super::commercial_links::retirement_fence_key());
     }
+    for packet in &input.objects {
+        let publication = publication_records(packet)?;
+        retained.extend(
+            publication
+                .iter()
+                .take(retained_record_count(packet))
+                .cloned(),
+        );
+        records.extend(publication);
+    }
+    records.extend(input.objects.iter().flat_map(|packet| {
+        super::super::resource_access::booking_write_keys(packet)
+            .into_iter()
+            .chain(super::super::commercial_links::publication_records(packet))
+    }));
+    context
+        .transaction
+        .prefetch_with_protected(records, retained)
+        .await?;
 
-    context.transaction.prefetch(write_guards).await?;
     super::project_lifecycle::require_delivery_label_roots(
         &mut context.transaction,
         &input.objects,
@@ -1082,6 +1085,7 @@ async fn commit_batch_inner(
     }
     let mut changed_metadata = BTreeSet::new();
     let mut written_packets = Vec::new();
+    let mut ciphertexts = (!preuploaded).then(Vec::new);
     let mut wrote = checkpoints.commit(&mut context.transaction).await?;
     let mut changed_access = false;
     for packet in &input.objects {
@@ -1097,7 +1101,7 @@ async fn commit_batch_inner(
             area,
             packet,
             &publication,
-            preuploaded,
+            ciphertexts.as_mut(),
             delivery_move.is_some(),
         )
         .await?;
@@ -1141,6 +1145,16 @@ async fn commit_batch_inner(
         }
         wrote |= written;
     }
+
+    // The loop stages metadata only. Store the verified immutable bytes
+    // before document checks can load them and before any references become
+    // visible through the metadata CAS. Replays have no bytes to upload.
+    if let Some(ciphertexts) = ciphertexts {
+        for batch in ciphertext_batches(ciphertexts) {
+            context.repository.put_ciphertexts(batch).await?;
+        }
+    }
+
     rate_pins
         .retain(&mut context, &areas, content_number, &written_packets)
         .await?;
@@ -1229,12 +1243,34 @@ async fn commit_batch_inner(
     })
 }
 
+fn ciphertext_batches(ciphertexts: Vec<String>) -> impl Iterator<Item = Vec<String>> {
+    let mut remaining = ciphertexts.into_iter().peekable();
+
+    std::iter::from_fn(move || {
+        let first = remaining.next()?;
+        let mut bytes = first.len();
+        let mut batch = vec![first];
+
+        while batch.len() < MAX_CIPHERTEXT_WRITE_ITEMS {
+            let Some(next) = remaining.next_if(|data| bytes + data.len() <= MAX_CIPHERTEXT_BYTES)
+            else {
+                break;
+            };
+
+            bytes += next.len();
+            batch.push(next);
+        }
+
+        Some(batch)
+    })
+}
+
 async fn save(
     context: &mut MetadataContext,
     area: &registry::DomainRecord,
     input: &SaveInput,
     publication: &str,
-    preuploaded: bool,
+    ciphertexts: Option<&mut Vec<String>>,
     delivery_move: bool,
 ) -> RpcResult<(bool, String)> {
     let envelope = &input.envelope;
@@ -1365,9 +1401,6 @@ async fn save(
     {
         return Err(conflict());
     }
-    if !preuploaded {
-        context.repository.put_ciphertext(content).await?;
-    }
     let record = ObjectRecord {
         object: envelope.object.clone(),
         domain: input.domain.clone(),
@@ -1443,5 +1476,42 @@ async fn save(
     if let Some(record) = super::super::resource_access::booking_review_key(envelope) {
         context.transaction.put(record, &envelope.revision).await?;
     }
+
+    if let Some(ciphertexts) = ciphertexts {
+        ciphertexts.push(content);
+    }
+
     Ok((true, record.reference))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ciphertext_uploads_preserve_order_and_respect_store_count_limit() {
+        let bytes: Vec<_> = (0..MAX_CIPHERTEXT_WRITE_ITEMS + 1)
+            .map(|index| index.to_string())
+            .collect();
+        let batches: Vec<_> = ciphertext_batches(bytes.clone()).collect();
+
+        assert_eq!(batches.iter().map(Vec::len).collect::<Vec<_>>(), [64, 1]);
+        assert_eq!(batches.into_iter().flatten().collect::<Vec<_>>(), bytes);
+        assert_eq!(ciphertext_batches(Vec::new()).count(), 0);
+    }
+
+    #[test]
+    fn ciphertext_uploads_split_at_the_encoded_byte_limit() {
+        let first = "a".repeat(MAX_CIPHERTEXT_BYTES - 1);
+        let mut batches = ciphertext_batches(vec![first, "b".into(), "c".into()]);
+
+        let at_limit = batches.next().unwrap();
+        assert_eq!(at_limit.len(), 2);
+        assert_eq!(
+            at_limit.iter().map(String::len).sum::<usize>(),
+            MAX_CIPHERTEXT_BYTES
+        );
+        assert_eq!(batches.next().unwrap(), ["c"]);
+        assert!(batches.next().is_none());
+    }
 }

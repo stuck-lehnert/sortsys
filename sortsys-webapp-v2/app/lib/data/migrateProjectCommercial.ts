@@ -1,7 +1,7 @@
 import type { Client } from "@sortsys/v2-client";
 import { InvalidProtectedData } from "@sortsys/zerotrust/sortsys";
 import { readBusinessRows, type BusinessDatabase } from "./database";
-import { copyProtectedSingletons } from "./copyCollection";
+import { copyProtectedAreas } from "./copyCollection";
 import { prepareOwnerCollections } from "./prepareCollections";
 import { publicId } from "./products";
 import {
@@ -80,7 +80,7 @@ export async function prepareProjectCommercial(
           }));
       return {
         area,
-        row: { id: object, value },
+        rows: [{ id: object, value }],
         validate(input: unknown, actual: string) {
           if (actual !== object) throw new InvalidProtectedData();
           return projectCommercialRegister(input, id, facet);
@@ -95,5 +95,5 @@ export async function prepareProjectCommercial(
     copies.map(({ area }) => area),
     signal,
   );
-  await copyProtectedSingletons(client, copies, signal);
+  await copyProtectedAreas(client, copies, signal);
 }

@@ -3,21 +3,27 @@ import { InvalidProtectedData } from "@sortsys/zerotrust/sortsys";
 import { readBusinessRows, type BusinessDatabase } from "./database";
 import type { BusinessRow } from "./rowCodec";
 import { missingBackupFiles, type BackupFiles } from "../backups/files";
+import { groupBy } from "../groupBy";
 import { publicId } from "./products";
 import { prepareOwnerCollections } from "./prepareCollections";
-import { protectedCollection, required } from "./protectedObjects";
+import { protectedCollections } from "./protectedObjects";
 import {
   fileCollection,
   fileObject,
   folderObject,
   filePayload,
   folderPayload,
+  FILE_CHUNK_BYTES,
   MAX_FILE_BYTES,
   type FilePayload,
   type FolderPayload,
 } from "./projectFileData";
-import { storeFileContent } from "./fileContent";
-import { copyProtectedCollection } from "./copyCollection";
+import { storeFileContent, storeFileContents } from "./fileContent";
+import {
+  copyProtectedAreas,
+  copyProtectedCollection,
+  lazyCopyAttester,
+} from "./copyCollection";
 
 async function original(
   files: BackupFiles,
@@ -41,13 +47,109 @@ async function original(
     },
     signal,
   );
-  if (blob.size > MAX_FILE_BYTES) throw new InvalidProtectedData();
+  if (blob.size > MAX_FILE_BYTES || (size != null && blob.size !== Number(size)))
+    throw new InvalidProtectedData();
   const mime = thumbnail
     ? (file.values.thumbnail_mime_type ?? "image/webp")
     : file.values.mime_type;
   if (typeof mime !== "string") throw new InvalidProtectedData();
   return new Blob([blob], { type: mime });
 }
+
+function hasThumbnail(file: BusinessRow): boolean {
+  return (
+    file.values.kind === "image" &&
+    file.values.thumbnail_status === "ready" &&
+    !!file.values.thumbnail_object_key
+  );
+}
+
+function fitsSmallFilePage(file: BusinessRow): boolean {
+  if (
+    file.values.status !== "uploaded" ||
+    hasThumbnail(file) ||
+    file.values.size_bytes == null
+  ) {
+    return false;
+  }
+
+  const bytes = Number(file.values.size_bytes);
+  return Number.isSafeInteger(bytes) && bytes >= 0 && bytes <= FILE_CHUNK_BYTES;
+}
+
+// At most four one-block originals share a staging run. Files with previews,
+// unknown sizes or multiple blocks keep the single-file path.
+function* filePages(files: readonly BusinessRow[]) {
+  let offset = 0;
+  while (offset < files.length) {
+    const file = files[offset++]!;
+    const page = [file];
+    if (fitsSmallFilePage(file)) {
+      while (
+        page.length < 4 &&
+        offset < files.length &&
+        fitsSmallFilePage(files[offset]!)
+      ) {
+        page.push(files[offset++]!);
+      }
+    }
+    yield page;
+  }
+}
+
+async function filePageRows(
+  client: Client,
+  project: string,
+  page: readonly BusinessRow[],
+  originals: BackupFiles,
+  signal: AbortSignal,
+  open: Awaited<ReturnType<typeof protectedCollections>>,
+) {
+  const rows = page.map((file) => {
+    const fileId = publicId(file.values.id);
+    const value: FilePayload & { file: BusinessRow } = {
+      format: "sortsys-project-file-v1",
+      file,
+      original: null,
+      thumbnail: null,
+      office: null,
+    };
+    return { id: fileObject(project, fileId), fileId, value };
+  });
+  const storage = { open };
+
+  async function stageOriginals() {
+    const sources = [];
+    for (const { fileId, value } of rows) {
+      if (value.file.values.status !== "uploaded") continue;
+      const blob = await original(originals, value.file, false, signal);
+      sources.push({ file: fileId, blob, version: "legacy" });
+    }
+    return storeFileContents(client, project, sources, signal, storage);
+  }
+
+  const manifests = await stageOriginals();
+  for (const [index, { fileId, value }] of rows.entries()) {
+    if (value.file.values.status !== "uploaded") continue;
+
+    value.original = manifests[index]!;
+    if (!hasThumbnail(value.file)) continue;
+
+    const thumbnail = await original(originals, value.file, true, signal);
+    value.thumbnail = await storeFileContent(
+      client,
+      project,
+      fileId,
+      thumbnail,
+      "legacy-thumbnail",
+      signal,
+      storage,
+    );
+  }
+
+  return rows;
+}
+
 export async function prepareProjectFiles(
   client: Client,
   source: BusinessDatabase,
@@ -58,97 +160,108 @@ export async function prepareProjectFiles(
   const projects = await readBusinessRows(source, "projects"),
     files = await readBusinessRows(source, "project_files"),
     folders = await readBusinessRows(source, "project_file_folders");
-  const ids = projects.map((row) => publicId(row.values.id));
+
+  const projectId = (row: BusinessRow) => publicId(row.values.project_id);
+  const filesByProject = groupBy(files, projectId);
+  const foldersByProject = groupBy(folders, projectId);
+  const attest = lazyCopyAttester(client, signal);
+  const migrations = projects.map((project) => {
+    const id = publicId(project.values.id);
+    const area = fileCollection(id);
+
+    const rows: { id: string; value: FilePayload | FolderPayload }[] = (
+      foldersByProject.get(id) ?? []
+    ).map((folder) => ({
+      id: folderObject(id, publicId(folder.values.id)),
+      value: { format: "sortsys-project-folder-v1", folder },
+    }));
+    const validate = (value: unknown, object: string) =>
+      object.startsWith(`${area.prefix}file:`)
+        ? filePayload(value, object, id)
+        : folderPayload(value, object, id);
+
+    return {
+      id,
+      area,
+      rows,
+      validate,
+      attest,
+      projectFiles: filesByProject.get(id) ?? [],
+    };
+  });
+
   await prepareOwnerCollections(
     client,
     subject,
-    ids.map(fileCollection),
+    migrations.map(({ area }) => area),
     signal,
   );
-  for (const id of ids) {
+
+  if (!migrations.length) return;
+
+  const open = await protectedCollections(client, signal);
+
+  // Without files there are no byte uploads to resume. Verify empty and small
+  // folder collections in shared pages, including the absence of extra rows.
+  await copyProtectedAreas(
+    client,
+    migrations.filter(({ projectFiles }) => !projectFiles.length),
+    signal,
+    open,
+  );
+
+  for (const { id, area, rows, validate, projectFiles } of migrations) {
+    if (!projectFiles.length) continue;
+
     signal.throwIfAborted();
-    const area = fileCollection(id),
-      collection = await protectedCollection(client, area, signal);
-    const existing = new Map(
-      (await collection.read()).map((entry) => [
-        entry.envelope.object,
-        entry.value,
-      ]),
+    const existing = await open.read(area);
+    const byObject = new Map(
+      existing.map(({ envelope, value }) => [envelope.object, value]),
     );
-    collection.close();
-    const values: { id: string; value: FilePayload | FolderPayload }[] = [];
-    for (const folder of folders.filter(
-      (folder) => publicId(folder.values.project_id) === id,
-    ))
-      values.push({
-        id: folderObject(id, publicId(folder.values.id)),
-        value: { format: "sortsys-project-folder-v1", folder },
-      });
-    for (const file of files.filter(
-      (file) => publicId(file.values.project_id) === id,
-    )) {
+
+    const pending: BusinessRow[] = [];
+    for (const file of projectFiles) {
       signal.throwIfAborted();
       const fileId = publicId(file.values.id),
         object = fileObject(id, fileId),
-        previous = existing.get(object);
+        previous = byObject.get(object);
       if (previous) {
         const checked = filePayload(previous, object, id);
         if (JSON.stringify(checked.file) !== JSON.stringify(file))
           throw new InvalidProtectedData();
-        values.push({ id: object, value: checked });
-        continue;
+        rows.push({ id: object, value: checked });
+      } else {
+        pending.push(file);
       }
-      const uploaded = file.values.status === "uploaded";
-      const payload: FilePayload = {
-        format: "sortsys-project-file-v1",
-        file,
-        office: null,
-        original: uploaded
-          ? await storeFileContent(
-              client,
-              id,
-              fileId,
-              await original(originals, file, false, signal),
-              "legacy",
-              signal,
-            )
-          : null,
-        thumbnail:
-          uploaded &&
-          file.values.kind === "image" &&
-          file.values.thumbnail_status === "ready" &&
-          file.values.thumbnail_object_key
-            ? await storeFileContent(
-                client,
-                id,
-                fileId,
-                await original(originals, file, true, signal),
-                "legacy-thumbnail",
-                signal,
-              )
-            : null,
-      };
-      values.push({ id: object, value: payload });
-      // Publish each completed file so an interruption does not require the
-      // browser to download and encrypt previously confirmed originals again.
+    }
+
+    for (const page of filePages(pending)) {
+      signal.throwIfAborted();
+      const staged = await filePageRows(client, id, page, originals, signal, open);
+      // Confirm this page before staging the next one. A replay skips all
+      // confirmed originals and only resumes blocks in the interrupted page.
       await copyProtectedCollection(
         client,
         area,
-        [{ id: object, value: payload }],
-        (value, object) => filePayload(value, object, id),
+        staged,
+        validate,
         signal,
         true,
+        open,
+        attest,
       );
+      rows.push(...staged);
     }
+
     await copyProtectedCollection(
       client,
       area,
-      values,
-      (value, object) =>
-        object.startsWith(`${area.prefix}file:`)
-          ? filePayload(value, object, id)
-          : folderPayload(value, object, id),
+      rows,
+      validate,
       signal,
+      false,
+      open,
+      attest,
     );
   }
 }

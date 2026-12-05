@@ -11,7 +11,7 @@ export type RecoveryInventory = {
 };
 
 export const DEFAULT_RECOVERY_LIMITS: Readonly<RecoveryLimits> = Object.freeze({
-  domains: 2_000,
+  domains: 4_096,
   keyGenerations: 50_000,
 });
 export const RECOVERY_INVENTORY_PAGE_ITEMS = 256;

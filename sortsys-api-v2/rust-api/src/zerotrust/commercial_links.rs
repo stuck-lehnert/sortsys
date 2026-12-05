@@ -118,16 +118,13 @@ impl CommercialLinks {
 #[derive(Deserialize, Serialize)]
 struct Attestation {
     packet_hash: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    reference: Option<String>,
+    reference: String,
     links: CommercialLinks,
 }
 
 impl Attestation {
     fn applies_to(&self, reference: &str) -> bool {
-        self.reference
-            .as_deref()
-            .is_none_or(|saved| saved == reference)
+        self.reference == reference
     }
 
     fn acknowledges(
@@ -366,7 +363,7 @@ pub(super) async fn save(
                 record,
                 &Attestation {
                     packet_hash: hash,
-                    reference: Some(reference),
+                    reference,
                     links: links.clone(),
                 },
             )
@@ -374,8 +371,6 @@ pub(super) async fn save(
     } else {
         let saved: Attestation = transaction.read(record).await?.ok_or_else(conflict)?;
 
-        // A replay of a pre-upgrade write may read a proof without the storage
-        // reference. It can acknowledge that write but cannot complete coverage.
         // A reviewed proof may use a different signer; the author's signature
         // was just verified above, so compare the signed data, not signatures.
         if !saved.acknowledges(&address, &reference, &statement)? {
@@ -475,11 +470,11 @@ mod tests {
 
     #[test]
     fn a_replay_requires_the_saved_links_and_storage_reference() {
-        let old: Attestation = serde_json::from_value(serde_json::json!({
+        let without_reference = serde_json::json!({
             "packet_hash": "signed-packet",
             "links": { "financialCase": "7", "signature": "author-signature" }
-        }))
-        .unwrap();
+        });
+        assert!(serde_json::from_value::<Attestation>(without_reference).is_err());
 
         let address = LinkAddress::at("project:3:billing", "financial:3:invoice:4").unwrap();
         let mut published_links = FinancialLink {
@@ -487,14 +482,10 @@ mod tests {
             signature: "author-signature".into(),
         };
         let current_statement = published_links.frame("3", "4", "signed-packet").unwrap();
-        assert!(
-            old.acknowledges(&address, "stored-packet", &current_statement)
-                .unwrap()
-        );
 
         let reviewed = Attestation {
-            packet_hash: old.packet_hash.clone(),
-            reference: Some("stored-packet".into()),
+            packet_hash: "signed-packet".into(),
+            reference: "stored-packet".into(),
             links: CommercialLinks::Financial(FinancialLink {
                 financial_case: Some("7".into()),
                 signature: "authority-signature".into(),

@@ -1,5 +1,5 @@
 {
-  "limits": { "domains": 2000, "keyGenerations": 50000 },
+  "limits": { "domains": 4096, "keyGenerations": 50000 },
   "cases": [
     {
       "name": "first published key",
@@ -14,14 +14,20 @@
       "expected": { "domains": 72, "keyGenerations": 10073 }
     },
     {
+      "name": "a recoverable inventory can extend beyond the old domain ceiling",
+      "current": { "domains": 2000, "keyGenerations": 2000 },
+      "addition": { "domains": 1, "keyGenerations": 1 },
+      "expected": { "domains": 2001, "keyGenerations": 2001 }
+    },
+    {
       "name": "last ordinary generation with recovery headroom",
-      "current": { "domains": 2000, "keyGenerations": 47999 },
+      "current": { "domains": 4096, "keyGenerations": 45903 },
       "addition": { "domains": 0, "keyGenerations": 1 },
-      "expected": { "domains": 2000, "keyGenerations": 48000 }
+      "expected": { "domains": 4096, "keyGenerations": 45904 }
     },
     {
       "name": "a key rotation must not consume reserved recovery capacity",
-      "current": { "domains": 2000, "keyGenerations": 48000 },
+      "current": { "domains": 4096, "keyGenerations": 45904 },
       "addition": { "domains": 0, "keyGenerations": 1 },
       "expected": null
     },
@@ -32,8 +38,14 @@
       "expected": null
     },
     {
+      "name": "an additional domain must reserve its rotation key too",
+      "current": { "domains": 4095, "keyGenerations": 45904 },
+      "addition": { "domains": 1, "keyGenerations": 1 },
+      "expected": null
+    },
+    {
       "name": "domain capacity remains independent of key history",
-      "current": { "domains": 2000, "keyGenerations": 2000 },
+      "current": { "domains": 4096, "keyGenerations": 4096 },
       "addition": { "domains": 1, "keyGenerations": 1 },
       "expected": null
     },
@@ -45,30 +57,30 @@
     },
     {
       "name": "ordinary publication cannot spend the recovery reserve",
-      "current": { "domains": 2000, "keyGenerations": 48000 },
-      "addition": { "domains": 0, "keyGenerations": 2000 },
+      "current": { "domains": 4096, "keyGenerations": 45904 },
+      "addition": { "domains": 0, "keyGenerations": 4096 },
       "expected": null
     }
   ],
   "rotations": [
     {
       "name": "recovery spends the reserved keys at the ordinary limit",
-      "current": { "domains": 2000, "keyGenerations": 48000 },
-      "expected": { "domains": 2000, "keyGenerations": 50000 }
+      "current": { "domains": 4096, "keyGenerations": 45904 },
+      "expected": { "domains": 4096, "keyGenerations": 50000 }
     },
     {
       "name": "a previous recovery can leave enough room for another",
-      "current": { "domains": 2000, "keyGenerations": 46000 },
-      "expected": { "domains": 2000, "keyGenerations": 48000 }
+      "current": { "domains": 4096, "keyGenerations": 41808 },
+      "expected": { "domains": 4096, "keyGenerations": 45904 }
     },
     {
       "name": "recovery cannot exceed the capacity",
-      "current": { "domains": 2000, "keyGenerations": 48001 },
+      "current": { "domains": 4096, "keyGenerations": 45905 },
       "expected": null
     },
     {
       "name": "another recovery needs capacity after the reserve is used up",
-      "current": { "domains": 2000, "keyGenerations": 50000 },
+      "current": { "domains": 4096, "keyGenerations": 50000 },
       "expected": null
     },
     {

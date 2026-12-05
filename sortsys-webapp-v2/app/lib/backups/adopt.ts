@@ -11,7 +11,12 @@ import { readInitializationSource } from "../crypto/initializationSource";
 import { backupArea, openBackupArchive } from "./archive";
 import { reserveBackupMembers } from "./members";
 
-export type BackupProgress = { step: string; done: number; total: number };
+export type BackupProgress = {
+  step: string;
+  done: number;
+  total: number;
+  detail?: string;
+};
 type Options = {
   driver?: () => Promise<DuckDriver>;
   processor?: GaebXmlProcessor;
@@ -36,7 +41,7 @@ export async function adoptBackup(
   );
   const database = opened.database;
   const subject = `user:${admin.session.user.id}`;
-  const steps: { id: string; run(): Promise<void> }[] = [
+  const steps: { id: string; run(detail: (name: string) => void): Promise<void> }[] = [
     {
       id: "members",
       run: () =>
@@ -108,31 +113,50 @@ export async function adoptBackup(
       },
     },
     {
-      id: "catalogues",
+      id: "products",
       async run() {
         const { prepareProductCatalog } =
           await import("../data/migrateProducts");
         await prepareProductCatalog(client, database, subject, signal);
+      },
+    },
+    {
+      id: "address-book",
+      async run() {
         const { prepareAddressBook } =
           await import("../data/migrateAddressBook");
         await prepareAddressBook(client, database, subject, signal);
+      },
+    },
+    {
+      id: "tools",
+      async run() {
         const { prepareTools } = await import("../data/migrateTools");
         await prepareTools(client, database, subject, signal);
       },
     },
     {
       id: "projects",
-      async run() {
+      async run(detail) {
+        detail("master-data");
         const { prepareProjects } = await import("../data/migrateProjects");
         await prepareProjects(client, database, subject, signal);
+
+        detail("schedule");
         const { prepareProjectSchedule } =
           await import("../data/migrateProjectSchedule");
         await prepareProjectSchedule(client, database, subject, signal);
+
+        detail("remarks");
         const { prepareRemarks } = await import("../data/migrateRemarks");
         await prepareRemarks(client, database, subject, signal);
+
+        detail("delivery-notes");
         const { prepareDeliveryNotes } =
           await import("../data/migrateDeliveryNotes");
         await prepareDeliveryNotes(client, database, subject, signal);
+
+        detail("files");
         const { prepareProjectFiles } =
           await import("../data/migrateProjectFiles");
         await prepareProjectFiles(
@@ -142,39 +166,30 @@ export async function adoptBackup(
           signal,
           opened.files,
         );
+
+        detail("daily-reports");
         const { prepareDailyReports, prepareRegieReports } =
           await import("../data/migrateProjectReports");
         await prepareDailyReports(client, database, subject, signal);
+
+        detail("regie-reports");
         await prepareRegieReports(client, database, subject, signal);
       },
     },
     {
       id: "commercial",
-      async run() {
-        const { prepareArchivedOfferNumbers } =
-          await import("../data/migrateOfferNumbers");
-        await prepareArchivedOfferNumbers(client, database, opened.offerNumbers, signal);
-
-        const { prepareCommercialCases } =
+      async run(detail) {
+        const { prepareCommercialImport } =
           await import("../data/migrateCommercial");
-        await prepareCommercialCases(client, database, subject, signal);
-        const { prepareCommercialDocuments } =
-          await import("../data/migrateCommercialDocuments");
-        await prepareCommercialDocuments(
-          client,
-          database,
-          signal,
-          options.processor,
-          opened.files,
-        );
-        const { prepareIssuedInvoices } =
-          await import("../data/migrateBilling");
-        await prepareIssuedInvoices(client, database, signal);
+        await prepareCommercialImport(client, opened, subject, signal, {
+          processor: options.processor,
+          onPhase: detail,
+        });
       },
     },
     {
       id: "personal",
-      async run() {
+      async run(detail) {
         const { prepareChats } = await import("../data/migrateChats");
         await prepareChats(client, database, subject, signal);
         if (opened.history) {
@@ -194,16 +209,22 @@ export async function adoptBackup(
         const { preparePersonalHistory } =
           await import("../data/migratePersonalHistory");
         await preparePersonalHistory(client, database, subject, signal);
+
         const { prepareActivities } = await import("../data/migrateActivities");
-        await prepareActivities(client, database, subject, signal);
+        await prepareActivities(client, database, subject, signal, (phase) => {
+          detail(`activities-${phase}`);
+        });
       },
     },
   ];
   try {
     for (const [index, step] of steps.entries()) {
       admin.live();
-      options.onProgress?.({ step: step.id, done: index, total: steps.length });
-      await step.run();
+      const progress = { step: step.id, done: index, total: steps.length };
+
+      // Details describe runtime phases, not steps in the signed receipt.
+      options.onProgress?.(progress);
+      await step.run((detail) => options.onProgress?.({ ...progress, detail }));
     }
     admin.live();
     const collection = await protectedCollection(

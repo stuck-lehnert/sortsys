@@ -40,9 +40,31 @@ test("project scopes and payloads bind identity and exclude other facets and rel
 });
 test("project changes retain absent fields and submillisecond input, reject malformed dates and identities", () => {
   expect(projectChanges({ title: " Fenster " }, false)).toEqual({ title: "Fenster" });
-  expect(projectChanges({ orderReceivedAt: "2026-11-09T12:00:00.123456Z" }, false)).toEqual({ order_received_at: "2026-11-09T12:00:00.123456Z" });
-  for (const input of [{}, { title: " " }, { customerId: "-1" }, { salary: 1 }, { orderReceivedAt: "2026-11-09" }, { orderReceivedAt: "2026-02-30T12:00:00Z" }, { address: { city: "Nürnberg" } }])
+
+  const original = "2026-11-09T12:00:00.123456+01:00";
+  expect(projectChanges({ orderReceivedAt: original }, false)).toEqual({
+    order_received_at: original,
+  });
+  expect(projectChanges({ orderReceivedAt: new Date(original) }, false)).toEqual({
+    order_received_at: "2026-11-09T11:00:00.123Z",
+  });
+  expect(projectChanges({ orderReceivedAt: null }, false)).toEqual({
+    order_received_at: null,
+  });
+
+  const invalid = [
+    {},
+    { title: " " },
+    { customerId: "-1" },
+    { salary: 1 },
+    { orderReceivedAt: "2026-11-09" },
+    { orderReceivedAt: "2026-02-30T12:00:00Z" },
+    { orderReceivedAt: "2026-11-09T24:00:00Z" },
+    { address: { city: "Nürnberg" } },
+  ];
+  for (const input of invalid) {
     expect(() => projectChanges(input, false)).toThrow();
+  }
 });
 test("project search covers title and address, without hidden keys or other project data", () => {
   const project = wireProject(projectPayload(payload(), "project:34", "34"));

@@ -6,6 +6,17 @@ zusammen mit den Chiffraten gesichert. Die API greift
 über authentifizierte Verbindungen auf den Dienst zu; mehrere API-Instanzen öffnen
 keine eigenen Kopien der Datenbankdatei.
 
+`DUCKDB_QUACK_MAX_CONNECTIONS` begrenzt die Zahl der Quack-Verbindungen pro
+API-Instanz (Standard: `4`, zulässig: `1` bis `4`). Bei knappem Speicher oder
+Threadbudget kann ein kleinerer Pool sinnvoll sein. Gleichzeitige Chiffratabfragen
+warten dann bei Bedarf auf eine freie Verbindung; die Autorisierung und die
+Versionsprüfungen ändern sich nicht.
+
+Die eingebettete DuckDB-Instanz in der API nutzt einen Abfrage-Thread und zwei
+asynchrone I/O-Threads. Beide Grenzen werden vor dem Öffnen der Instanz gesetzt.
+Die Anzahl der Quack-Verbindungen begrenzt den I/O-Pool nicht. Die Einstellungen
+betreffen die API, nicht die getrennte DuckDB-Instanz des Datendienstes.
+
 Chiffrate bleiben unveränderlich über ihren Hash adressiert. Zusammengehörige
 Metadatenänderungen werden mit Versionsprüfungen atomar gespeichert. Eine
 wiederholte Anfrage mit derselben Operationskennung liefert den ursprünglichen

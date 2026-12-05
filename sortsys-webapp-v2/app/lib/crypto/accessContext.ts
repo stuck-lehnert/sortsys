@@ -4,7 +4,11 @@ import {
   type QueryInput,
   type QueryResult,
 } from "@sortsys/v2-client";
-import { createWeakPairCache, readSnapshotPages } from "@sortsys/zerotrust";
+import {
+  createWeakPairCache,
+  DEFAULT_RECOVERY_LIMITS,
+  readSnapshotPages,
+} from "@sortsys/zerotrust";
 import {
   compilePolicy,
   type CreationOrigin,
@@ -14,7 +18,7 @@ import {
   type Policy,
 } from "@sortsys/zerotrust/sortsys";
 import { required } from "../protectedResult";
-import { captureAccountScope, verifyAccountHistory } from "./session";
+import { unlockedAccount, verifyAccountHistory } from "./session";
 import { verifyPolicySnapshot } from "./policy";
 import { verifyCreatedAccess } from "./createdAccess";
 
@@ -52,9 +56,14 @@ export async function verifiedAccessContext(
   signal: AbortSignal,
   options: AccessOptions = {},
 ) {
-  const { account, live } = captureAccountScope(signal, client);
+  const account = unlockedAccount();
+  if (!account) throw new InvalidProtectedData();
+  const live = () => {
+    signal.throwIfAborted();
+    if (unlockedAccount() !== account || !client.loggedIn())
+      throw new InvalidProtectedData();
+  };
   live();
-
   // A permission change between pages invalidates the entire inventory. Only
   // repeat this read; never carry verified rows across security snapshots.
   for (let attempt = 0; ; attempt++) {
@@ -87,7 +96,7 @@ async function readAccessContext(
   client: Client,
   signal: AbortSignal,
   options: AccessOptions,
-  account: ReturnType<typeof captureAccountScope>["account"],
+  account: NonNullable<ReturnType<typeof unlockedAccount>>,
   live: () => void,
 ) {
   live();
@@ -151,6 +160,7 @@ async function readAccessContext(
       input.pages.length !== expectedPages.selections.length)
   )
     throw new InvalidProtectedData();
+
   // Zero denotes the initialized tenant before its first content activation.
   // The API pins the number to the same view as the inventory fingerprint.
   if (expectsEpoch && input.contentEpoch !== "0") revision(input.contentEpoch);
@@ -239,6 +249,7 @@ async function readAccessContext(
         const domain = entry.value;
         if (
           typeof domain.id !== "string" ||
+          domains.length >= DEFAULT_RECOVERY_LIMITS.domains ||
           returned.has(domain.id) ||
           (selected && !selected.has(domain.id)) ||
           options.includeDomains === false

@@ -1,16 +1,14 @@
 import type { Client } from "@sortsys/v2-client";
 import { readBusinessRows, type BusinessDatabase, type DuckDriver } from "./database";
 import { publicId } from "./products";
-import { copyProtectedCollection } from "./copyCollection";
-import { prepareOwnerCollections } from "./prepareCollections";
-import { protectedCollections } from "./protectedObjects";
+import { copyOwnedAreas } from "./copyCollection";
+import { required } from "./protectedObjects";
 import {
   PERSONNEL_FACETS,
   PERSONNEL_MODEL,
   personnelCollection,
   personnelPart,
 } from "./personnelData";
-import { required } from "./protectedObjects";
 
 export async function preparePersonnel(
   client: Client,
@@ -19,28 +17,22 @@ export async function preparePersonnel(
   signal: AbortSignal,
   driver?: () => Promise<DuckDriver>,
 ) {
-  const rows = await readBusinessRows(source, "users"),
-    areas = rows.flatMap((row) =>
-      PERSONNEL_FACETS.map((facet) =>
-        personnelCollection(publicId(row.values.id), facet),
-      ),
-    );
-  await prepareOwnerCollections(client, subject, areas, signal);
-  const open = await protectedCollections(client, signal);
-  for (const row of rows)
-    for (const facet of PERSONNEL_FACETS) {
-      const area = personnelCollection(publicId(row.values.id), facet),
-        value = personnelPart(row, facet);
-      await copyProtectedCollection(
-        client,
+  const rows = await readBusinessRows(source, "users");
+  const copies = rows.flatMap((row) => {
+    const userId = publicId(row.values.id);
+
+    return PERSONNEL_FACETS.map((facet) => {
+      const area = personnelCollection(userId, facet);
+      return {
         area,
-        [{ id: area.prefix, value }],
-        (value, id) => PERSONNEL_MODEL.decode(value, id, area),
-        signal,
-        false,
-        open,
-      );
-    }
+        rows: [{ id: area.prefix, value: personnelPart(row, facet) }],
+        validate: (value: unknown, id: string) => PERSONNEL_MODEL.decode(value, id, area),
+      };
+    });
+  });
+
+  await copyOwnedAreas(client, subject, copies, signal);
+
   const account = await required(
     client.query("auth.sessionInfo", undefined, { strategy: "network-only" }),
   );

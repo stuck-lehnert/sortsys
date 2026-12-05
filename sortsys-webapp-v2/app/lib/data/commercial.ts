@@ -3,6 +3,7 @@ import {
   type QueryResult,
   RpcClientError,
 } from "@sortsys/v2-client";
+import { pendingReads } from "@sortsys/zerotrust";
 import {
   bytes,
   digest,
@@ -22,6 +23,7 @@ import {
   phaseHasPrices,
 } from "@sortsys/gaeb";
 import { uiText } from "../i18n";
+import { substringPattern } from "../search/substringPattern";
 import {
   addressId,
   addressText,
@@ -92,6 +94,7 @@ import {
   joinCommercialFacets,
   splitCommercialRows,
   wireCommercialCase,
+  wireCommercialEvents,
   wireCommercialInvoice,
 } from "./commercialData";
 import { createResourceAreas } from "./createProjectArea";
@@ -109,11 +112,11 @@ import {
 } from "./protectedObjects";
 import { createBusinessRow as row, type BusinessRow } from "./rowCodec";
 import { mapConcurrent } from "./runtime/concurrentReads";
-import { pendingReads } from "@sortsys/zerotrust";
 import { listenDataChanges } from "./runtime/changes";
 import { commercialRequest, workflowReceiptRequest } from "./commercialModel";
 import { acquireDataRuntime } from "./runtime/session";
 import type { DataRequest, DataView, PreparedData } from "./runtime/runtime";
+import { timestampMicros } from "./timestamps";
 import {
   caseGuards,
   type CasePart,
@@ -134,6 +137,29 @@ type DocumentContent = Awaited<ReturnType<DocumentStore["load"]>>;
 type Projects = ReturnType<
   (typeof import("./projects"))["createProtectedProjects"]
 >;
+
+function newestCases<T>(
+  rows: T[],
+  identify: (row: T) => { id: string; createdAt: string },
+): T[] {
+  return rows
+    .map((row) => {
+      const { id, createdAt } = identify(row);
+      return {
+        row,
+        created: timestampMicros(createdAt),
+        id: BigInt(addressId(id)),
+      };
+    })
+    .sort((left, right) => {
+      if (left.created !== right.created) {
+        return left.created > right.created ? -1 : 1;
+      }
+      return left.id === right.id ? 0 : left.id > right.id ? -1 : 1;
+    })
+    .map(({ row }) => row);
+}
+
 function select(domain: string): Collection | null {
   const part = commercialDomain(domain);
   if (part) return commercialCollection(part.id, part.facet);
@@ -280,7 +306,7 @@ export function createProtectedCommercial(
     view: DataView,
     requests: readonly DataRequest<CommercialPayload>[],
     visible: ReadonlySet<string>,
-  ): QueryResult<"commercial.cases.headers"> {
+  ) {
     return requests.flatMap((request) => {
       const id = commercialDomain(request.area.domain)!.id;
       const header = snapshot(view, id, [request], visible, true);
@@ -294,6 +320,7 @@ export function createProtectedCommercial(
           projectId: value.projectId,
           kind: value.kind,
           status: value.status,
+          createdAt: value.createdAt,
         },
       ];
     });
@@ -309,7 +336,12 @@ export function createProtectedCommercial(
       collections,
     );
     live();
-    return values.filter((value) => matchesListScope(value, filter));
+
+    const matching = values.filter((value) => matchesListScope(value, filter));
+    const ordered =
+      filter.projectId == null ? matching : newestCases(matching, (row) => row);
+
+    return ordered.map(({ createdAt: _, ...header }) => header);
   }
   async function list(filter: ListScope) {
     const { selected, visible, collections } = await inventory();
@@ -2705,50 +2737,39 @@ export function createProtectedCommercial(
           }
         }
         const rows = (await listView({ ...data, overview })).filter(
-          ({ current }) => matchesListScope(current, data) &&
+          ({ current }) =>
+            matchesListScope(current, data) &&
             (data.status == null || current.status === data.status),
         );
-        const search =
-          (data.search as string | undefined)?.trim().toLocaleLowerCase() ?? "";
-
-        // A customer-name search considers matching-scope cases on all pages.
-        // Browsing without search needs names only for the returned page.
-        const searchNames = search ? await listCustomerNames(rows) : undefined;
-        const matching = searchNames ? rows.filter(({ current, basis }) => {
-          const id = visibleCustomerId(current.customerId, basis.visible);
-          const name = id ? searchNames.get(id) : undefined;
-          return [current.title, current.reference, name].some((text) =>
-            text?.toLocaleLowerCase().includes(search),
-          );
-        }) : rows;
-
-        const ordered = matching
-          .sort(({ current: left }, { current: right }) => {
-            const dateOrder =
-              Date.parse(right.createdAt) - Date.parse(left.createdAt);
-            if (dateOrder !== 0) {
-              return dateOrder;
-            }
-            const leftId = BigInt(addressId(left.id));
-            const rightId = BigInt(addressId(right.id));
-            if (leftId > rightId) {
-              return -1;
-            }
-            if (leftId < rightId) {
-              return 1;
-            }
-            return 0;
+        const matchesSearch = substringPattern(
+          data.search as string | null | undefined,
+        );
+        // Names participate in text matching, so an active search must still
+        // consider customers linked to matching-scope rows beyond this page.
+        let searchNames:
+          | Awaited<ReturnType<typeof listCustomerNames>>
+          | undefined;
+        let matching = rows;
+        if (matchesSearch) {
+          const names = await listCustomerNames(rows);
+          searchNames = names;
+          matching = rows.filter(({ current, basis }) => {
+            const { title, reference, customerId } = current;
+            const visibleId = visibleCustomerId(customerId, basis.visible);
+            const name = visibleId ? names.get(visibleId) : null;
+            return [title, reference, name].some(
+              (text) => text != null && matchesSearch(text),
+            );
           });
+        }
+
+        const ordered = newestCases(matching, ({ current }) => current);
         const offset = Number((data.offset as bigint | undefined) ?? 0n);
-        let limit = (data.limit as bigint | undefined) ?? 100n;
-        if (limit < 1n) {
-          limit = 1n;
-        }
-        const maximum = BigInt(COMMERCIAL_PAGE_LIMIT);
-        if (limit > maximum) {
-          limit = maximum;
-        }
-        const page = ordered.slice(offset, offset + Number(limit));
+        const requested = Number((data.limit as bigint | undefined) ?? 100n);
+        const limit = Math.min(COMMERCIAL_PAGE_LIMIT, Math.max(1, requested));
+        // Browse and sort using case metadata. Open related display records
+        // and native documents only for the cases on the requested page.
+        const page = ordered.slice(offset, offset + limit);
         live();
 
         // One case fits in a scoped access snapshot. Keep sharing a single
@@ -2868,28 +2889,10 @@ export function createProtectedCommercial(
             Date.parse(a.createdAt) - Date.parse(b.createdAt) ||
             a.id.localeCompare(b.id),
         );
-      const events = values
-        .filter((row) => row.table === "commercial_case_events")
-        .map((row) => ({
-          id: publicId(row.values.id),
-          action: row.values.action as string,
-          previousStatus: row.values.previous_status as string | null,
-          status: row.values.status as string,
-          createdAt: row.values.created_at as string,
-          actor: "",
-          actorId: row.values.created_by_user_id == null
-            ? undefined
-            : publicId(row.values.created_by_user_id),
-        }))
-        .sort(
-          (a, b) =>
-            Date.parse(a.createdAt) - Date.parse(b.createdAt) ||
-            a.id.localeCompare(b.id),
-        );
       return {
         case: current,
         documents,
-        events,
+        events: wireCommercialEvents(values),
         invoice: wireCommercialInvoice(values),
         canManage: basis.parts.get("master-data")!.canUpdate,
         canRetire:

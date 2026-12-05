@@ -5,6 +5,9 @@ speichern im Browser. Die Werkzeugverwaltung verwendet diese Profile für die
 Personenauswahl und Namensanzeigen. Namen und Suchbegriffe gehen dabei nicht an
 die bisherigen `users`-Endpunkte der API.
 
+Die Suche berücksichtigt wie bisher Vorname, Nachname, Anmeldename, E-Mail und
+Telefonnummer. Die Vertragsart wird angezeigt, ist aber kein Suchfeld.
+
 Für jede Person gibt es drei getrennt verschlüsselte Bereiche:
 
 | Bereich         | Inhalt                                                                      |

@@ -129,9 +129,14 @@ export async function provisionOwnedCollections(
   const definitions: DomainDefinition[] = [];
   let effective = permissions;
   if (options.includeCreationGrants) {
-    const verified = await verifiedAccessContext(client, signal, { includeDomains: false });
+    const verified = await verifiedAccessContext(client, signal, {
+      includeDomains: false,
+    });
     live();
-    if (verified.rootPolicySignature !== policy.signature || verified.subject !== subject)
+    if (
+      verified.rootPolicySignature !== policy.signature ||
+      verified.subject !== subject
+    )
       throw new InvalidProtectedData();
     effective = verified.permissions;
   }
@@ -157,7 +162,10 @@ export async function provisionOwnedCollections(
         encryptionKey: history.current.recoveryEncryptionKey,
         signingKey: history.current.recoverySigningKey,
       },
-      readers: [{ subject, identity: reader }, ...deliveryReaders(c, () => [subject])],
+      readers: [
+        { subject, identity: reader },
+        ...deliveryReaders(c, () => [subject]),
+      ],
     });
 
     definitions.push(made.definition);

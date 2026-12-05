@@ -82,6 +82,11 @@ haben. Sie stellt keine zusätzliche Anmeldemöglichkeit bereit.
 
 ## Grenzen und technische Prüfung
 
+Für die erste Zero-Trust-Auslieferung ist die PostgreSQL-Sicherung aus dem
+Master-Stand das zu unterstützende Altformat. Frühere Zero-Trust-Entwurfsstände
+benötigen keinen Importpfad. Laufende Importe und Wiederherstellungen innerhalb
+des ausgelieferten Formats müssen weiterhin sicher fortgesetzt werden können.
+
 Lesbar sind textuelle PostgreSQL-Sicherungen mit `COPY`-Datensätzen, auch
 Gzip-komprimiert. Binäre `PGDMP`-Archive und nicht unterstützte ältere
 Schemastände werden abgewiesen. Unbekannte Geschäftsfelder werden nicht

@@ -1,7 +1,8 @@
 import type { Client } from "@sortsys/v2-client";
 import { InvalidProtectedData } from "@sortsys/zerotrust/sortsys";
+import { groupBy } from "../groupBy";
 import { readBusinessRows, type BusinessDatabase } from "./database";
-import { copyProtectedCollection } from "./copyCollection";
+import { copyProtectedAreas } from "./copyCollection";
 import { prepareOwnerCollections } from "./prepareCollections";
 import { publicId } from "./products";
 import {
@@ -37,37 +38,32 @@ export async function prepareDeliveryNotes(
     [...records, ...specials].some((row) => !noteIds.has(row.values.note_id))
   )
     throw new InvalidProtectedData();
-  await prepareOwnerCollections(
-    client,
-    subject,
-    projects.flatMap((project) => [
-      deliveryCollection(publicId(project.values.id)),
-      deliveryCollection(publicId(project.values.id), true),
-    ]),
-    signal,
-  );
-  await adoptDeliveryNumbers(client, notes, signal);
-  for (const project of projects) {
+
+  const notesByProject = groupBy(notes, ({ values }) => values.project_id);
+  const recordsByNote = groupBy(records, ({ values }) => values.note_id);
+  const specialsByNote = groupBy(specials, ({ values }) => values.note_id);
+
+  // Verify both areas even for projects with no delivery notes.
+  const areas = projects.flatMap((project) => {
     signal.throwIfAborted();
-    const projectId = publicId(project.values.id),
-      quantity = deliveryCollection(projectId),
-      pricing = deliveryCollection(projectId, true);
-    const selected = notes.filter(
-        (note) => note.values.project_id === project.values.id,
-      ),
-      copies: { id: string; value: DeliveryPayload }[] = [],
-      prices: { id: string; value: DeliveryPrices }[] = [];
+
+    const projectId = publicId(project.values.id);
+    const quantity = deliveryCollection(projectId);
+    const pricing = deliveryCollection(projectId, true);
+    const selected = notesByProject.get(project.values.id) ?? [];
+    const copies: { id: string; value: DeliveryPayload }[] = [];
+    const prices: { id: string; value: DeliveryPrices }[] = [];
+
     for (const note of selected) {
-      const id = publicId(note.values.id),
-        lines = specials.filter((row) => row.values.note_id === note.values.id);
+      const id = publicId(note.values.id);
+      const lines = specialsByNote.get(note.values.id) ?? [];
+
       copies.push({
         id: quantity.prefix + id,
         value: {
           format: "sortsys-delivery-note-v1",
           note,
-          records: records.filter(
-            (row) => row.values.note_id === note.values.id,
-          ),
+          records: recordsByNote.get(note.values.id) ?? [],
           specialRecords: lines.map((row) => ({
             ...row,
             values: { ...row.values, price_per_unit: null },
@@ -87,19 +83,29 @@ export async function prepareDeliveryNotes(
         },
       });
     }
-    await copyProtectedCollection(
-      client,
-      quantity,
-      copies,
-      (value, object) => deliveryPayload(value, object, projectId),
-      signal,
-    );
-    await copyProtectedCollection(
-      client,
-      pricing,
-      prices,
-      (value, object) => deliveryPrices(value, object, projectId),
-      signal,
-    );
-  }
+
+    return [
+      {
+        area: quantity,
+        rows: copies,
+        validate: (value: unknown, object: string) =>
+          deliveryPayload(value, object, projectId),
+      },
+      {
+        area: pricing,
+        rows: prices,
+        validate: (value: unknown, object: string) =>
+          deliveryPrices(value, object, projectId),
+      },
+    ];
+  });
+
+  await prepareOwnerCollections(
+    client,
+    subject,
+    areas.map(({ area }) => area),
+    signal,
+  );
+  await adoptDeliveryNumbers(client, notes, signal);
+  await copyProtectedAreas(client, areas, signal);
 }

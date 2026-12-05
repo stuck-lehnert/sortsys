@@ -1,4 +1,4 @@
-//! Bind legacy relationship proofs without publishing a new object revision.
+//! Review relationships for an exact packet without publishing a new revision.
 
 use std::collections::BTreeSet;
 
@@ -33,7 +33,7 @@ pub(super) async fn reviewed_attestation(
         .await?;
     if proof
         .as_ref()
-        .is_some_and(|saved| saved.reference.as_deref() != Some(reference))
+        .is_some_and(|saved| !saved.applies_to(reference))
     {
         return Err(conflict());
     }
@@ -177,9 +177,11 @@ async fn stage(
     let applicable = saved
         .as_ref()
         .filter(|proof| proof.applies_to(&object.reference));
-    if let Some(proof) = applicable
-        && !requires_binding(proof, address, &statement, &object.reference)?
-    {
+    if let Some(proof) = applicable {
+        if !proof.acknowledges(address, &object.reference, &statement)? {
+            return Err(conflict());
+        }
+
         return Ok(());
     }
 
@@ -197,14 +199,14 @@ async fn stage(
         return Ok(());
     }
 
-    if !sealed_view && saved.is_some() && applicable.is_none() {
+    if !sealed_view && saved.is_some() {
         return Err(conflict());
     }
 
     retirement::check_publication(&mut context.transaction, Some(&proof.links)).await?;
     let attestation = Attestation {
         packet_hash,
-        reference: Some(object.reference),
+        reference: object.reference,
         links: proof.links.clone(),
     };
 
@@ -217,19 +219,6 @@ async fn stage(
     }
 
     context.transaction.put(record, &attestation).await
-}
-
-fn requires_binding(
-    saved: &Attestation,
-    address: &LinkAddress<'_>,
-    statement: &[u8],
-    reference: &str,
-) -> RpcResult<bool> {
-    if !saved.acknowledges(address, reference, statement)? {
-        return Err(conflict());
-    }
-
-    Ok(saved.reference.is_none())
 }
 
 #[cfg(test)]
@@ -250,39 +239,18 @@ mod tests {
     use ml_dsa::{Keypair, MlDsa87, Signer, SigningKey};
 
     #[test]
-    fn reviewed_statement_binds_unmodified_legacy_proof_only_once() {
+    fn review_signature_binds_the_statement_and_ciphertext_reference() {
         let domain = "project:3:billing";
         let object = "immutable:project:3:billing:financial-invoice:4";
         let address = LinkAddress::at(domain, object).unwrap();
-        let mut saved = Attestation {
-            packet_hash: "original-packet".into(),
-            reference: None,
-            links: CommercialLinks::Financial(FinancialLink {
-                financial_case: Some("7".into()),
-                signature: "author-signature".into(),
-            }),
-        };
-        let reference = "23".repeat(32);
-        let (_, statement) = saved.links.statement(&address, &saved.packet_hash).unwrap();
-        let (_, changed) = saved.links.statement(&address, "different-packet").unwrap();
-        let no_links = CommercialLinks::Financial(FinancialLink {
-            financial_case: None,
-            signature: String::new(),
-        });
-        let (_, without_case) = no_links.statement(&address, &saved.packet_hash).unwrap();
-
-        assert!(requires_binding(&saved, &address, &statement, &reference).unwrap());
-        assert!(requires_binding(&saved, &address, &changed, &reference).is_err());
-        assert!(requires_binding(&saved, &address, &without_case, &reference).is_err());
-        saved.reference = Some(reference.clone());
-        assert!(!requires_binding(&saved, &address, &statement, &reference).unwrap());
-        assert!(requires_binding(&saved, &address, &statement, &"32".repeat(32)).is_err());
-
         let mut proof = RelationshipProof {
             domain: domain.into(),
             object: object.into(),
-            reference,
-            links: saved.links,
+            reference: "23".repeat(32),
+            links: CommercialLinks::Financial(FinancialLink {
+                financial_case: Some("7".into()),
+                signature: String::new(),
+            }),
         };
         let authority = SigningKey::<MlDsa87>::from_seed(&[81; 32].into());
         let public = authority.verifying_key().encode();
@@ -292,7 +260,7 @@ mod tests {
         assert!(verify(&public, &signature, &statement).is_err());
 
         proof.reference = "32".repeat(32);
-        let changed_review = proof.frame("legacy-tenant", &statement);
+        let changed_review = proof.frame("tenant", &statement);
         assert!(verify(&public, &signature, &changed_review).is_err());
     }
 }

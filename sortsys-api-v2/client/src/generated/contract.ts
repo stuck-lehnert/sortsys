@@ -803,6 +803,7 @@ export type MutationInputs = {
   "zerotrust.keys.grant": { domain: string, generation: string, envelope: SealedBox, keyAuthority?: KeyAuthority<Facet>, };
   "zerotrust.llm.open": { kind: LiveKind, chatId: Id | null, queries: Array<string>, mutations: Array<string>, documents?: boolean, ownAssignments?: boolean, };
   "zerotrust.members.create": { tenant: string, generation: string, author: string, id: string, username: string, source?: InitialMemberState, proof: string, };
+  "zerotrust.members.reserveInitial": { members: Array<MemberCreation>, };
   "zerotrust.objects.batch": { objects: Array<SaveInput>, heads?: Array<DomainHead>, documents?: Array<DocumentHead>, liveCheckpoints?: Array<LiveCheckpoint>, member?: MemberChange, policy?: SignedPolicy, };
   "zerotrust.objects.commit": { parts: Array<string>, heads: Array<DomainHead>, liveCheckpoints?: Array<LiveCheckpoint>, member?: MemberChange, policy?: SignedPolicy, };
   "zerotrust.objects.save": { domain: string, messageId: string, envelope: EncryptedObject<Facet>, references?: StockReferences, commercialLinks?: CommercialLinks, migrationOrigin?: MigrationOrigin, resourceAccess?: ResourceAccessState, recipientKey?: RecipientKey, planningTitle?: Publication, toolRate?: ToolRateReference, };
@@ -1020,6 +1021,7 @@ export type MutationOutputs = {
   "zerotrust.keys.grant": { success: true, };
   "zerotrust.llm.open": { ticket: string, subject: string, generation: string, };
   "zerotrust.members.create": { success: true, };
+  "zerotrust.members.reserveInitial": { success: true, };
   "zerotrust.objects.batch": { success: boolean, heads: Array<DomainHead>, };
   "zerotrust.objects.commit": { success: boolean, heads: Array<DomainHead>, };
   "zerotrust.objects.save": { success: true, };
@@ -1396,6 +1398,7 @@ const mutationProcedures = new Set<string>([
   "zerotrust.keys.grant",
   "zerotrust.llm.open",
   "zerotrust.members.create",
+  "zerotrust.members.reserveInitial",
   "zerotrust.objects.batch",
   "zerotrust.objects.commit",
   "zerotrust.objects.save",

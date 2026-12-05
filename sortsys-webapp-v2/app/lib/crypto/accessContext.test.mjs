@@ -82,6 +82,29 @@ function unchanged(head) {
   return { ...head, unchanged: true, domains: [], origins: [], after: null };
 }
 
+test("access snapshots carry the content epoch only when requested", async () => {
+  const fixture = await inventory();
+  let epoch = "0";
+  fixture.changeHead((head, input) =>
+    input.includeContentEpoch ? { ...head, contentEpoch: epoch } : head,
+  );
+
+  const read = () => verifiedAccessContext(fixture.client, signal(), {
+    includeContentEpoch: true,
+  });
+  expect((await read()).contentEpoch).toBe("0");
+
+  epoch = "9007199254740993";
+  expect((await read()).contentEpoch).toBe(epoch);
+  expect((await verifiedAccessContext(fixture.client, signal())).contentEpoch)
+    .toBeUndefined();
+
+  for (const invalidEpoch of [undefined, "01", "-1", "9223372036854775808"]) {
+    epoch = invalidEpoch;
+    await expect(read()).rejects.toThrow();
+  }
+});
+
 test("a fresh unchanged response reuses only verified metadata and keeps returned arrays independent", async () => {
   const fixture = await inventory();
   const first = await verifiedAccessContext(fixture.client, signal());

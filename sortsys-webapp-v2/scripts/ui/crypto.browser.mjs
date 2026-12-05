@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { chromium } from "playwright";
 import ExcelJS from "exceljs";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createFixtureServer } from "./browser-support.mjs";
 
 let browser, server;
@@ -132,7 +134,11 @@ test("backup history selection requires an explicit source organization and clea
   }
 });
 
-test("switching the SQL backup clears the previous attachment directory and history", async () => {
+test("switching the SQL backup clears the previous attachment directory and history", async (testContext) => {
+  const attachmentDirectory = await mkdtemp(join(tmpdir(), "sortsys-backup-"));
+  testContext.after(() => rm(attachmentDirectory, { recursive: true }));
+  await writeFile(join(attachmentDirectory, "original.txt"), "first backup");
+
   const { context, page } = await open();
   try {
     await page.evaluate(() => window.cryptoFixture.showBackupSelection());
@@ -151,25 +157,28 @@ test("switching the SQL backup clears the previous attachment directory and hist
       mimeType: "application/sql",
       buffer: Buffer.from(files.sql),
     });
-    // The local parser must finish before the directory and history inputs mount.
-    await directory.waitFor({ timeout: inspectionTimeout });
-    await directory.evaluate((input) => {
-      const transfer = new DataTransfer();
-      transfer.items.add(new File(["first backup"], "original.txt"));
-      input.files = transfer.files;
-      input.dispatchEvent(new Event("change", { bubbles: true }));
+    await directory.setInputFiles(attachmentDirectory, {
+      timeout: inspectionTimeout,
     });
-    await page
-      .getByLabel("Einleseverlauf aus Verwaltungsdatenbank (optional)", { exact: true })
-      .setInputFiles({
-        name: "administration.sql",
-        mimeType: "application/sql",
-        buffer: Buffer.from(files.history),
-      });
+    await selected
+      .filter({ hasText: '"attachmentCount":1' })
+      .waitFor({ timeout: inspectionTimeout });
+
+    const history = page.getByLabel(
+      "Einleseverlauf aus Verwaltungsdatenbank (optional)",
+      { exact: true },
+    );
+    await history.setInputFiles({
+      name: "administration.sql",
+      mimeType: "application/sql",
+      buffer: Buffer.from(files.history),
+    });
     await page
       .getByRole("combobox", { name: "Bisherige Organisation im Einleseverlauf" })
       .selectOption("old-tenant", { timeout: inspectionTimeout });
-    await selected.filter({ hasText: '"historyTenant":"old-tenant"' }).waitFor();
+    await selected
+      .filter({ hasText: '"historyTenant":"old-tenant"' })
+      .waitFor({ timeout: inspectionTimeout });
     assert.equal(JSON.parse(await selected.textContent()).attachmentCount, 1);
 
     await sql.setInputFiles({
@@ -177,11 +186,15 @@ test("switching the SQL backup clears the previous attachment directory and hist
       mimeType: "application/sql",
       buffer: Buffer.from(files.replacement),
     });
-    await selected.filter({ hasText: '"username":"replacement"' }).waitFor();
+    await selected
+      .filter({ hasText: '"username":"replacement"' })
+      .waitFor({ timeout: inspectionTimeout });
     const replacement = JSON.parse(await selected.textContent());
 
     assert.equal(replacement.attachmentCount, 0, "old directory must be discarded");
     assert.equal(replacement.historyTenant, null);
+    assert.equal(await directory.inputValue(), "");
+    assert.equal(await history.inputValue(), "");
   } finally {
     await context.close();
   }
@@ -973,7 +986,9 @@ for (const mode of ["material", "hours", "both", "hiddenrefs"])
           .waitFor();
       }
       if (mode !== "hours") {
-        await page.locator('[name="specialRecord:5:amount"]').waitFor();
+        await page.waitForFunction(() =>
+          document.querySelector('[name="specialRecord:5:amount"]')?.value === "1.125",
+        );
         await summary.fill("Zusätzliche Abdichtung");
       }
       if (mode !== "material") {
@@ -1037,6 +1052,9 @@ test("the actual regie creation form retains its operation ID when retrying a fa
     await page
       .getByRole("button", { name: "Sonderposten", exact: true })
       .click();
+    await page.waitForFunction(() =>
+      document.activeElement?.matches('input[name^="specialRecord:"][name$=":name"]'),
+    );
     await page.getByRole("textbox", { name: /^Bezeichnung/ }).fill("Transport");
     await page.getByRole("textbox", { name: /^Einheit/ }).fill("Stk");
     await page
@@ -3657,6 +3675,7 @@ for (const discard of [false, true])
       });
       await waitForClosedListboxes(page);
       await revealField(page, person);
+      await person.click();
       await person.fill("Anna");
       await page
         .getByRole("option", {
@@ -3723,6 +3742,7 @@ for (const discard of [false, true])
           ),
       );
       await revealField(page, person);
+      await person.click();
       await person.fill("Max");
       await page
         .getByRole("option", { name: "Max Muster (max.muster)", exact: true })

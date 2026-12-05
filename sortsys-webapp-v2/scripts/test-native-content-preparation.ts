@@ -11,13 +11,13 @@ import {
   documentHead,
   documentHeadHash,
   encryptedObject,
+  objectPacketHash,
   randomSecret,
   signContentEpoch,
   signContentReview,
   signPolicy,
   sized,
   verifyPolicy,
-  objectPacketHash,
 } from "@sortsys/zerotrust/sortsys";
 import { trustedHistory } from "../app/lib/crypto/session";
 import { changeAreaActionAccesses } from "../app/lib/crypto/permissions";
@@ -26,7 +26,7 @@ import { openAuthority } from "../app/lib/crypto/setup";
 import type { createBusinessClient } from "../app/lib/data/businessClient";
 import { commercialCollection } from "../app/lib/data/commercialAreas";
 import { invoiceBillingObject } from "../app/lib/data/commercialBillingData";
-import { commercialFacetPayload } from "../app/lib/data/commercialData";
+import { reviewCommercialLinks } from "../app/lib/data/commercialCaseLinks";
 import { commercialDocumentStore } from "../app/lib/data/commercialDocumentContent";
 import type { EncryptedChange } from "../app/lib/data/events";
 import { openDocumentMessages } from "../app/lib/data/documentMessages";
@@ -44,7 +44,6 @@ import {
 } from "../app/lib/data/projectScheduleData";
 import {
   protectedCollection,
-  protectedReadView,
   required,
 } from "../app/lib/data/protectedObjects";
 import {
@@ -56,6 +55,7 @@ import {
 import { RestoreProjectFileConflict } from "../app/lib/backups/projectFileReview";
 import { tenantSetupRequest } from "../app/lib/crypto/tenantSetup";
 import { adoptGaebOrder } from "./lib/adoptGaebOrder";
+import { changeStoredCaseTitle, preparedReadView } from "./lib/commercialRestoreFixture";
 import { gaebWorkflowXml } from "./test-live-gaeb-workflows";
 import {
   checkGaebReplayAfterRestore,
@@ -219,6 +219,19 @@ async function checkAttachmentReview(
   );
 }
 
+export async function exerciseProjectFileReview(
+  owner: Client,
+  peer: ReturnType<typeof createBusinessClient>,
+  operator: Client,
+  tenant: string,
+) {
+  const { id: project } = await required(
+    owner.mutate("projects.create", { title: "Baustelle mit gesichertem Foto" }),
+  );
+  const photo = await uploadRestorePhoto(owner, peer, project);
+  await checkAttachmentReview(owner, peer, operator, tenant, project, photo);
+}
+
 type AdoptedGaebOrder = Awaited<ReturnType<typeof adoptGaebOrder>>;
 
 async function createConfirmation(
@@ -239,35 +252,6 @@ async function createConfirmation(
     }),
   );
   return { target: { caseId, id: confirmation.id }, draft };
-}
-
-async function changeStoredCaseTitle(
-  owner: Client,
-  id: string,
-  previous: string,
-  next: string,
-) {
-  const area = commercialCollection(id, "master-data");
-  const key = `${area.prefix}case`;
-  const collection = await protectedCollection(
-    owner,
-    area,
-    new AbortController().signal,
-  );
-  try {
-    const [saved] = await collection.read(key);
-    assert.ok(saved);
-    const value = commercialFacetPayload(saved.value, id, "master-data");
-    const row = value.rows.find((entry) => entry.table === "commercial_cases");
-    assert.ok(row);
-    assert.equal(row.values.title, previous);
-    row.values.title = next;
-    await collection.write([
-      await collection.packet(key, value, saved.envelope),
-    ]);
-  } finally {
-    collection.close();
-  }
 }
 
 function prepareConfirmation(
@@ -620,7 +604,7 @@ async function rejectInvoiceWithoutContract(
   }
 }
 
-async function checkPlanningReview(
+export async function checkPlanningReview(
   tenant: string,
   owner: Client,
   peer: Client,
@@ -694,32 +678,7 @@ async function checkPlanningReview(
   const report = await inspectSnapshot();
   assert.equal(report.missingPlanningReferences, 0);
   assert.equal(report.uncheckedPlanningReferences, 0);
-}
-
-async function preparedReadView(
-  client: Client,
-  view: Parameters<typeof inspectPreparedContent>[1],
-  signal: AbortSignal,
-) {
-  const { operation, approval } = view;
-  const { domains, stamp } = await required(client.query(
-    "zerotrust.content.inspect",
-    { operation, approval, start: true },
-    { strategy: "network-only" },
-  ));
-  return protectedReadView(client, signal, {
-    view: { operation, approval },
-    domains,
-    async pages(pages) {
-      const result = await required(client.query(
-        "zerotrust.content.inspect",
-        { operation, approval, pages },
-        { strategy: "network-only" },
-      ));
-      assert.equal(result.stamp, stamp);
-      return result.pages;
-    },
-  });
+  console.log("Restore review rejects duplicate planning rows and checks retired areas");
 }
 
 async function rejectSnapshotWithoutLockedCase(
@@ -808,9 +767,19 @@ async function holdEditorPackets(
     document: file,
     facet: "attachment",
   } as const;
-  const old = await openDocumentMessages(client, room, signal);
-  await old.post("update", { text: "Vor dem Sicherungsstand aufgenommen" });
-  await old.post("presence", { name: "Alter Editor" });
+  const writer = await openDocumentMessages(client, room, signal);
+  const contentBeforeRestore = writer.content;
+  let original: Awaited<ReturnType<typeof writer.read>>;
+  try {
+    await writer.post("update", { text: "Vor dem Sicherungsstand aufgenommen" });
+    await writer.post("presence", { name: "Alter Editor" });
+    original = await writer.read();
+  } finally {
+    writer.close();
+  }
+
+  assert.equal(original.after, "1");
+  assert.equal(original.presence.length, 1);
   const target = await objectPacketHash(
     encryptedObject(
       await required(
@@ -822,9 +791,6 @@ async function holdEditorPackets(
       ),
     ),
   );
-  const original = await old.read();
-  assert.equal(original.after, "1");
-  assert.equal(original.presence.length, 1);
   const receipt = await prepareLivePublication(
     client,
     room,
@@ -834,6 +800,7 @@ async function holdEditorPackets(
     { sequence: original.after },
   );
   assert.ok(receipt);
+  const { checkpoint } = receipt;
 
   type PostedMessage = MutateInput<"zerotrust.documents.messages.post">;
   const held: PostedMessage[] = [];
@@ -852,7 +819,10 @@ async function holdEditorPackets(
   await queued.post("presence", { name: "Verspätete Anwesenheit" });
   queued.close();
 
-  return async (content: string) => {
+  async function check(
+    old: Awaited<ReturnType<typeof openDocumentMessages>>,
+    content: string,
+  ) {
     try {
       for (const packet of held) {
         for (const submitted of [packet, { ...packet, content }]) {
@@ -868,7 +838,7 @@ async function holdEditorPackets(
       await assert.rejects(() => old.read(), { code: "CONFLICT" });
       const [, staleReceipt] = await client.mutate("zerotrust.objects.batch", {
         objects: [],
-        liveCheckpoints: [receipt.checkpoint],
+        liveCheckpoints: [checkpoint],
       });
       assert.ok(staleReceipt instanceof RpcClientError);
       assert.equal(staleReceipt.code, "CONFLICT");
@@ -916,6 +886,21 @@ async function holdEditorPackets(
     } finally {
       old.close();
     }
+  }
+
+  return async function holdThroughActivation() {
+    // The CLI uses one unlocked account at a time. The employee's return
+    // switches accounts, so open the editor again in the unchanged epoch.
+    const old = await openDocumentMessages(client, room, signal);
+    try {
+      assert.equal(old.content, contentBeforeRestore);
+      assert.equal((await old.read()).after, original.after);
+    } catch (error) {
+      old.close();
+      throw error;
+    }
+
+    return (content: string) => check(old, content);
   };
 }
 
@@ -1149,6 +1134,8 @@ export async function exerciseContentPreparation(
       contactId: contact.id,
     }),
   );
+  console.log("Restore fixture: source project and contact created");
+
   const replaceBooking = await prepareToolBookingRestore(
     owner,
     peer,
@@ -1159,7 +1146,9 @@ export async function exerciseContentPreparation(
       tenant,
     },
   );
-  const checkEditors = await holdEditorPackets(peer, project.id);
+  console.log("Restore fixture: source tool booking and member access prepared");
+
+  const holdEditorThroughActivation = await holdEditorPackets(peer, project.id);
   const photoId = await uploadRestorePhoto(owner, peer, project.id);
   const material = await prepareMaterialRestore(owner, project.id);
   const print = await preparePrintFilesForRestore(
@@ -1167,6 +1156,8 @@ export async function exerciseContentPreparation(
     photoBytes,
     thumbnailBytes,
   );
+  console.log("Restore fixture: source editor, photo, material and print data prepared");
+
   const contract = await adoptGaebOrder(owner, project.id, originalOrderTitle);
   const finalizeConfirmation = prepareConfirmation(owner, contract);
   const ownerSession = await required(
@@ -1202,7 +1193,19 @@ export async function exerciseContentPreparation(
   } finally {
     originalProject.close();
   }
+  console.log("Restore fixture: source GAEB contract and assignment prepared");
+
   const replay = await prepareGaebReplay(owner);
+  // Keep the accepted order unchanged but capture its case packet as written
+  // by an older client that did not include a separate relationship proof.
+  await changeStoredCaseTitle(
+    owner,
+    contract.caseId,
+    originalOrderTitle,
+    originalOrderTitle,
+    true,
+  );
+  console.log("Restore fixture: exporting encrypted source snapshot");
   const snapshot = await required(
     (await openOperator()).mutate("admin.storage.snapshots.create", {
       tenant,
@@ -1210,13 +1213,18 @@ export async function exerciseContentPreparation(
     }),
   );
   assert.ok(snapshot.bytes);
+  console.log("Restore fixture: encrypted source snapshot exported");
+
+  const booking = await replaceBooking();
+  const checkEditors = await holdEditorThroughActivation();
+  console.log("Restore fixture: member returned the original booking after backup");
+
   await required(owner.mutate("projects.files.delete", {
     projectId: project.id,
     fileId: photoId,
   }));
   await print.replace();
   await material.replace();
-  const booking = await replaceBooking();
   const confirmation = await finalizeConfirmation(peer);
   const invoice = await issueInvoiceAfterBackup(owner, peer, project.id, contract);
   await changeAreaActionAccesses(
@@ -1280,6 +1288,7 @@ export async function exerciseContentPreparation(
       title: "Projekt erst nach dem Sicherungszeitpunkt",
     }),
   );
+  console.log("Restore fixture: active changes since the snapshot published");
 
   const operation = crypto.randomUUID();
   const input = { snapshotOperation: snapshot.id, operation };
@@ -1322,6 +1331,8 @@ export async function exerciseContentPreparation(
   assert.ok(BigInt(prepared.ciphertexts) > 0n);
   const trust = await trustedHistory(peer);
   assert.equal(prepared.sourceAuthority.signature, trust.current.signature);
+  console.log("Restore fixture: prepared copy confirmed on the peer");
+
   const current = await required(
     peer.query(
       "projects.get",
@@ -1439,6 +1450,41 @@ export async function exerciseContentPreparation(
     project.id,
   );
   assert.equal(older.project?.values.title, originalTitle);
+
+  const contractArea = commercialCollection(contract.caseId, "master-data");
+  const contractSelection = { ...contractArea, prefix: `${contractArea.prefix}case` };
+  const [legacyCase] = await preview.read(contractSelection);
+  assert.ok(legacyCase);
+  const proof = await reviewCommercialLinks(legacyCase, authority);
+  assert.ok(proof);
+
+  const reviewInput = { proofs: [proof], prepared: { operation, approval } };
+  const [wrongView, wrongViewError] = await peer.mutate(
+    "zerotrust.commercial.reviewRelationships",
+    {
+      ...reviewInput,
+      prepared: { ...reviewInput.prepared, operation: crypto.randomUUID() },
+    },
+  );
+  assert.equal(wrongView, null);
+  assert.ok(wrongViewError instanceof RpcClientError);
+  assert.equal(wrongViewError.code, "CONFLICT");
+
+  for (const instance of [peer, owner]) {
+    assert.equal(
+      (await required(instance.mutate(
+        "zerotrust.commercial.reviewRelationships",
+        reviewInput,
+      ))).success,
+      true,
+    );
+  }
+  assert.deepEqual(
+    (await preview.read(contractSelection))[0]?.envelope,
+    legacyCase.envelope,
+    "the review and peer replay do not replace the sealed case packet",
+  );
+
   const [substituted, deniedPreview] = await peer.query(
     "zerotrust.content.inspect",
     {
@@ -1498,6 +1544,7 @@ export async function exerciseContentPreparation(
     }),
   );
   await rename(`${report}.pending`, report);
+  console.log("Restore fixture: review ready for storage inspection");
 
   // Inspect the hidden copy before changing the public head through the API.
   const checked = join(directory, "content-preparation-checked");
@@ -1512,6 +1559,8 @@ export async function exerciseContentPreparation(
     assert.ok(Date.now() < checkDeadline, "The hidden copy was not inspected");
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
+  console.log("Restore fixture: prepared copy verified in storage");
+
   const [, denied] = await (await openOperator()).mutate(
     "zerotrust.content.activate",
     activate,
@@ -1615,6 +1664,16 @@ export async function exerciseContentPreparation(
     previewSignal,
   );
   assert.notEqual(currentReview.review.stamp, activate.review.stamp);
+  const accessView = { includeDomains: false };
+  const beforeAccess = await required(
+    peer.query(
+      "zerotrust.access.snapshot",
+      { ...accessView, includeContentEpoch: true },
+      { strategy: "network-only" },
+    ),
+  );
+  assert.equal(beforeAccess.contentEpoch, "0");
+
   activate = { ...activate, review: currentReview.review };
   const [published, simultaneous] = await Promise.all([
     required(owner.mutate("zerotrust.content.activate", activate)),
@@ -1627,6 +1686,7 @@ export async function exerciseContentPreparation(
     await required(peer.mutate("zerotrust.content.activate", activate)),
     published,
   );
+  console.log("Restore fixture: both APIs returned the same activation and replay");
 
   const deadline = Date.now() + 20_000;
   while (
@@ -1640,6 +1700,39 @@ export async function exerciseContentPreparation(
   }
   assert.equal(editor.aborted, true);
   assert.equal(peer.context.context().aborted, false);
+
+  const afterAccess = await required(
+    peer.query(
+      "zerotrust.access.snapshot",
+      { ...accessView, known: beforeAccess.snapshot, includeContentEpoch: true },
+      { strategy: "network-only" },
+    ),
+  );
+  assert.equal(afterAccess.unchanged, false);
+  assert.notEqual(afterAccess.snapshot, beforeAccess.snapshot);
+  assert.equal(afterAccess.contentEpoch, approval.number);
+
+  const sameAccess = { ...accessView, known: afterAccess.snapshot };
+  const [optedIn, standard] = await Promise.all([
+    required(
+      peer.query(
+        "zerotrust.access.snapshot",
+        { ...sameAccess, includeContentEpoch: true },
+        { strategy: "network-only" },
+      ),
+    ),
+    required(
+      peer.query("zerotrust.access.snapshot", sameAccess, {
+        strategy: "network-only",
+      }),
+    ),
+  ]);
+  assert.equal(optedIn.unchanged, true);
+  assert.equal(optedIn.contentEpoch, approval.number);
+  assert.equal(standard.unchanged, true);
+  assert.equal(standard.snapshot, optedIn.snapshot);
+  assert.equal(Object.hasOwn(standard, "contentEpoch"), false);
+
   await checkEditors(await contentEpochFingerprint(approval));
   await print.check();
   await material.check(peer);
@@ -1868,11 +1961,17 @@ export async function exerciseContentPreparation(
     );
     assert.equal(restoredInBrowser.title, originalTitle);
   }
+  console.log("Restore fixture: checking rejected restores after activation");
   await rejectCorruptPrintRestore(owner, async () =>
     inspectLatestTestSnapshot(peer, await openOperator(), tenant, previewSignal),
   );
   await checkPlanningReview(tenant, owner, peer, await openOperator());
-  await rejectSnapshotWithoutLockedCase(tenant, owner, peer, await openOperator());
+  await rejectSnapshotWithoutLockedCase(
+    tenant,
+    owner,
+    peer,
+    await openOperator(),
+  );
   await booking.checkMemberAndReturn();
   await rejectRestoreWithoutBookingParents(
     tenant,

@@ -28,20 +28,15 @@ async fn current(transaction: &mut Transaction) -> RpcResult<RecoveryInventory> 
         .map_err(Into::into)
 }
 
-pub(in crate::zerotrust) async fn reserve_key(
+pub(in crate::zerotrust) async fn reserve_publication(
     transaction: &mut Transaction,
-    new_domain: bool,
+    addition: RecoveryInventory,
 ) -> RpcResult<()> {
     let inventory = current(transaction).await?;
     let next = inventory
-        .reserve(
-            RecoveryInventory {
-                domains: u32::from(new_domain),
-                key_generations: 1,
-            },
-            DEFAULT_RECOVERY_LIMITS,
-        )
+        .reserve(addition, DEFAULT_RECOVERY_LIMITS)
         .map_err(|_| capacity_reached())?;
+
     transaction.put_protected(record_key(), &next).await
 }
 

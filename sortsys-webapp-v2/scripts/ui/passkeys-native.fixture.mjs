@@ -254,7 +254,9 @@ async function rejectedRegistration(mode) {
       label: input.label,
     }),
   );
-  if (mode === "unsigned") input.identityProof = base64(new Uint8Array(64));
+  if (mode === "unsigned") {
+    input.identityProof = base64(new Uint8Array(unbase64(input.identityProof).length));
+  }
   return raw("auth.passkeys.register", input, selected);
 }
 root.querySelector("form").addEventListener("submit", (event) => {

@@ -2,9 +2,9 @@ import type { Client } from "@sortsys/v2-client";
 import {
   encryptedObject,
   InvalidProtectedData,
+  objectPacketHash,
   projectReplayObject,
   type DocumentPart,
-  objectPacketHash,
 } from "@sortsys/zerotrust/sortsys";
 import { liveReplay, MAX_LIVE_REPLAY, type LiveReplay } from "./liveCheckpoints";
 import { protectedCollection } from "./protectedObjects";

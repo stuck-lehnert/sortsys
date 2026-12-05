@@ -18,6 +18,10 @@ import { protectedTenant } from "../data/testing/protectedTenant.mjs";
 
 afterEach(() => lockCryptoSession());
 
+function reference(authority) {
+  return keyAuthorityAuthor(authority).slice("delegate:".length);
+}
+
 async function fixture(count = 2) {
   const areas = Array.from({ length: count }, (_, index) => ({
     domain: `tool:${index + 1}:master-data`,
@@ -57,7 +61,7 @@ async function fixture(count = 2) {
     },
     tenant.authorityKey.privateKey,
   );
-  const packets = new Map([[certificate.signature, certificate]]);
+  const packets = new Map([[reference(certificate), certificate]]);
   const current = new Map();
   const calls = [];
   const state = {
@@ -76,11 +80,9 @@ async function fixture(count = 2) {
       expect(path).toBe("zerotrust.keyAuthorities.register");
       if (!state.discard)
         for (const authority of input.authorities) {
-          packets.set(authority.signature, structuredClone(authority));
-          current.set(
-            `${authority.scope}/${authority.facet}`,
-            authority.signature,
-          );
+          const id = reference(authority);
+          packets.set(id, structuredClone(authority));
+          current.set(`${authority.scope}/${authority.facet}`, id);
         }
       await state.duringWrite();
       if (state.lost) throw new TypeError("Lost authority acknowledgement");
@@ -91,8 +93,8 @@ async function fixture(count = 2) {
       await state.duringRead();
       if (path === "zerotrust.keyAuthorities.forAreas") {
         const saved = input.areas.map((area) => {
-          const signature = current.get(`${area.scope}/${area.facet}`);
-          const certificate = structuredClone(packets.get(signature) ?? null);
+          const id = current.get(`${area.scope}/${area.facet}`);
+          const certificate = structuredClone(packets.get(id) ?? null);
           if (certificate && state.substitute)
             certificate.scope = "tool:substituted";
           return certificate;
@@ -101,11 +103,11 @@ async function fixture(count = 2) {
         if (state.truncate) saved.pop();
         return [saved, null];
       }
-      let signature = input.signature;
+      let id = input.reference;
       if (path === "zerotrust.keyAuthorities.forArea")
-        signature = current.get(`${input.scope}/${input.facet}`);
+        id = current.get(`${input.scope}/${input.facet}`);
       else expect(path).toBe("zerotrust.keyAuthorities.get");
-      const saved = structuredClone(packets.get(signature) ?? null);
+      const saved = structuredClone(packets.get(id) ?? null);
       if (saved && state.substitute) saved.scope = "tool:substituted";
       return [saved, null];
     },
@@ -163,7 +165,12 @@ test("parallel key readers share one public-certificate request without sharing 
   ]);
   expect(first.signature).toBe(f.certificate.signature);
   expect(second.signature).toBe(f.certificate.signature);
-  expect(f.calls).toHaveLength(1);
+  expect(f.calls).toEqual([
+    {
+      path: "zerotrust.keyAuthorities.get",
+      input: { reference: reference(f.certificate) },
+    },
+  ]);
   first.scope = "tool:altered";
   expect((await readBoxKeyAuthority(f.client, f.read)).scope).toBe(
     f.areas[0].scope,
@@ -212,6 +219,7 @@ test("cancelling one reader does not fail peers, while an account change invalid
   await expect(readBoxKeyAuthority(next.client, next.read)).rejects.toThrow();
 });
 
+// Real ML-DSA signing and verification for 35 areas can exceed Bun's 5 s default in CI.
 test("35 issued certificates use two bounded writes and two shared readbacks, including after lost acknowledgements", async () => {
   const f = await fixture(35);
   f.state.lost = true;
@@ -227,7 +235,7 @@ test("35 issued certificates use two bounded writes and two shared readbacks, in
       .map((call) => call.input.areas.length),
   ).toEqual([32, 3]);
   expect(f.calls).toHaveLength(4);
-});
+}, 20_000);
 
 test("a truncated or reordered certificate batch cannot confirm successful issuance", async () => {
   const setup = await fixture();

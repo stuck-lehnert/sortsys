@@ -101,7 +101,8 @@ async function withOwner<T>(run: (client: Client) => Promise<T>): Promise<T> {
 
 const title = "Werkstatt Süd – API-Prüfung";
 const contactLabel = "Bauleitung";
-const { id, contactId } = await withOwner(async (client) => {
+const prepareLeader = process.env.SORTSYS_AUTH_E2E_SCENARIO === "project-leader";
+const { id, contactId, leaderId } = await withOwner(async (client) => {
   const { id: contactId } = await required(
     client.mutate("contacts.create", { lastName: "Werkstatt Süd" }),
   );
@@ -115,12 +116,23 @@ const { id, contactId } = await withOwner(async (client) => {
   const rejected = await required(client.query("projects.list", { search: rejectedTitle }));
   assert.deepEqual(rejected, []);
 
+  let leaderId: string | undefined;
+  if (prepareLeader) {
+    const session = await required(client.query("auth.sessionInfo", undefined));
+    leaderId = session.user.id;
+    await required(client.mutate("users.update", {
+      id: leaderId,
+      data: { firstName: "Tanja", lastName: "Fuchs", costPerHour: 93 },
+    }));
+  }
+
   const created = await required(client.mutate("projects.create", {
     title,
     contacts: [{ contactId, label: contactLabel }],
+    ...(leaderId && { responsibleProjectLeaderUserId: leaderId }),
   }));
 
-  return { id: created.id, contactId };
+  return { id: created.id, contactId, leaderId };
 });
 assert.match(id, /^[0-9a-v]+$/);
 
@@ -130,6 +142,15 @@ await withOwner(async (client) => {
   );
   assert.equal(project.id, id);
   assert.equal(project.title, title);
+
+  if (leaderId) {
+    assert.equal(project.responsibleProjectLeaderUserId, leaderId);
+
+    const leader = await required(client.query("users.get", { id: leaderId }));
+    assert.equal(leader.firstName, "Tanja");
+    assert.equal(leader.lastName, "Fuchs");
+    assert.equal(leader.costPerHour, 93);
+  }
 
   const contacts = await required(
     client.query("projects.contacts.list", { projectId: id }, { strategy: "network-only" }),

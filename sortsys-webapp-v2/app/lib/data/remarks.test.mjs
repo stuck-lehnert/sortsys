@@ -253,8 +253,11 @@ test("catalogue notes remain assigned to their parent and sort by full timestamp
   }
 });
 
-test("create, update and delete require independent parent grants even with the administrator role", async () => {
-  for (const action of ["create", "update", "delete"]) {
+const remarkActions = ["create", "update", "delete"];
+
+test.each(remarkActions)(
+  "a parent %s grant does not permit the other mutations even for administrators",
+  async (action) => {
     const f = await fixture(() => ["read", action]);
     f.state.roles = [":admin"];
     try {
@@ -268,15 +271,15 @@ test("create, update and delete require independent parent grants even with the 
           }),
         delete: () => f.store.mutate("remarks.delete", { id: "7" }),
       };
-      for (const operation of ["create", "update", "delete"]) {
+      for (const operation of remarkActions) {
         if (operation === action) await work[operation]();
         else await expect(work[operation]()).rejects.toThrow();
       }
     } finally {
       f.store.close();
     }
-  }
-});
+  },
+);
 
 test("a grant for one project cannot read or edit another project's notes", async () => {
   const f = await fixture((area) =>
@@ -346,7 +349,13 @@ test("source migration preserves original authors and microseconds and resumes w
       id,
       structuredClone(envelope),
     ]);
+    const before = f.calls.length;
     await copyRemarks(f.client, sources, f.controller.signal);
+
+    const replay = f.calls.slice(before).map(({ path }) => path);
+    const snapshots = replay.filter((path) => path === "zerotrust.access.snapshot");
+    expect(snapshots).toHaveLength(1);
+    expect(replay).not.toContain("zerotrust.objects.batch");
     expect([...f.objects.entries()]).toEqual(original);
     for (const source of sources) {
       const area = remarkCollection(remarkResourceFromRow(source));

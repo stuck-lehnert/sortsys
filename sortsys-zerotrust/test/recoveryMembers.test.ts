@@ -55,7 +55,7 @@ test("seed recovery binds a member credential while retaining its principal and 
     },
   });
   await verifyRecoveryTransition(plan);
-  const member = plan.members![0]!;
+  const member = plan.members[0]!;
   expect(member.account).toEqual(account);
   expect(plan.nextSetup.owner.user).not.toBe(account.subject);
   expect(member.vault.subject).toBe(account.subject);

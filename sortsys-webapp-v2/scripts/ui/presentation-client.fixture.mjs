@@ -30,6 +30,7 @@ export async function installPresentationClient() {
   // decrypting independently even when their HTTP requests share a batch.
   const fixtureOptions = new URLSearchParams(window.location.search);
   const heldStream = fixtureOptions.get("holdStream");
+  const mayCreateProject = fixtureOptions.has("createProject");
   const readableProject = fixtureOptions.get("readProject");
   const readableRegieReports = fixtureOptions.get("readRegieReports");
   const readableDeliveryNotes = fixtureOptions.get("readDeliveryNotes");
@@ -162,7 +163,8 @@ export async function installPresentationClient() {
                 scope === `project:${readableRegieReports}:regie-reports`) ||
               (readableDeliveryNotes !== null &&
                 scope === `project:${readableDeliveryNotes}:delivery-notes`))),
-        canCreate: () => administrator,
+        canCreate: (namespace) =>
+          administrator || (namespace === "project" && mayCreateProject),
         canAny: () => administrator,
         canManagePermissions: () => administrator,
         canSeeOffers: () => administrator,

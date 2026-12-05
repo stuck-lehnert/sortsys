@@ -68,6 +68,38 @@ async function fixture() {
     );
   return { ...f, source, decision, authority, values, copy };
 }
+
+test("an empty absence source verifies each user's two areas together without writing", async () => {
+  const f = await fixture();
+  const before = f.calls.length;
+
+  await f.copy([]);
+
+  const calls = f.calls.slice(before);
+  expect(calls.filter(({ path }) => path === "zerotrust.objects.batch")).toHaveLength(0);
+  const grouped = calls.flatMap(({ path, input }) => {
+    if (path === "zerotrust.objects.pages") return [input.selections];
+    if (path === "zerotrust.access.snapshot" && input.pages) return [input.pages.selections];
+    return [];
+  });
+  const domains = [
+    absenceCollection("1").domain,
+    absenceCollection("1", true).domain,
+    f.source.domain,
+    f.decision.domain,
+  ].sort();
+
+  expect(grouped).toHaveLength(2);
+  expect(grouped.map((pages) => pages.map(({ domain }) => domain).sort())).toEqual(
+    [domains, domains],
+  );
+  expect(grouped[0].every(({ headOnly }) => !headOnly)).toBe(true);
+  expect(grouped[1].every(({ headOnly }) => headOnly)).toBe(true);
+
+  await f.copy([f.values[0]]);
+  await expect(f.copy([])).rejects.toThrow();
+});
+
 test("absence migration preserves pending, approved and denied rows with authority-attested original actors", async () => {
   const f = await fixture();
   const rows = f.values;

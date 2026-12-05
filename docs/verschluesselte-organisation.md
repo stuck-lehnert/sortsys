@@ -1,4 +1,4 @@
-# Organisation: Anschrift, Rechnungsnummern und Logo
+# Organisation: Anschrift, Nummernkreise und Logo
 
 Die Formulare unter Verwaltung → Organisation lesen und ändern ihre Werte über
 den verschlüsselten Browseradapter. Für die Kalkulation einer
@@ -27,6 +27,28 @@ große Zähler nicht durch JavaScript-Zahlen gerundet werden. Der
 beim Ausstellen. Zähler und belegte Nummern haben einen weiteren
 Schlüsselbereich; die entsprechende Benutzerfreigabe erlaubt keine Änderung des
 Nummernschemas.
+
+## Angebotsnummern
+
+Unter Verwaltung → Angebotsnummern wird das mandantenweite Schema für Haupt-
+und Nebenangebote eingestellt. Es gibt drei Formate: fortlaufend, Datum mit
+Trennzeichen und kompaktes Datum. Für das Datum der vergebenen Nummer zählt
+der UTC-Kalendertag. Angebote haben einen gemeinsamen Zähler, unabhängig von
+Projektverknüpfung und Rechnungsnummern. Das Schema ändert vorhandene Nummern
+nicht. Eine niedrigere Startnummer setzt den Zähler nicht zurück.
+
+Bei Mandanten aus älteren Versionen öffnet die Mandantenadministration diesen
+Tab einmal mit entsperrtem Administratorschlüssel, um die Bereiche einzurichten.
+Für Mitarbeitende werden anschließend sowohl „Neue Angebote und Aufträge
+anlegen“ als auch Lesen, Anlegen und Bearbeiten unter „Angebotsnummernfreigabe“
+benötigt. Die Nummernfreigabe erlaubt, das Format zu lesen, aber nicht, es zu
+ändern. Eine Einladung allein erteilt diese Freigaben nicht.
+
+Der Browser speichert die Reservierung und den neuen Geschäftsvorgang in
+derselben Transaktion. Eine nicht gespeicherte Anlage belegt deshalb keine
+Nummer. Adressen der Reservierungen werden aus einem verschlüsselten
+Schlüssel abgeleitet, nicht aus der Angebotsnummer im Klartext. Die
+Bestandsübernahme erhält belegte Nummern und den zuletzt erreichten Zähler.
 
 ## Logo für Vorschau und Druck
 

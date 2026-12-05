@@ -119,8 +119,11 @@ export function createProtectedProjectSchedule(
           kind !== "deployment",
         );
       const [ordinary, own] = await Promise.all([
-        runtime.read(selected, (view) =>
-          selected.flatMap((request) => view.documents(request)),
+        runtime.read(
+          selected,
+          (view) => selected.flatMap((request) => view.documents(request)),
+          undefined,
+          { batchDirectory: true },
         ),
         kind === "deployment"
           ? readOwnAssignments(

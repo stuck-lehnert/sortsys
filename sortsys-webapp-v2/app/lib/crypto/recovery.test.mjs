@@ -57,9 +57,12 @@ function mock(options = {}) {
 test("recovery publishes only assembled parts and verifies the activated root even after a positive acknowledgement", async () => {
   const client = mock();
   await commitRecovery(client, plan);
+
+  const commit = client.calls.find(([path]) => path === "zerotrust.recovery.commit");
+  const stageCalls = commit[1].manifest.parts.map(() => "zerotrust.recovery.stage");
   expect(client.calls.map(([path]) => path)).toEqual([
     "zerotrust.recovery.head",
-    "zerotrust.recovery.stage",
+    ...stageCalls,
     "zerotrust.recovery.commit",
     "zerotrust.recovery.head",
   ]);
@@ -72,12 +75,19 @@ test("recovery publishes only assembled parts and verifies the activated root ev
 test("a lost part reply retries the identical chunk and a lost commit is resolved by the signed new root", async () => {
   const client = mock({ loseStage: true, loseCommit: true });
   await commitRecovery(client, plan);
-  const uploads = client.calls.filter(
-    ([path]) => path === "zerotrust.recovery.stage",
-  );
-  expect(uploads).toHaveLength(2);
-  expect(uploads[0][1]).toEqual(uploads[1][1]);
-  expect(client.staged.size).toBe(1);
+  const uploads = client.calls
+    .filter(([path]) => path === "zerotrust.recovery.stage")
+    .map(([, input]) => input);
+  const [first] = uploads;
+  const { parts } = first.manifest;
+
+  expect(parts.length).toBeGreaterThan(1);
+  expect(uploads).toHaveLength(parts.length + 1);
+  expect(uploads.filter((input) => input.content === first.content)).toEqual([
+    first,
+    first,
+  ]);
+  expect([...client.staged.keys()].sort()).toEqual([...parts].sort());
 });
 
 test("an already completed recovery is checked without uploading or publishing again", async () => {

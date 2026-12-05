@@ -18,6 +18,64 @@ import {
 import { exerciseBatchedReads } from "./test-batched-reads";
 import { ORGANIZATION_COLLECTION } from "../app/lib/data/organizationData";
 
+async function publishDirectPair(
+  owner: Client,
+  peer: Client,
+  area: Parameters<typeof protectedCollection>[1],
+  signal: AbortSignal,
+) {
+  const selection = { ...area, prefix: "direct-publication:" };
+  const ownerView = await protectedCollection(owner, selection, signal);
+  try {
+    assert.deepEqual(await ownerView.read(), []);
+    const sequence = ownerView.snapshot();
+    assert.ok(sequence);
+
+    const ids = ["direct-publication:1", "direct-publication:2"];
+    const objects = await Promise.all(
+      ids.map((id) => ownerView.packet(id, { id })),
+    );
+    const input = {
+      objects,
+      heads: [{ domain: area.domain, sequence }],
+    };
+
+    const peerView = await protectedCollection(peer, selection, signal);
+    try {
+      const rejected = structuredClone(input);
+      rejected.objects[1]!.envelope.signature = base64(new Uint8Array(64));
+      const [, error] = await owner.mutate("zerotrust.objects.batch", rejected);
+      assert.ok(error, "The batch must reject an invalid second signature");
+      assert.deepEqual(await peerView.read(), []);
+      assert.equal(peerView.snapshot(), sequence);
+
+      const published = await required(
+        owner.mutate("zerotrust.objects.batch", input),
+      );
+      assert.deepEqual(published.heads, [
+        { domain: area.domain, sequence: (BigInt(sequence) + 1n).toString() },
+      ]);
+
+      const replay = await required(peer.mutate("zerotrust.objects.batch", input));
+      assert.deepEqual(replay.heads, published.heads);
+
+      const saved = await peerView.read();
+      assert.deepEqual(
+        saved.map(({ value }) => value),
+        ids.map((id) => ({ id })),
+      );
+      assert.deepEqual(
+        saved.map(({ envelope }) => envelope.signature),
+        objects.map(({ envelope }) => envelope.signature),
+      );
+    } finally {
+      peerView.close();
+    }
+  } finally {
+    ownerView.close();
+  }
+}
+
 export async function exerciseNativeStaging(
   owner: Client,
   peer: Client,
@@ -34,6 +92,10 @@ export async function exerciseNativeStaging(
     prefix: "staged:",
   };
   await provisionOwnedCollections(owner, subject, [area], signal);
+  console.log("Native staging: verify direct pair and replay");
+  await publishDirectPair(owner, peer, area, signal);
+
+  console.log("Native staging: direct pair verified; prepare staged publication");
   const collection = await protectedCollection(owner, area, signal);
   try {
     assert.deepEqual(await collection.read(), []);

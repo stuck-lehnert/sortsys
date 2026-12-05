@@ -29,6 +29,8 @@ pub(crate) fn collection(name: &str) -> bool {
             | "object-deletions"
             | "documents"
             | "document-history"
+            | "commercial-case-links"
+            | "commercial-retirements"
             | "live-checkpoint-heads"
             | "live-checkpoint-proofs"
             | "live-message-receipts"

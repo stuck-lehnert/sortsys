@@ -4,7 +4,7 @@ use super::{
     crypto::{frame, identifier, invalid, revision, sized, verify},
     document_messages::Room,
     documents::{DocumentHead, DocumentPart},
-    objects::{SaveInput, conflict, packet_hash},
+    objects::{SaveInput, conflict},
 };
 use crate::{error::RpcResult, error::forbidden, ids::Id, rpc::ProcedureRegistryBuilder};
 use serde::{Deserialize, Serialize};
@@ -182,7 +182,7 @@ fn collect_targets<'a>(
             ),
             Target {
                 room,
-                hash: packet_hash(packet.envelope.frame()?, &packet.envelope.signature)?,
+                hash: packet.envelope.packet_hash()?,
                 frozen: false,
                 deletion: packet.envelope.is_tombstone(),
                 current_target: false,

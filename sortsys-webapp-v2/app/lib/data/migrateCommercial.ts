@@ -1,6 +1,9 @@
 import type { Client } from "@sortsys/v2-client";
+import type { GaebXmlProcessor } from "@sortsys/gaeb";
 import { arrayBatches } from "@sortsys/zerotrust";
 import { InvalidProtectedData } from "@sortsys/zerotrust/sortsys";
+import type { ArchivedOfferNumbers } from "../backups/business";
+import type { BackupFiles } from "../backups/files";
 import type { BusinessDatabase } from "./database";
 import { COMMERCIAL_FACETS, commercialCollection } from "./commercialAreas";
 import { commercialFacetPayload, splitCommercialRows } from "./commercialData";
@@ -11,10 +14,44 @@ import { prepareProjectCommercial } from "./migrateProjectCommercial";
 import { prepareProjectFinance } from "./migrateProjectFinance";
 import {
   prepareBillingRegisters,
+  prepareIssuedInvoices,
   readCommercialSource,
 } from "./migrateBilling";
+import { prepareCommercialDocuments } from "./migrateCommercialDocuments";
+import { prepareArchivedOfferNumbers } from "./migrateOfferNumbers";
 
+type CommercialArchive = {
+  database: BusinessDatabase;
+  files: BackupFiles;
+  offerNumbers: ArchivedOfferNumbers;
+};
+
+type CommercialImportOptions = {
+  processor?: GaebXmlProcessor;
+  onPhase?(phase: "commercial-cases" | "commercial-originals" | "commercial-billing"): void;
+};
+
+// Prepare only a few cases at a time. The copier limits the number of areas
+// and the ciphertext size of each guarded write independently.
 const CASE_COPY_GROUP_SIZE = 4;
+
+export async function prepareCommercialImport(
+  client: Client,
+  { database, files, offerNumbers }: CommercialArchive,
+  subject: string,
+  signal: AbortSignal,
+  { processor, onPhase }: CommercialImportOptions = {},
+) {
+  onPhase?.("commercial-cases");
+  await prepareArchivedOfferNumbers(client, database, offerNumbers, signal);
+  await prepareCommercialCases(client, database, subject, signal);
+
+  onPhase?.("commercial-originals");
+  await prepareCommercialDocuments(client, database, signal, processor, files);
+
+  onPhase?.("commercial-billing");
+  await prepareIssuedInvoices(client, database, signal);
+}
 
 /** Converts headers, document metadata, history and billing rows. The source
  * archive and its original XML files remain until document conversion is also

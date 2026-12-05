@@ -116,15 +116,15 @@ pub(in crate::zerotrust) async fn authorize_state(
     if !guard.allows(&guard.subject, &room.scope, Facet::MasterData, Action::Read) {
         return Err(forbidden());
     }
-    let head: DocumentHead = context
-        .transaction
-        .read(key("documents", &room.document))
-        .await?
-        .ok_or_else(forbidden)?;
-    if head.scope != room.scope || head.id != room.document {
-        return Err(forbidden());
-    }
+    commercial_head(&mut context.transaction, room).await?;
     Ok(())
+}
+
+async fn commercial_head(transaction: &mut Transaction, room: &Room) -> RpcResult<DocumentHead> {
+    super::super::documents::visible_head(transaction, &room.document)
+        .await?
+        .filter(|head| head.scope == room.scope)
+        .ok_or_else(forbidden)
 }
 
 pub(in crate::zerotrust) async fn authorize(
@@ -138,15 +138,8 @@ pub(in crate::zerotrust) async fn authorize(
         if !guard.allows(&guard.subject, &room.scope, Facet::MasterData, Action::Read) {
             return Err(forbidden());
         }
-        let head: DocumentHead = context
-            .transaction
-            .read(key("documents", &room.document))
-            .await?
-            .ok_or_else(forbidden)?;
-        if head.scope != room.scope
-            || head.id != room.document
-            || writing && (head.locked || head.read_only)
-        {
+        let head = commercial_head(&mut context.transaction, room).await?;
+        if writing && (head.locked || head.read_only) {
             return Err(forbidden());
         }
     } else {

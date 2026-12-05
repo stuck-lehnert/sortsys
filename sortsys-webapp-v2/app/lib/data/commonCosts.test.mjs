@@ -17,6 +17,7 @@ import { effectiveHistory } from "./effectiveHistory";
 import { copyCommonCosts } from "./migrateCommonCosts";
 import { row } from "./rowCodec.test.mjs";
 import { duckDriver } from "./testing/duckDriver.mjs";
+import { fixtureTimeout } from "./testing/fixtureTimeout.mjs";
 import { protectedTenant } from "./testing/protectedTenant.mjs";
 import { timestampMicros } from "./timestamps";
 
@@ -198,7 +199,7 @@ test("create, upsert, delete and recreation retain source identity and keep cost
   } finally {
     f.store.close();
   }
-}, 30000);
+}, fixtureTimeout(30000));
 
 test("the form saves three rates atomically and legacy factors update two rates in one publication", async () => {
   const f = await fixture();
@@ -229,7 +230,7 @@ test("the form saves three rates atomically and legacy factors update two rates 
   } finally {
     f.store.close();
   }
-}, 30000);
+}, fixtureTimeout(30000));
 
 test("invalid input never publishes any part of a multi-rate save", async () => {
   const f = await fixture();
@@ -356,7 +357,7 @@ test("independent runtimes retry an actual head conflict without losing another 
     peer.close();
     f.store.close();
   }
-}, 30000);
+}, fixtureTimeout(30000));
 
 test("lost replies are read back; false replies do not confirm any rate", async () => {
   const f = await fixture();
@@ -384,7 +385,7 @@ test("lost replies are read back; false replies do not confirm any rate", async 
     f.state.discardCommit = false;
     f.store.close();
   }
-}, 30000);
+}, fixtureTimeout(30000));
 
 test("source conversion repeats exactly and rejects extra or changed destinations", async () => {
   const f = await fixture(undefined, true);
@@ -423,7 +424,7 @@ test("source conversion repeats exactly and rejects extra or changed destination
   } finally {
     f.store.close();
   }
-}, 30000);
+}, fixtureTimeout(30000));
 
 test("the facade integrates queries and the form's atomic save without a plaintext cost call", async () => {
   const f = await fixture();

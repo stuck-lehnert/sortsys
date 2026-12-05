@@ -200,6 +200,15 @@ erst nach der Abmeldung fertig geladenen Adapter frei. Antworten eines früheren
 Kontos gelangen nicht in den nächsten Arbeitsbereich. Inhaltsprüfung und
 Schlüsselwahl bleiben Aufgabe des jeweiligen Adapters.
 
+Reguläre Fachspeicher wie Projekte, Adressbuch und Dateiablage verwenden
+denselben Lebenszyklus aus `createScopedResource`. Sie öffnen sich erst beim
+ersten Zugriff. Eine Benachrichtigung über einen geänderten Bereich öffnet
+keinen zuvor unbenutzten Speicher. Ein Kontowechsel oder ein neuer
+Anmeldetoken trennt laufende Zugriffe vom neuen Kontext; ein erst danach
+fertig geöffneter Speicher wird geschlossen. Ein Test hält die Antwort auf
+eine Projektabfrage beim Tokenwechsel zurück und prüft, dass sie den neuen
+Kontext nicht erreicht.
+
 ## Eine Änderung ausführen
 
 Beim Lieferanten genügt nach der Prüfung der Formulareingabe beispielsweise:

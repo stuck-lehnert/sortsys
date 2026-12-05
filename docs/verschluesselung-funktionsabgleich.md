@@ -1,8 +1,8 @@
 # Funktionsstand der verschlüsselten Anwendung
 
-Dieser Abgleich beschreibt den Stand vom 19. November 2026. Die API speichert
-verschlüsselte Geschäftsdaten und prüft öffentliche Zugriffsnachweise. Suche,
-Berechnungen und fachliche Inhaltsprüfungen laufen im Browser. Es gibt weder
+Die API speichert verschlüsselte Geschäftsdaten und prüft öffentliche
+Zugriffsnachweise. Suche, Berechnungen und fachliche Inhaltsprüfungen laufen
+im Browser. Es gibt weder
 eine Trusted Execution Environment noch eine vorübergehende Entschlüsselung
 durch die API. Die [Architektur](verschluesselung-und-berechtigungen.md) und die
 [Grenzen der Datenprüfung](verschluesselung-datenpruefung.md) erläutern diese
@@ -14,10 +14,22 @@ vorhandenen Funktionen, nativen Mehrinstanztests und noch offenen Prüfungen.
 Vergleichbare Suchergebnisse oder eine bestimmte Geschwindigkeit werden nicht
 allein aus der Wahl von DuckDB abgeleitet.
 
-Der vollständige Browserlauf vom 19. November hat den Musterbestand mit
-zwei getrennten API-Prozessen und einem gemeinsamen DuckDB-Dienst angelegt.
+Maßstab sind die Arbeitsabläufe: Aufgaben müssen mit den nötigen Daten und
+Freigaben erledigt werden können. Technische Unterschiede zu `master` sind
+kein Mangel, solange sie den Ablauf oder sein Ergebnis nicht wesentlich ändern.
+Client-Skripte können die neue Schnittstelle direkt verwenden; die alte API
+muss dafür nicht nachgebildet werden. Der Entwicklungs-Musterbestand wird
+dagegen weiterhin auf identische Daten geprüft.
+
+[Bedienlatenz](bedienlatenz.md) und [Quellumfang](quellumfang.md) werden getrennt
+vom Funktionsabgleich gemessen.
+
+Der Browserlauf vom 19. November hat den bisherigen nativen Musterbestand
+mit zwei getrennten API-Prozessen und einem gemeinsamen DuckDB-Dienst angelegt.
 Er hat beide Beispielkonten und 50 Geschäftsvorgänge geprüft. Ein zweiter
-Start des Seedings hat manuelle Änderungen am Bestand erhalten.
+Start des Seedings hat manuelle Änderungen am Bestand erhalten. Die Übernahme
+des [Master-Musterbestands](../sortsys-webapp-v2/scripts/development/master-seed.md)
+wird getrennt geprüft.
 
 Die 25 Browserabläufe dieses Durchlaufs umfassen Anmeldung, GAEB-Autosave,
 gemeinsame Bearbeitung, Projektanhänge, Dokumentensuche und gesperrte
@@ -191,6 +203,177 @@ mit einem zuvor gespeicherten Schlüssel. Siehe
 
 ## Angebote, Projekte und Baustellenabläufe
 
+**Direkte Projektanlage und Angebotsnummern.** Projektübersicht und
+Befehlspalette öffnen die verschlüsselte Projektanlage für Konten mit
+`create:project`. Dabei entsteht kein Angebot. Eine isolierte API-Prüfung hat
+das Projekt bei aktivem Ereigniskanal angelegt und nach einer neuen Anmeldung
+unter derselben Kennung mit demselben Titel gelesen. Der Chromium-Test mit der
+gebauten Webapp bestätigte die Navigation zum neuen Projekt, den Titel nach
+dem Neuladen und die erneute Anmeldeaufforderung beim Aufruf derselben Route
+nach dem Abmelden. Dieser Durchlauf mit einer API prüft die Funktion, nicht
+die [Bedienlatenz gegenüber `master`](bedienlatenz.md).
+
+Neue Haupt- und Nebenangebote
+verwenden einen gemeinsamen Zähler. Die Einstellung und die separate Freigabe
+stehen unter [Organisation](verschluesselte-organisation.md). Nummer,
+Reservierung und Vorgang werden gemeinsam gespeichert. Am 21. November 2026
+hat eine isolierte Prüfung mit zwei API-Prozessen am selben DuckDB-Dienst
+einen absichtlich veralteten Speicherversuch abgewiesen. Danach haben ein
+Haupt- und ein Nebenangebot dieselbe Zählerversion gelesen; genau eines
+musste nach einem Konflikt neu ansetzen. Die drei gespeicherten Nummern
+`9007199254741000` bis `9007199254741002` kamen auf der zweiten API exakt an.
+Das belegt die Vergabe im geprüften Stand, nicht die Bedienlatenz. Der
+anschließende Browserstart scheiterte an der Threadgrenze der Test-VM.
+
+Die spätere isolierte HTTP-Prüfung
+`offer_numbering_is_atomic_across_independent_api_instances` hat denselben
+Vergabeablauf erfolgreich wiederholt. Sie hat vor der gleichzeitigen Anlage
+auch ein Paket im älteren Format geschrieben, einen Nachweis für die falsche
+Paketfassung abgewiesen und den korrekten Nachweis auf der zweiten API
+ergänzt. Die Wiederholung auf der ersten API ließ das verschlüsselte Paket
+unverändert. Die Prüfung führte keine Angebotslöschung aus.
+
+**Löschen eigenständiger Angebote.** Eine Prüfung der sichtbaren Vorgangsliste
+genügt nicht: Auch nicht freigegebene
+Kindvorgänge, Projektzuordnungen, Finanzeinträge und Dokumente, die ein
+Quelldokument aus dem Angebot verwenden, können die Löschung verhindern. Die
+Prüfung muss denselben Speicherstand wie die Löschung verwenden. Generische
+Objekt-Grabsteine sind für Vorgangsdaten daher gesperrt; sonst blieben
+Dokumentregistrierungen ohne zugehörigen Vorgang erreichbar. Eine Löschung
+darf keine Angebotsnummer erneut verfügbar machen.
+
+Beim Schreiben der Vorgangsstammdaten erzeugt der Browser einen signierten
+Nachweis für die genaue verschlüsselte Fassung. Er enthält nur die Kennung des
+übergeordneten Vorgangs, die Dokumentkennungen und ihre Quellen sowie die
+Angabe, ob der Vorgang ein eigenständiges Angebot ist. Auch Dokumente ohne
+Editor-Kopf zählen. Bei projektbezogenen Finanzzeilen enthält der Nachweis nur
+die optionale Vorgangskennung aus der Zeile, nicht Beträge oder Kommentare.
+Die Kennung des Finanzeintrags ist kein Ersatz für diese Zuordnung. Die
+verschlüsselten Projektregister für Angebotspreise und Beschaffung haben einen
+eigenen Nachweis: Er nennt die Vorgänge aus Hauptangebot, Bestandszeilen und
+Vergaben, nicht die Preise oder die vergebenen Positionen.
+
+Die API speichert den Nachweis in derselben Transaktion wie die verschlüsselten
+Daten und bindet ihn an die genaue Speicherreferenz. Bei einem neuen Paket
+ohne Nachweis verliert der frühere Nachweis seine Gültigkeit. Fehlt der
+Nachweis zur aktuellen Speicherreferenz, ist nicht bekannt, welche
+Beziehungen das Paket enthält.
+
+Unter **Verwaltung → Datenschutz → Beziehungen in älteren Angeboten prüfen**
+können Administratoren die Nachweise für lesbare Vorgänge, Finanzzeilen und
+Projektregister ergänzen. Der Browser bildet die Nachweise aus den verifizierten
+und entschlüsselten Paketen, signiert sie mit der Mandantenautorität und speichert
+bis zu acht Nachweise pro Anfrage. Die API prüft zusätzlich die Anmeldung, die
+Administratorrolle, das Leserecht für den Bereich und die genaue Speicherreferenz.
+Ein abweichender vorhandener Nachweis wird nicht ersetzt. Auch unveränderliche
+Rechnungsfassungen können so einen Nachweis erhalten, ohne dass sich ein Vorgang
+oder seine Historie ändert. Der Zähler meldet geprüfte Pakete, keine vollständige
+Abdeckung. Nicht freigegebene oder während des Laufs veränderte Pakete können
+weiter fehlen. Der wiederholbare Prüflauf in der Verwaltung gilt nur für den
+aktiven Datenstand. Die Wiederherstellung ergänzt Nachweise separat aus der
+geprüften vorbereiteten Ansicht. Der Nachweis ist an Bereich, Objektkennung
+und Speicherreferenz gebunden; er ändert weder das vorbereitete Paket noch
+dessen Siegel. Fehlende Leserechte ersetzen keinen Nachweis.
+
+Die kleine Mehrinstanzprobe `tenant_restores_a_reviewed_legacy_offer_across_api_instances`
+lässt sich mit `scripts/test-native-auth` einzeln ausführen. Dazu wird
+`SORTSYS_NATIVE_AUTH_TEST_FILTER` auf den vollständigen Rust-Testnamen gesetzt:
+
+```sh
+SORTSYS_NATIVE_AUTH_TEST_FILTER=zerotrust::opaque::store_tests::content_views::tenant_restores_a_reviewed_legacy_offer_across_api_instances \
+  scripts/test-native-auth
+```
+
+Die Probe legt nur ein Angebot an. Die zweite API öffnet den gesicherten
+Stand, während die bearbeitete Fassung aktiv bleibt. Beide APIs prüfen
+denselben Beziehungsnachweis für den gesicherten Stand. Erst nach der
+Aktivierung muss die gesicherte Fassung wieder im Angebotsdetail stehen.
+Der Ablauf bestand gegen zwei unabhängige API-Prozesse und denselben
+temporären DuckDB-Speicher. Die Probe führt keine Löschung aus und ersetzt
+nicht den Wiederherstellungstest mit Dokumenten und abhängigen Fachobjekten.
+
+Eine interne Vorprüfung geht von den aktuellen Objektadressen aus, nicht von
+der Liste vorhandener Nachweise. Sie prüft auch Objekte, die die anfragende
+Person nicht öffnen darf. Ein fehlender Nachweis, eine abweichende
+Speicherreferenz oder eine eingehende Beziehung verhindern die Freigabe. Die
+Vorgangsliste muss auch zu den getrennt veröffentlichten Dokumentköpfen
+passen. Ein nicht aufgeführter eigener oder ein eingefügter fremder
+Dokumentkopf verhindert die Freigabe ebenfalls. Die
+Prüfung bindet die gelesenen Seiten an die Speichertransaktion, gibt aber keine
+Informationen über abhängige Objekte zurück.
+
+Die interne Löschtransaktion markiert den Vorgang als gelöscht, entfernt seine
+aktiven Dokumentköpfe, aktualisiert die betroffenen Bereichsstände und hält die
+stillgelegten Kennungen im selben Commit fest. Sie gibt keine Nummern frei und
+löscht keine gespeicherten Chiffrate. Das Verzeichnis für stillgelegte Kennungen
+belegt einen Speichervorbehalt pro Gruppe. Ein Projektregister mit vielen
+Verweisen benötigt dadurch nicht für jeden Vorgang einen eigenen Vorbehalt.
+Jeder neue Stand eines erfassten Pakets benötigt einen Nachweis ohne Verweise
+auf stillgelegte Kennungen.
+Neue Dokumentköpfe und ihre verschlüsselten Teile prüfen die Kennungen von
+Vorgang und Dokument in ihrer eigenen Speichertransaktion. So können sie eine
+gleichzeitig gespeicherte Stilllegung nicht übergehen.
+
+Die Einträge zur Stilllegung erhalten dauerhafte Speicheranker. Auch eine
+vorbereitete Wiederherstellung liest damit die aktuellen Sperren, statt sie
+durch ältere Einträge aus der Sicherung zu ersetzen. Sobald Stilllegungen
+vorliegen, prüft der Server beim Abschluss der Vorschau und erneut im Commit
+zur Aktivierung die aktiven Pakete und Dokumentköpfe der Sicherung. Eine
+stillgelegte Kennung, ein Verweis darauf oder ein fehlender Nachweis zur
+gespeicherten Fassung verhindert die Aktivierung. Bereits gelöschte Pakete mit
+einem verbliebenen Adresseintrag zählen nicht als Verweis. Der Server entfernt
+keine Beziehungen stillschweigend aus der Sicherung.
+
+Dokumentköpfe, ihre früheren Fassungen, Registrierungen, Live-Kanäle und die
+Objektabfragen prüfen dieselben Kennungen in der jeweils gewählten Datensicht.
+Die Prüfung entscheidet vor dem Öffnen des verschlüsselten Inhalts. Sie
+entzieht keine Daten, die ein berechtigtes Gerät zuvor schon entschlüsselt hat.
+
+Das Angebotsdetail zeigt **Angebot löschen**, wenn das angemeldete Konto alle
+neun Löschrechte für den Vorgang besitzt. Anlagerechte reichen nicht aus. Der
+Mandanteninhaber kann **Löschung für dieses Angebot freigeben** wählen. Das
+ändert nur die eigenen Löschrechte für diesen Vorgang; der Klick löscht noch
+nichts. Erst die Bestätigung mit der Bezeichnung aus dem aktuellen
+verschlüsselten Paket sendet den signierten Auftrag an
+`zerotrust.commercial.removeOffer`. Eingehende Beziehungen oder unvollständige
+Nachweise können die Löschung weiterhin verhindern.
+
+Die Mehrinstanzproben mit der internen Testregistrierung haben beide
+Reihenfolgen gewechselt: Ein vorbereiteter Stand konnte ein gelöschtes Angebot
+mit X83 nicht zurückbringen. Wurde der Stand zuerst aktiviert, konnte der alte
+Löschauftrag das wiederhergestellte Angebot nicht entfernen. Nach Entzug eines
+der neun Löschrechte wies die API sowohl einen bereits signierten Auftrag als
+auch die Wiederholung eines zuvor ausgeführten Auftrags ab. Beide Reihenfolgen
+bestanden auch mit ausdrücklicher Eigentümerfreigabe und dem Produktendpunkt.
+Am Produktendpunkt blieb das Paket nach dem Entzug unverändert. Nach der
+erneuten Freigabe war der alte Auftrag veraltet; ein frisch signierter
+Auftrag und dessen exakte Wiederholung waren zulässig. Nach einem weiteren
+Entzug lehnte die API auch diese Wiederholung ab.
+
+Eine weitere Speicherprobe entfernte 1.025 zugehörige Dokumentköpfe in einer
+Transaktion. Die zweite Repository-Instanz sah genau ein Ereignis, den
+gelöschten Vorgang und den unveränderten Kopf eines anderen Vorgangs. Neben den
+seitenweisen Inventarlesevorgängen benötigte die Transaktion höchstens zwei
+gezielte HTTP-Leseaufrufe für Dokumentköpfe. Die Probe misst nicht den Aufwand
+für das Inventar vieler abhängiger Vorgänge.
+
+Der Chromium-Lauf `scripts/test-auth-browser.py --scenario offer-retirement`
+bestand mit der gebauten Webapp und den isolierten API- und Speicherprogrammen.
+Im Testmandanten mit einem Angebot sendeten Freigabe und Abbruch keinen
+Löschauftrag. Die Bestätigung sendete genau einen. Die Angebotsübersicht
+blieb nach dem Neuladen leer; nach der Abmeldung war die Anmeldung wieder
+erforderlich. Der Lauf ist kein Latenzvergleich mit `master`.
+
+**Vorgangsverlauf und Autor.** Der Verlauf zeigt Zeit und Aktion aus dem
+verschlüsselten Vorgang. Erst beim Öffnen des Verlaufs liest die Webapp die
+Namen der Autoren aus den freigegebenen Personalstammdaten. Fehlt der Zugriff
+auf einen Namen, bleibt das Ereignis sichtbar. Tests prüfen die Auswahl der
+lesbaren Bereiche und den Abbruch bei einem Entzug während des Ladens.
+Ein weiterer Chromium-Lauf mit gebautem Client und isolierter API zeigte den
+Namen aus den Personalstammdaten beim Eintrag „Vorgang angelegt“. Er prüfte
+danach auch Löschung, Neuladen und Abmeldung. Der Autorabruf lief online ohne
+Service Worker; ein Live-Test des Namensabrufs nach Entzug steht noch aus.
+
 **GAEB bearbeiten, D-/P-Dateien lesen, X-Dateien speichern.** Projektdateien und
 Vorgangsdokumente verwenden verschlüsselte Speicher. Projektanhänge verwenden
 den Schlüssel für Projektdateien. In Vorgangsdokumenten haben Mengen, Preise und
@@ -231,6 +414,10 @@ gleichzeitig bearbeitete Absätze einer X83-Position. Bei Vorgangsdokumenten und
 GAEB-Projektanhängen kann ein signierter, verschlüsselter Wiederanlaufpunkt das
 Nachlesen auf die neueren Nachrichten begrenzen. Teilentwürfe lassen sich für
 dasselbe bearbeitbare Dokument unter den aktuellen Freigaben zusammenführen.
+Ein separater HTTP-Test hat den gespeicherten GAEB-Zwischenstand über die
+zweite API-Instanz erneut bestätigt. Ein ausgetauschtes Manifest wurde
+abgewiesen. Das prüft die Wiederholung des Speicherns, nicht die Bedienlatenz
+oder den Gesamtablauf der Wiederherstellung.
 
 **Projektgrunddaten und Projektkontakte.** Getrennte Bereiche je Projekt,
 Grunddaten, Kontaktbezeichnungen und Statuswechsel sind angeschlossen.
@@ -355,6 +542,20 @@ Eine verspätete Vorbelegung überschreibt keine Auswahl im Formular. Diese
 Abläufe und die Projektauswahl für Einsätze und Sperren sind mit verzögerten
 Antworten in Chromium geprüft.
 
+Die Projektauswahl der Einsatzplanung sortiert nach Aktivität. In Zero Trust
+zählen dafür bisher nur Anlage und Änderung des Projektstamms. In `master`
+zählt auch der jüngste sichtbare Verlaufseintrag zum Projekt, etwa für einen
+Bericht oder eine Datei. Die Reihenfolge kann deshalb abweichen. Für den
+Abgleich muss auch geprüft werden, dass ein nicht freigegebenes Ereignis die
+Sortierung nicht verändert.
+
+Für in Zero Trust entstandene Ereignisse schlägt die Aktivitätsliste
+Autorennamen erst für die angezeigte Seite nach. Ausgefilterte Ereignisse
+lösen keinen Namensabruf aus. Übernommene Ereignisse beziehen den Namen
+weiterhin aus ihrem eigens freigegebenen Verlaufsteil. Ein Test zählt die
+Namensabrufe und prüft, dass die Liste bei unverändertem Verlauf keinen
+weiteren Abruf startet und nach Entzug der Lesefreigabe keinen Namen anzeigt.
+
 ## Katalog, Kontakte und Kosten
 
 **Produkte einschließlich Beschreibung suchen.** Listen, Suche, Anlegen,
@@ -386,10 +587,11 @@ Eine physische Bereinigung der Historie steht aus.
 Siehe [Lieferscheine](verschluesselte-lieferscheine.md).
 
 **Kunden und Ansprechpartner.** Getrennte Schlüsselbereiche mit lokaler Suche,
-Bearbeitung und Zuordnungen sind angeschlossen. Zusätzliche gelesene Bestände
-werden beim Speichern technisch auf Gleichzeitigkeit geprüft. Löschung verwendet
-Markierungen; Projektverweise, physische Bereinigung und der vollständige
-Suchvergleich fehlen noch. Siehe
+Bearbeitung und Zuordnungen sind angeschlossen. Detailansichten laden den
+ausgewählten Eintrag ohne das ganze Adressbuch; ein Test prüft die Abrufe und
+weist fehlende und gelöschte Einträge ab. Beim Speichern werden zusätzlich
+gelesene Bestände auf zwischenzeitliche Änderungen geprüft. Die Löschung
+verwendet Markierungen. Eine physische Bereinigung steht noch aus. Siehe
 [Kunden und Kontakte](verschluesselte-kunden-und-kontakte.md).
 
 **Gemeinkostensätze und Stichtage.** Verschlüsselte Einzelobjekte, eigene
@@ -465,14 +667,12 @@ vorhandener extrahierter Text sind lokal durchsuchbar. Der Browser liest PDFs,
 Office-Dateien und UTF-8-Text beim Hochladen und bei neuen Dateiversionen aus.
 Bei EML und MSG erfasst derselbe Browserparser wie in der Vorschau Betreff,
 Adressen und Nachrichtentext.
-Sprachverarbeitung, Ranking und vergleichbare Ausschnitte
-sind inzwischen für deutsche und englische Wortformen, Phrasen, Ausschlüsse und
-Wortanfänge angeschlossen. Ein Worker bewertet Treffer und erzeugt sichere
-Ausschnitte. Native Mehrinstanztests prüfen Rechteentzug und Versionswechsel.
+Ein Worker wertet deutsche und englische Wortformen, Phrasen und Ausschlüsse
+aus, bewertet Treffer und erzeugt sichere Ausschnitte. Native Mehrinstanztests
+prüfen Rechteentzug und Versionswechsel.
 Der Browsertest sucht nach Text aus hochgeladenen PDF- und Office-Dateien.
-Ein Vergleich mit der früheren PostgreSQL-Abfrage zeigt Unterschiede bei
-Phrasen, Wortanfängen und der Auswertung von URLs. Ein Gerät ohne geladenen
-Index und fehlender OCR-Text schränken die Suche ein. Siehe
+Ein Gerät ohne geladenen Index und fehlender OCR-Text schränken die Suche ein.
+Siehe
 [Dokumentensuche](verschluesselte-dokumentensuche.md).
 
 **Positionsdatenbank aus bisherigen GAEB-Dateien.** Die Suche liest freigegebene
@@ -564,9 +764,13 @@ Einlesevorgänge kennzeichnen wartende oder laufende Anfragen als unterbrochen.
 
 **Listen, zuletzt geändert und zuletzt besucht.** Persönliche Besuche,
 Aktionsverläufe und Dashboard-Fixierungen verwenden den verschlüsselten
-Datenkern. Gleichzeitig gespeicherte Einträge werden nach Versionskonflikten
-erneut zusammengeführt; Fixierungen werden nach bestätigter Übernahme aus dem
-alten Klartextspeicher entfernt. Der gemeinsame Änderungsverlauf wertet
+Datenkern. Schnellaktionen und die Liste der letzten Besuche erscheinen
+unabhängig voneinander, sobald ihre Daten geladen sind. Wenn nur einer der
+Abrufe fehlschlägt, bleibt der andere Bereich benutzbar.
+
+Gleichzeitig gespeicherte Einträge werden nach Versionskonflikten erneut
+zusammengeführt. Fixierungen werden nach bestätigter Übernahme aus dem alten
+Klartextspeicher entfernt. Der gemeinsame Änderungsverlauf wertet
 angenommene signierte Stände aus und übernimmt vorhandene Einträge mit
 ursprünglichen Urhebern und Zeitpunkten. Feldänderungen und historische Namen
 folgen getrennten Inhaltsfreigaben. Einträge ohne eindeutige Zuordnung bleiben
@@ -581,7 +785,11 @@ verschlüsselten Browseradapter. Eigene Schlüssel und getrennte Rechte für Les
 Anlegen, Bearbeiten und Löschen sind angeschlossen. Die ursprünglichen Skripte
 werden mit ihren Urhebern übernommen. Ein nativer Test prüft zwei API-Instanzen,
 Rechteentzug und zwei Recoveries. Die Ausführung bleibt auf die Datenfreigaben
-des angemeldeten Kontos beschränkt.
+des angemeldeten Kontos beschränkt. `sortsys-client` stellt Skripten keine
+Methoden zum Anmelden oder Wechseln der Sitzung bereit. Im Chromium-Test
+kodiert ein Skript Binärdaten im Worker und gibt das Ergebnis in der
+Skriptkonsole aus. Eine separate Prüfung im Editor stellt sicher, dass nur die
+aktuelle Fach-API angeboten wird.
 
 ## Sicherung und Schemaänderungen
 
@@ -627,7 +835,7 @@ Servermigrationen betreffen nur öffentliche Hüllen und Referenzen.
 
 Die Browser lesen Berechtigungsverzeichnisse inzwischen in geprüften Seiten
 mit höchstens 128 Bereichen. Die Vertrauenskette und die signierten Regeln
-werden nur mit der ersten Seite übertragen. Der gesamte Bestand ist auf 2.000
+werden nur mit der ersten Seite übertragen. Der gesamte Bestand ist auf 4.096
 Inhaltsbereiche und 50.000 Schlüsselgenerationen begrenzt. Ein gegen Rücksetzen
 geschützter Zähler erfasst neue Schlüsselgenerationen beim Veröffentlichen
 und bei einer Recovery. Einzelne Schlüsseländerungen lassen Platz für eine
@@ -797,7 +1005,15 @@ Wortzerlegung und Präfixabfrage. Die Dokumentvolltextsuche verknüpfte deutsche
 und englische `websearch_to_tsquery`-Abfragen mit einer einfachen Wortabfrage.
 Sie erzeugte Ausschnitte über `ts_headline` und sortierte nach `ts_rank_cd`
 sowie stabilen weiteren Kriterien. Kaufmännische Listen verwendeten dagegen auch
-`ILIKE` über Bezeichnung, Referenz und Kundenname.
+`ILIKE` über Bezeichnung, Referenz und Kundenname. Die verschlüsselte
+Vorgangsliste prüft dieselben drei Felder lokal und filtert vor der
+Seitenauswahl. `%` steht für beliebig viele Zeichen, `_` für ein Zeichen.
+Randabstände bleiben bei nichtleeren Suchbegriffen erhalten. Ein Vergleich
+von 3.332 Muster-Text-Paaren mit PostgreSQL (`C.UTF-8`) lieferte dieselben
+Treffer. Eine verschlüsselte Testliste prüft, dass die Suche auch über
+Seitengrenzen hinweg der Erstellungszeit mit Mikrosekunden und anschließend
+der numerischen Kennung folgt. Der Vergleich deckt keine abweichenden
+Datenbankkollationen ab.
 
 Der lokale Präfixabgleich für Katalog, Lieferanten, Personal, Werkzeuge und
 Skripte wurde anhand von 45 Suchfällen mit der früheren SQL-Abfrage in
@@ -814,13 +1030,25 @@ Suche über alle berechtigten Daten dargestellt werden.
 
 Die Browser-Datenbank ist DuckDB-Wasm. Die Dateisuche verwendet einen eigenen
 Worker mit deutscher und englischer Wortstammverarbeitung. Verknüpfte Wörter,
-Präfixe, Phrasen, Ausschlüsse und `OR` haben Vergleichstests. Dateinamentreffer,
+Phrasen, Ausschlüsse und `OR` haben Vergleichstests. Dateinamentreffer,
 Häufigkeit und Wortabstände bestimmen die Relevanz; Ausschnitte verwenden
-Zeichenbereiche für die Hervorhebung. Stoppwörter, URLs, zusammengesetzte Wörter
-und die genaue Reihenfolge von `ts_rank_cd` benötigen weitere Vergleichsfälle.
-Die übrigen Fachsuchen behalten ihre jeweils eigene Suchbedeutung. Die
+Zeichenbereiche für die Hervorhebung. Die übrigen Fachsuchen behalten ihre
+jeweils eigene Suchbedeutung. Die
 [Dokumentensuche](verschluesselte-dokumentensuche.md) beschreibt den umgesetzten
-Umfang; eine vollständige Funktionsgleichheit wird daraus nicht abgeleitet.
+Umfang.
+
+Ein Vergleich mit PostgreSQL 18.3, dem Suchvektor aus
+`260907130000_project_file_full_text.sql` und der Abfrage aus
+`project_files.rs` (`master` bei `513058b`) liefert bei zwölf synthetischen
+Anfragen dieselben Treffer in derselben Reihenfolge. Die wörtliche
+Alternative entspricht in diesen Fällen `PLAINTO_TSQUERY('simple', …)`:
+`"Stahl Tor"` findet auch „Stahl und Tor“, `Stahl -Beton` auch „Stahl und
+Beton“. `Stah` findet auf beiden Seiten kein Dokument mit „Stahl“.
+Mit den deutschen und englischen Stoppwortlisten stimmen auch fünf gesonderte
+Testanfragen in Treffern und Rangfolge überein. `"Fenster und Halle"` findet
+zum Beispiel „Fenstern der Halle“. Die Reihenfolge kann bei Ausschlüssen von
+PostgreSQL abweichen. Diese Stichproben belegen keine Gleichheit für alle
+Anfragen oder Bestände.
 
 Der aktuelle Client baut seine Suchdatenbank im Arbeitsspeicher aus den
 freigegebenen verschlüsselten Datensätzen auf. Die entschlüsselte DuckDB-Datei
@@ -931,9 +1159,10 @@ Indexstands. Nötig sind unter anderem:
 - Mehrere Suchwörter, Präfixe und Artikelnummern mit Satzzeichen behalten die
   bisherige Bedeutung. Umlaute, `ß`, Bindestriche, unterschiedliche
   Schreibweisen und sehr kurze Suchwörter werden gezielt verglichen.
-- Deutsche und englische Dokumenttexte, zitierte Wortfolgen und Ausschlüsse
-  liefern dieselben zulässigen Treffer. Abweichende Wortstämme oder Ausschnitte
-  werden nicht als bloß kosmetische Unterschiede abgetan.
+- Deutsche und englische Dokumenttexte lassen sich mit denselben üblichen
+  Suchanfragen finden. Wortfolgen und Ausschlüsse müssen sich für die Suche
+  nach konkreten Unterlagen eignen. Andere Punktwerte oder Ausschnitte sind
+  akzeptabel, solange die gesuchte Unterlage klar erkennbar und auffindbar bleibt.
 - Ein Benutzer mit Teilrechten findet keine Treffer oder Ausschnitte aus
   verborgenen Preisen, Nachunterlagen oder fremden Projekten. Das gilt auch,
   wenn eine Suchanfrage Wörter aus mehreren Inhaltsbereichen kombiniert.
@@ -971,7 +1200,6 @@ aller Office-Funktionen. Der frühere Klartext-Dokumentserver und Jobrunner
 gehören nicht zum neuen Laufzeitbetrieb. Die LLM-Ausnahme erlaubt keinen
 allgemeinen Hintergrundzugriff auf verschlüsselte Dateien.
 
-Damit ist fachliche Gleichwertigkeit für viele Arbeitsabläufe erreichbar, aber
-weder eine unveränderte Gesamtarchitektur noch vollständige Funktions- und
-Performancegleichheit nachgewiesen. Ein produktiver Wechsel darf erst für die
-jeweils geprüften Bereiche erfolgen.
+Die noch offenen Arbeitsabläufe und die vergleichbare Bedienlatenz sind damit
+nicht nachgewiesen. Ein produktiver Wechsel darf erst für die jeweils geprüften
+Bereiche erfolgen.

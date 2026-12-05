@@ -513,6 +513,12 @@ test("seed recovery restores historical content, changes all future keys and cre
 
 test("recovery signatures bind account, root, catalog, archived keys and newly distributed domain keys", async () => {
   const { plan } = await recoveryFixture();
+  expect(plan.members).toEqual([]);
+
+  const { members: _members, ...missingMembers } = plan;
+  // @ts-expect-error An input written without the required member list must be rejected.
+  await expect(verifyRecoveryTransition(missingMembers)).rejects.toThrow();
+
   for (const change of [
     (p: typeof plan) => {
       p.username = "recovery-other";

@@ -92,14 +92,6 @@ pub async fn connect_at(
 ) -> crate::error::RpcResult<Router> {
     let store =
         CipherStore::new(config.store.clone()).map_err(|_| crate::control::unavailable())?;
-    // DuckDB starts one hash worker per extension segment during verification.
-    // Finish that work before accepting requests instead of racing the first
-    // client workload. Quack sessions still open only when needed.
-    store
-        .prepare_queries()
-        .await
-        .map_err(crate::control::storage)?;
-
     let repository = Repository::system(store);
     // Verify the actual control service before accepting requests. The marker
     // need not exist: an empty new installation is a valid initial state.

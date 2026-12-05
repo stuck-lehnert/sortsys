@@ -11,7 +11,7 @@ pub struct RecoveryLimits {
 }
 
 pub const DEFAULT_RECOVERY_LIMITS: RecoveryLimits = RecoveryLimits {
-    domains: 2_000,
+    domains: 4_096,
     key_generations: 50_000,
 };
 pub const RECOVERY_INVENTORY_PAGE_ITEMS: usize = 256;

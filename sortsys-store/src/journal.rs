@@ -320,6 +320,40 @@ mod tests {
         crate::metadata::initialize(&connection, "memory").unwrap();
         connection
     }
+
+    #[test]
+    fn a_full_stream_selection_counts_and_pages_only_selected_streams() {
+        use sortsys_zerotrust::recovery_inventory::DEFAULT_RECOVERY_LIMITS;
+
+        let connection = memory();
+        let mut request = query_all();
+        let domain_limit = DEFAULT_RECOVERY_LIMITS.domains as usize;
+        request.streams = (1..=domain_limit)
+            .map(|index| format!("project:{index}:master-data"))
+            .collect();
+        request.limit = 1;
+
+        let mut first_visible = append("first", "note:first", "1");
+        first_visible.stream = request.streams[0].clone();
+        let mut last_visible = append("last", "note:last", "2");
+        last_visible.stream = request.streams[domain_limit - 1].clone();
+        let hidden = append("hidden", "note:hidden", "3");
+        let publication = batch("wide-selection", vec![first_visible, last_visible, hidden]);
+        crate::metadata::transact(&connection, "memory", &publication).unwrap();
+
+        let first = query(&connection, "memory", &request).unwrap();
+        assert_eq!(first.current, "2");
+        assert_eq!(first.total, "2");
+        assert_eq!(first.entries[0].entry.id, "last");
+
+        request.before = Some(first.after.unwrap());
+        request.snapshot = Some(first.snapshot);
+        let second = query(&connection, "memory", &request).unwrap();
+        assert_eq!(second.entries.len(), 1);
+        assert_eq!(second.entries[0].entry.id, "first");
+        assert!(second.after.is_none());
+    }
+
     #[test]
     fn immutable_entries_keep_chronological_pages_stable_across_late_backdated_commits() {
         let connection = memory();

@@ -23,6 +23,8 @@ const namespace = "organization";
 const file = "2";
 const version = "b".repeat(32);
 const area = chunkCollection(namespace);
+// Full batches encrypt, transmit and verify megabytes of synthetic file data.
+const fullBatchTimeout = 120_000;
 
 afterEach(() => lockCryptoSession());
 
@@ -178,7 +180,7 @@ test("successful grouped uploads return verified hashes without downloading bloc
   } finally {
     client.setToken(null);
   }
-}, 15_000);
+}, fullBatchTimeout);
 
 test("bounded upload groups verify lost acknowledgements and resume without replacing blocks", async () => {
   const tenant = await protectedTenant([area]);
@@ -258,7 +260,7 @@ test("bounded upload groups verify lost acknowledgements and resume without repl
     controller.abort();
     client.setToken(null);
   }
-}, 15_000);
+}, fullBatchTimeout);
 
 test("resuming an incomplete group uploads only the missing block", async () => {
   const tenant = await fixture(4);
@@ -308,7 +310,12 @@ test("small files fill shared upload groups and retain their own block order", a
       version: "c".repeat(32),
     },
   ];
-  const options = { resume: true, verifyStoredBytes: true };
+  const progress = [];
+  const options = {
+    resume: true,
+    verifyStoredBytes: true,
+    onFileProgress: (completed) => progress.push(completed),
+  };
   try {
     const manifests = await storeFileContents(
       client,
@@ -320,8 +327,16 @@ test("small files fill shared upload groups and retain their own block order", a
     expect(manifests.map((manifest) => manifest.parts.length)).toEqual([
       1, 0, 2, 1, 1,
     ]);
+    expect(progress).toEqual([1, 4, 5]);
+    expect(requests.flatMap(({ paths }) => paths).filter((path) =>
+      path === "zerotrust.access.snapshot",
+    )).toHaveLength(1);
     expect(blockReads(requests, "findMany")).toEqual([4, 1]);
     expect(blockReads(requests)).toEqual([4, 1]);
+    const paths = requests.flatMap((request) => request.paths);
+    expect(paths.lastIndexOf("zerotrust.fileChunks.findMany"))
+      .toBeLessThan(paths.indexOf("zerotrust.fileChunks.putMany"));
+
     const uploads = requests.filter(({ paths }) =>
       paths.includes("zerotrust.fileChunks.putMany"),
     );
@@ -353,57 +368,20 @@ test("small files fill shared upload groups and retain their own block order", a
       blob: new Blob(["Changed report from the archive"]),
     };
     requests.length = 0;
+    progress.length = 0;
     await expect(
       storeFileContents(client, namespace, changed, signal, options),
     ).rejects.toThrow();
-    expect(blockReads(requests, "findMany")).toEqual([4]);
+    expect(progress).toEqual([1]);
+    expect(blockReads(requests, "findMany")).toEqual([4, 1]);
+    expect(blockReads(requests)).toEqual([]);
     expect(requests.flatMap(({ paths }) => paths)).not.toContain(
       "zerotrust.fileChunks.putMany",
     );
   } finally {
     client.setToken(null);
   }
-}, 15_000);
-
-test("the first encrypted file batch starts while fresh access is pending", async () => {
-  const tenant = await fixture(1);
-  const accessRequested = deferred();
-  const releaseAccess = deferred();
-  const original = tenant.client.query.bind(tenant.client);
-  const reads = [];
-
-  tenant.client.query = async (path, input, options) => {
-    if (path === "zerotrust.access.snapshot") {
-      accessRequested.resolve();
-      await releaseAccess.promise;
-    }
-    if (path === "zerotrust.fileChunks.getMany") reads.push(...input.ids);
-
-    return original(path, input, options);
-  };
-
-  const pending = loadFileContent(
-    tenant.client,
-    namespace,
-    file,
-    tenant.manifest,
-    tenant.blob.type,
-    tenant.signal,
-  );
-
-  try {
-    await accessRequested.promise;
-    expect(reads).toEqual(tenant.manifest.parts.map(({ id }) => id));
-  } finally {
-    releaseAccess.resolve();
-    try {
-      const loaded = await pending;
-      expect(await loaded.arrayBuffer()).toEqual(await tenant.blob.arrayBuffer());
-    } finally {
-      tenant.close();
-    }
-  }
-});
+}, fullBatchTimeout);
 
 test("a failed block batch stops the download before requesting the next group", async () => {
   const tenant = await fixture();

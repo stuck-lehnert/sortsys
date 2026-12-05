@@ -1,7 +1,7 @@
 //! Atomic control metadata stored alongside each tenant's ciphertexts. This is
 //! the persistence boundary for the independent DuckDB runtime, not a PG shim.
 use super::StoreError;
-use duckdb::{Connection, OptionalExt, params, params_from_iter};
+use duckdb::{Connection, OptionalExt, ToSql, params, params_from_iter};
 use serde::{Deserialize, Serialize};
 use sortsys_zerotrust::metadata::{MetadataBatch, MetadataReceipt, MetadataRecord, RecordKey};
 use std::collections::BTreeSet;
@@ -10,6 +10,7 @@ pub const MAX_SCAN_BATCH: usize = 32;
 pub const MAX_SCAN_PAGE: usize = 640;
 const DEFAULT_SCAN_PAGE: usize = 128;
 const WIDE_SCAN_BYTES: usize = sortsys_zerotrust::metadata::MAX_RECORD_BYTES;
+const WRITE_PAGE: usize = 128;
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, Hash)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
@@ -481,6 +482,73 @@ pub(super) fn prior_receipt(
     }))
 }
 
+fn write_records(
+    connection: &Connection,
+    catalog: &str,
+    revision: i64,
+    batch: &MetadataBatch,
+) -> Result<Vec<RecordKey>, StoreError> {
+    // Limit the number of bindings per statement even for prepared imports.
+    // Every page is written inside the transaction that checked the guards.
+    for puts in batch.puts.chunks(WRITE_PAGE) {
+        let rows = vec!["(?,?,?,?)"; puts.len()].join(",");
+        let parameters = puts.iter().flat_map(|put| {
+            [
+                &put.record.collection as &dyn ToSql,
+                &put.record.key,
+                &revision,
+                &put.value,
+            ]
+        });
+        connection
+            .execute(
+                &format!(
+                    "INSERT INTO {catalog}.metadata_records(collection,record_key,version,value)
+                      VALUES {rows} ON CONFLICT(collection,record_key)
+                      DO UPDATE SET version=excluded.version,value=excluded.value"
+                ),
+                params_from_iter(parameters),
+            )
+            .map_err(database)?;
+    }
+
+    for deletions in batch.deletes.chunks(WRITE_PAGE) {
+        let rows = vec!["(?,?)"; deletions.len()].join(",");
+        let parameters = deletions.iter().flat_map(|key| [&key.collection, &key.key]);
+        connection.execute(
+            &format!("DELETE FROM {catalog}.metadata_records AS record
+                      USING (VALUES {rows}) AS deleted(collection,record_key)
+                      WHERE record.collection=deleted.collection AND record.record_key=deleted.record_key"),
+            params_from_iter(parameters),
+        ).map_err(database)?;
+    }
+
+    let records = batch
+        .puts
+        .iter()
+        .map(|put| &put.record)
+        .chain(&batch.deletes);
+    let collections: BTreeSet<_> = records.clone().map(|key| key.collection.as_str()).collect();
+    let collections: Vec<_> = collections.into_iter().collect();
+    for collections in collections.chunks(WRITE_PAGE) {
+        let rows = vec!["(?,?)"; collections.len()].join(",");
+        let parameters = collections
+            .iter()
+            .flat_map(|collection| [collection as &dyn ToSql, &revision]);
+        connection
+            .execute(
+                &format!(
+                    "INSERT INTO {catalog}.metadata_collections(collection,version)
+                      VALUES {rows} ON CONFLICT(collection) DO UPDATE SET version=excluded.version"
+                ),
+                params_from_iter(parameters),
+            )
+            .map_err(database)?;
+    }
+
+    Ok(records.cloned().collect())
+}
+
 fn apply(
     connection: &Connection,
     catalog: &str,
@@ -495,41 +563,7 @@ fn apply(
         &format!("UPDATE {catalog}.metadata_state SET revision=revision+1 WHERE singleton RETURNING revision"),
         [], |row| row.get(0),
     ).map_err(database)?;
-    let mut changed = Vec::with_capacity(batch.puts.len() + batch.deletes.len());
-    let mut collections = BTreeSet::new();
-    let mut put_record = connection.prepare(&format!(
-        "INSERT INTO {catalog}.metadata_records VALUES(?,?,?,?) ON CONFLICT(collection,record_key) DO UPDATE SET version=excluded.version,value=excluded.value"
-    )).map_err(database)?;
-    for put in &batch.puts {
-        put_record
-            .execute(params![
-                put.record.collection,
-                put.record.key,
-                revision,
-                put.value
-            ])
-            .map_err(database)?;
-        changed.push(put.record.clone());
-        collections.insert(put.record.collection.as_str());
-    }
-    for deletion in &batch.deletes {
-        connection
-            .execute(
-                &format!(
-                    "DELETE FROM {catalog}.metadata_records WHERE collection=? AND record_key=?"
-                ),
-                params![deletion.collection, deletion.key],
-            )
-            .map_err(database)?;
-        changed.push(deletion.clone());
-        collections.insert(deletion.collection.as_str());
-    }
-    for collection in collections {
-        connection.execute(
-            &format!("INSERT INTO {catalog}.metadata_collections VALUES(?,?) ON CONFLICT(collection) DO UPDATE SET version=excluded.version"),
-            params![collection,revision],
-        ).map_err(database)?;
-    }
+    let changed = write_records(connection, catalog, revision, batch)?;
     crate::journal::append(connection, catalog, &batch.journal)?;
     let event = MetadataEvent {
         revision: revision.to_string(),
@@ -1031,6 +1065,78 @@ mod tests {
             .unwrap();
         assert_eq!(receipts, 1);
     }
+
+    #[test]
+    fn write_pages_share_a_revision_and_preserve_the_event_order() {
+        let connection = memory();
+        let keys: Vec<_> = (0..=WRITE_PAGE)
+            .map(|index| key(&format!("member:{index}")))
+            .collect();
+        let creation = MetadataBatch {
+            operation: "create:pages".into(),
+            checks: keys
+                .iter()
+                .map(|record| RecordCheck {
+                    record: record.clone(),
+                    version: None,
+                })
+                .collect(),
+            collections: vec![],
+            puts: keys
+                .iter()
+                .map(|record| RecordPut {
+                    record: record.clone(),
+                    value: "original".into(),
+                })
+                .collect(),
+            deletes: vec![],
+            hints: vec![],
+            journal: vec![],
+        };
+        transact(&connection, "memory", &creation).unwrap();
+
+        let mut update = batch("update:pages", keys[0].clone(), Some("1"), "updated");
+        let absent = RecordKey {
+            collection: "other".into(),
+            key: keys[0].key.clone(),
+        };
+        update.deletes.extend_from_slice(&keys[1..]);
+        update.deletes.push(absent.clone());
+        update
+            .checks
+            .extend(update.deletes.iter().map(|record| RecordCheck {
+                record: record.clone(),
+                version: (record != &absent).then(|| "1".into()),
+            }));
+        let receipt = transact(&connection, "memory", &update).unwrap();
+        assert_eq!(receipt.revision, "2");
+        assert_eq!(transact(&connection, "memory", &update).unwrap(), receipt);
+
+        let remaining = read(&connection, "memory", &keys).unwrap();
+        assert_eq!(remaining[0].value.as_deref(), Some("updated"));
+        assert_eq!(remaining[0].version.as_deref(), Some("2"));
+        assert!(
+            remaining[1..]
+                .iter()
+                .all(|record| record.version.is_none() && record.value.is_none())
+        );
+        assert_eq!(
+            collection_version(&connection, "memory", "accounts").unwrap(),
+            2
+        );
+        assert_eq!(
+            collection_version(&connection, "memory", "other").unwrap(),
+            2
+        );
+
+        let event = events(&connection, "memory", "1").unwrap();
+        assert_eq!(event.len(), 1);
+        assert_eq!(
+            event[0].changed,
+            keys.into_iter().chain([absent]).collect::<Vec<_>>()
+        );
+    }
+
     #[test]
     fn collection_pages_refuse_phantoms_and_record_checks_prevent_lost_updates() {
         let connection = memory();

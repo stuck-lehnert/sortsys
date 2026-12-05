@@ -3912,10 +3912,11 @@ window.cryptoFixture = {
   },
   async remember() {
     const identity = await createIdentity();
+    const recoveryKey = await signingPair();
     const exportKey = base64(crypto.getRandomValues(new Uint8Array(64)));
     const vault = await createAccountVault(exportKey, TENANT, USER, identity, {
       recoveryGeneration: "1",
-      recoverySigningKey: base64(crypto.getRandomValues(new Uint8Array(32))),
+      recoverySigningKey: await publicSigningKey(recoveryKey.publicKey),
     });
     const opened = await openAccountVault(exportKey, TENANT, USER, vault);
     const stored = await rememberDeviceVault(opened.dataKey, vault);

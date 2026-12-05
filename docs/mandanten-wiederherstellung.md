@@ -146,7 +146,7 @@ verhindern die Veröffentlichung. Die temporären Datensätze verändern keine
 aktiven Konten oder Schlüssel und laufen mit der Challenge ab. Der Transport
 erlaubt je Challenge genau ein Manifest mit höchstens 512 Teilen und 64 MiB.
 Ein anderer Wiederherstellungsvorgang benötigt eine neue Challenge. Die Prüfung
-des vollständigen Schlüsselbestands erlaubt vorerst höchstens 2.000 Bereiche
+des vollständigen Schlüsselbestands erlaubt höchstens 4.096 Bereiche
 und 50.000 Schlüsselstände. Das Berechtigungsmodell begrenzt die Bereichszahl
 weiterhin unabhängig von der übertragenen Paketgröße.
 

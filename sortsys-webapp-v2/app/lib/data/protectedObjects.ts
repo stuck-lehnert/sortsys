@@ -19,6 +19,7 @@ import {
   openBox,
   compilePolicy,
   compileReadership,
+  DEFAULT_RECOVERY_LIMITS,
   randomSecret,
   verifyDomain,
   domainBoxSigner,
@@ -32,7 +33,7 @@ import {
   verifyCreationOrigin,
   type SigningPublicKey,
 } from "@sortsys/zerotrust/sortsys";
-import type { EncryptedObject, Facet } from "@sortsys/zerotrust/sortsys";
+import type { Action, EncryptedObject, Facet } from "@sortsys/zerotrust/sortsys";
 import {
   captureAccountScope,
   trustedHistory,
@@ -54,8 +55,9 @@ import {
   type StockState,
 } from "./stockObjects";
 import { stockKind } from "@sortsys/zerotrust/sortsys";
-import { ciphertextReference } from "./ciphertextReference";
 import { checkDeliveryObjects } from "./deliveryRegistry";
+import { commercialLinksPacket } from "./commercialCaseLinks";
+import { ciphertextReference } from "./ciphertextReference";
 import { announceDataChanges } from "./runtime/changes";
 import { mapConcurrent } from "./runtime/concurrentReads";
 import {
@@ -149,8 +151,8 @@ export async function protectedCollection(
   );
 }
 
-/** Read a single object and its epoch from the same access snapshot. Never
- * fall back to a page read from a later content view for a signed command. */
+/** Open only the exact packet returned with the active content epoch. A
+ * command must not fall back to a page read from a later content view. */
 export async function protectedLivePacket(
   client: Client,
   area: Collection,
@@ -158,12 +160,11 @@ export async function protectedLivePacket(
 ) {
   const request = { ...pageRequest(area), includeOpenings: false };
   const context = await collectionContext(client, signal, [area.domain], undefined, {
-    pages: [request],
     includeContentEpoch: true,
+    pages: { selections: [request] },
   });
   const page = context.pages.get(pageKey(request));
   const domain = context.domains.get(area.domain);
-
   if (
     context.contentEpoch === undefined ||
     !page ||
@@ -172,15 +173,13 @@ export async function protectedLivePacket(
     page.after !== null ||
     !Array.isArray(page.objects) ||
     page.objects.length !== 1
-  ) {
+  )
     throw new InvalidProtectedData();
-  }
 
   const collection = openCollection(client, area, signal, context);
   try {
     const object = await collection.open(page.objects[0], area.prefix);
     context.live();
-
     return {
       object,
       account: context.account,
@@ -335,7 +334,7 @@ export async function protectedReadView(
 ) {
   if (
     !Array.isArray(source.domains) ||
-    source.domains.length > 2000 ||
+    source.domains.length > DEFAULT_RECOVERY_LIMITS.domains ||
     new Set(source.domains.map(({ id }) => id)).size !== source.domains.length
   )
     throw new InvalidProtectedData();
@@ -372,7 +371,7 @@ async function bindCollections(
     signal,
     selectedDomains,
     source,
-    { pages: initialRequests },
+    initialRequests.length ? { pages: { selections: initialRequests } } : undefined,
   );
   function live() {
     if (signal.aborted || unlockedAccount() !== context.account)
@@ -417,79 +416,77 @@ async function bindCollections(
       }
     });
   }
-  let explicitAccess: ReturnType<typeof compilePolicy> | undefined;
-  const open = (area: Collection) => openCollection(client, area, signal, context);
+  const open = (collection: Collection) =>
+    openCollection(client, collection, signal, context);
 
-  return Object.assign(
-    open,
-    {
-      prefetch,
-      async read(area: Collection, options?: { includeTombstones?: boolean }) {
-        const collection = open(area);
-        try {
-          return await collection.read(undefined, options);
-        } finally {
-          collection.close();
-        }
-      },
-      areas(select: (domain: string) => Collection | null): Collection[] {
-        live();
-        const selected: Collection[] = [];
-        for (const domain of context.domains.values()) {
-          const area = select(domain.id);
-          if (!area) continue;
-          if (
-            area.domain !== domain.id ||
-            area.scope !== domain.scope ||
-            area.facet !== domain.facet
-          )
-            throw new InvalidProtectedData();
-          if (readable(area)) selected.push(area);
-        }
-        if (selected.length > 2000) throw new InvalidProtectedData();
-        return selected;
-      },
-      activityStamp() {
-        live();
-        return JSON.stringify([
-          context.history.current.generation,
-          context.permissions,
-          Array.from(context.domains.values(), (domain) => [
-            domain.id,
-            domain.generation,
-            domain.rotationRequired,
-          ]),
-        ]);
-      },
-      tenant: context.account.tenant,
-      authority: context.history.authority,
-      identityCertificate: context.history.identityCertificate,
-      proofSigner: context.history.proofSigner,
-      catalogueDeletion: context.author.catalogueDeletion,
-      controlAuthor: context.author.control,
-      root: {
-        generation: context.history.current.generation,
-        policyVersion: context.permissions.version,
-      },
-      hasArea,
-      readable,
-      explicitlyAllows(...rule: Parameters<ReturnType<typeof compilePolicy>["allows"]>) {
-        live();
-        explicitAccess ??= compilePolicy(context.rootPolicy, [context.subject]);
-        return explicitAccess.allows(...rule);
-      },
+  let rootAccess: ReturnType<typeof compilePolicy> | undefined;
+
+  return Object.assign(open, {
+    prefetch,
+    async read(area: Collection, options?: { includeTombstones?: boolean }) {
+      const collection = open(area);
+      try {
+        return await collection.read(undefined, options);
+      } finally {
+        collection.close();
+      }
     },
-  );
+    areas(select: (domain: string) => Collection | null): Collection[] {
+      live();
+      const selected: Collection[] = [];
+      for (const domain of context.domains.values()) {
+        const area = select(domain.id);
+        if (!area) continue;
+        if (
+          area.domain !== domain.id ||
+          area.scope !== domain.scope ||
+          area.facet !== domain.facet
+        )
+          throw new InvalidProtectedData();
+        if (readable(area)) selected.push(area);
+      }
+      return selected;
+    },
+    activityStamp() {
+      live();
+      return JSON.stringify([
+        context.history.current.generation,
+        context.permissions,
+        Array.from(context.domains.values(), (domain) => [
+          domain.id,
+          domain.generation,
+          domain.rotationRequired,
+        ]),
+      ]);
+    },
+    tenant: context.account.tenant,
+    authority: context.history.authority,
+    identityCertificate: context.history.identityCertificate,
+    proofSigner: context.history.proofSigner,
+    catalogueDeletion: context.author.catalogueDeletion,
+    controlAuthor: context.author.control,
+    root: {
+      generation: context.history.current.generation,
+      policyVersion: context.permissions.version,
+    },
+    hasArea,
+    readable,
+    explicitlyAllows(scope: string, facet: Facet, action: Action): boolean {
+      live();
+      rootAccess ??= compilePolicy(context.rootPolicy, [context.subject]);
+      return rootAccess.allows(scope, facet, action);
+    },
+  });
 }
 async function collectionContext(
   client: Client,
   signal: AbortSignal,
   selection?: string | readonly string[],
   source?: PreparedPageSource,
-  request: {
-    pages?: QueryInput<"zerotrust.objects.list">[];
-    includeContentEpoch?: boolean;
-  } = {},
+  selectionOptions: Pick<
+    QueryInput<"zerotrust.access.snapshot">,
+    "includeContentEpoch" | "pages"
+  > = {},
 ) {
   let options: QueryInput<"zerotrust.access.snapshot"> =
     source ? { includeDomains: false } : {};
@@ -498,10 +495,6 @@ async function collectionContext(
   } else if (selection !== undefined) {
     options = { domains: [...selection] };
   }
-  const initialRequests = request.pages ?? [];
-  if (initialRequests.length) options.pages = { selections: initialRequests };
-  if (request.includeContentEpoch) options.includeContentEpoch = true;
-
   const {
     account,
     history,
@@ -510,11 +503,14 @@ async function collectionContext(
     permissions,
     domains: currentDomains,
     origins,
-    contentEpoch,
     pages: initialPages,
+    contentEpoch,
     live,
     compiledAccess,
-  } = await verifiedAccessContext(client, signal, options);
+  } = await verifiedAccessContext(client, signal, {
+    ...options,
+    ...selectionOptions,
+  });
   const domains = source?.domains ?? currentDomains;
   const author = createObjectAuthorVerifier(
     client,
@@ -522,6 +518,7 @@ async function collectionContext(
     rootPolicy,
   );
   const pages = new Map<string, ObjectPage>();
+  const initialRequests = selectionOptions.pages?.selections ?? [];
   for (const [index, request] of initialRequests.entries()) {
     const page = initialPages?.[index];
     if (page) pages.set(pageKey(request), page);
@@ -537,10 +534,10 @@ async function collectionContext(
     account,
     history,
     subject,
-    permissions,
     rootPolicy,
     contentEpoch,
     live,
+    permissions,
     domains: new Map(domains.map((domain) => [domain.id, domain])),
     origins,
     author,
@@ -1228,19 +1225,13 @@ function openCollection(
             account.identity.signingKey.privateKey,
           )
         : undefined;
-      const commercialScope =
-        collection.scope.startsWith("commercial:") ||
-        collection.scope.startsWith("project:");
-      let commercialLinks: MutateInput<"zerotrust.objects.save">["commercialLinks"];
-      if (!deleting && commercialScope) {
-        const { commercialLinksPacket } = await import("./commercialCaseLinks");
-        commercialLinks = await commercialLinksPacket(
-          envelope,
-          value,
-          account.identity.signingKey.privateKey,
-        );
-      }
-
+      const commercialLinks = deleting
+        ? undefined
+        : await commercialLinksPacket(
+            envelope,
+            value,
+            account.identity.signingKey.privateKey,
+          );
       const resourceAccess = await toolResponsibilityPacket(
         origin,
         envelope,

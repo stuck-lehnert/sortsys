@@ -593,7 +593,6 @@ export default function ProjectFilesPage() {
         await uploadProjectFile(file, folderId);
       }
 
-      await client.invalidate("projects.files.list");
       notifications.success({
         title:
           selected.length === 1

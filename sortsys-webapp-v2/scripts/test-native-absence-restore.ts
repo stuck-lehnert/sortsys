@@ -161,6 +161,9 @@ try {
     }]);
 
     const now = new Date().toISOString();
+    const otherRequestSignature = template.envelope.signature;
+    assert.notEqual(otherRequestSignature, request.envelope.signature);
+
     const wrongDecision: AbsenceDecision = {
       format: "sortsys-absence-decision-v1",
       userId: user.id,

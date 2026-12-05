@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import type { Client } from "@sortsys/v2-client";
 import { acceptVaultWithKey, type UnlockedAccount } from "../app/lib/crypto/session";
-import { changeCommercialAccess, changeCommercialCreation } from "../app/lib/crypto/permissions";
+import { accessDraft, editAccessDraft } from "../app/lib/crypto/accessProfiles";
+import { offerNumberAccessChanges } from "../app/lib/crypto/invoiceAccess";
+import {
+  changeAreaActionAccesses,
+  changeCommercialAccess,
+  changeCommercialCreation,
+} from "../app/lib/crypto/permissions";
 import { createBusinessClient } from "../app/lib/data/businessClient";
 import { commercialCollection } from "../app/lib/data/commercialAreas";
 import { commercialFacetPayload } from "../app/lib/data/commercialData";
@@ -11,11 +17,48 @@ import { protectedCollection, required } from "../app/lib/data/protectedObjects"
 export async function testCommercialCaseAccess(ownerClient: Client, memberClient: Client, owner: UnlockedAccount, member: UnlockedAccount, driver: () => Promise<DuckDriver>, signal: AbortSignal) {
   const memberId = (await required(memberClient.query("auth.sessionInfo", undefined))).user.id, subject = `user:${memberId}`;
   await changeCommercialCreation(ownerClient, subject, true, signal);
+
+  const createOffer = {
+    kind: "offer" as const,
+    title: "Angebot vom freigegebenen Mitarbeiter",
+    scopeItemIds: [],
+  };
+
+  async function rejectsWithoutLedger() {
+    await acceptVaultWithKey(member.dataKey, member.vault, member.username, false);
+    const mutations: string[] = [];
+    const observed: Client = {
+      ...memberClient,
+      mutate: ((path, input, options) => {
+        mutations.push(path);
+        return memberClient.mutate(path, input, options);
+      }) as Client["mutate"],
+    };
+    const business = createBusinessClient(observed, { productDriver: driver });
+
+    try {
+      const [result, error] = await business.mutate("commercial.cases.create", createOffer);
+      assert.equal(result, null);
+      assert.ok(error, "The creation capability does not grant offer numbering access");
+      assert.ok(!mutations.includes("zerotrust.domains.putMany"));
+      assert.ok(!mutations.includes("zerotrust.objects.batch"));
+    } finally {
+      business.dispose();
+      await acceptVaultWithKey(owner.dataKey, owner.vault, owner.username, false);
+    }
+  }
+
+  await rejectsWithoutLedger();
+
+  const actions = ["read", "create", "update"] as const;
+  const grant = editAccessDraft(accessDraft("none"), { actions }, actions);
+  await changeAreaActionAccesses(ownerClient, subject, offerNumberAccessChanges(grant), signal);
+
   await acceptVaultWithKey(member.dataKey, member.vault, member.username, false);
   let id: string;
   let business = createBusinessClient(memberClient, { productDriver: driver });
   try {
-    id = (await required(business.mutate("commercial.cases.create", { kind: "offer", title: "Angebot vom freigegebenen Mitarbeiter", scopeItemIds: [] }))).id;
+    id = (await required(business.mutate("commercial.cases.create", createOffer))).id;
     await required(business.mutate("commercial.cases.update", { id, title: "Angebot vom freigegebenen Mitarbeiter", customerId: null, counterpartyName: null, validUntil: null, notes: "Kalkulationsnotiz vor Rechteänderung" }));
     assert.equal((await required(business.query("commercial.cases.get", { id }))).case.notes, "Kalkulationsnotiz vor Rechteänderung");
   } finally { business.dispose(); await acceptVaultWithKey(owner.dataKey, owner.vault, owner.username, false); }
@@ -51,6 +94,11 @@ export async function testCommercialCaseAccess(ownerClient: Client, memberClient
     assert.equal(original.case.title, "Stammdaten ohne Preisfreigabe geändert");
     assert.equal(original.case.netAmount, "879.25"); assert.equal(original.case.notes, "Neue interne Kalkulationsnotiz nach Entzug");
   } finally { business.dispose(); }
+
+  const revoke = editAccessDraft(accessDraft(grant.value), "none", actions);
+  await changeAreaActionAccesses(ownerClient, subject, offerNumberAccessChanges(revoke), signal);
+  await rejectsWithoutLedger();
+
   await changeCommercialCreation(ownerClient, subject, false, signal);
   console.log("Commercial case access verified: ordinary delegated creator, independently revoked price/note keys, master-data editing without private keys and preservation of unseen prices/notes.");
 }

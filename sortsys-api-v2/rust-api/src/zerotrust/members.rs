@@ -32,6 +32,46 @@ struct MemberCreation {
     source: Option<InitialMemberState>,
     proof: String,
 }
+
+const INITIAL_MEMBER_PAGE: usize = 8;
+
+#[derive(Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+struct InitialMemberBatch {
+    members: Vec<MemberCreation>,
+}
+
+impl InitialMemberBatch {
+    fn context(&self) -> RpcResult<&str> {
+        let Some(first) = self
+            .members
+            .first()
+            .and_then(|member| member.source.as_ref())
+        else {
+            return Err(invalid());
+        };
+        if self.members.len() > INITIAL_MEMBER_PAGE {
+            return Err(invalid());
+        }
+
+        let mut ids = std::collections::BTreeSet::new();
+        let mut usernames = std::collections::BTreeSet::new();
+        for member in &self.members {
+            validate_username(&member.username)?;
+            if !member
+                .source
+                .as_ref()
+                .is_some_and(|source| source.context == first.context)
+                || !ids.insert(member.user_id()?.0)
+                || !usernames.insert(member.username.as_str())
+            {
+                return Err(invalid());
+            }
+        }
+        Ok(&first.context)
+    }
+}
+
 #[derive(Clone, Deserialize, Serialize, PartialEq, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct InitialMemberState {
@@ -265,6 +305,7 @@ pub(crate) use persistence::register as register_metadata;
 pub(super) fn register_contract(builder: ProcedureRegistryBuilder) -> ProcedureRegistryBuilder {
     builder
         .mutation_stub::<MemberCreation, Success>("zerotrust.members.create")
+        .mutation_stub::<InitialMemberBatch, Success>("zerotrust.members.reserveInitial")
         .query_stub::<CreationId, CreatedMember>("zerotrust.members.creation")
         .query_stub::<CreationId, MemberStatus>("zerotrust.members.status")
         .query_stub::<ChangeReceiptId, MemberChange>("zerotrust.members.changeReceipt")
@@ -286,6 +327,41 @@ mod tests {
             proof: String::new(),
         }
     }
+
+    #[test]
+    fn initial_reservation_pages_are_bounded_and_use_one_source_context() {
+        let mut member = request();
+        member.source = Some(InitialMemberState {
+            context: "backup:example".into(),
+            locale: "de".into(),
+            created_micros: "0".into(),
+            modified_micros: "0".into(),
+            deactivated_micros: None,
+            archived_micros: None,
+        });
+        let mut page = InitialMemberBatch {
+            members: vec![member.clone()],
+        };
+        assert_eq!(page.context().unwrap(), "backup:example");
+
+        page.members.push(member.clone());
+        assert!(page.context().is_err());
+        page.members[1].id = "5".into();
+        assert!(page.context().is_err());
+        page.members[1].username = "berta.muster".into();
+        assert!(page.context().is_ok());
+
+        page.members[1].source.as_mut().unwrap().context = "backup:other".into();
+        assert!(page.context().is_err());
+        page.members[1].source = None;
+        assert!(page.context().is_err());
+
+        page.members = vec![member; INITIAL_MEMBER_PAGE + 1];
+        assert!(page.context().is_err());
+        page.members.clear();
+        assert!(page.context().is_err());
+    }
+
     #[test]
     fn reservations_accept_only_canonical_technical_identifiers() {
         assert!(request().frame().is_ok());

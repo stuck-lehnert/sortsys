@@ -16,7 +16,7 @@ use std::{
 };
 use tokio::{process::Command, task::JoinHandle};
 
-pub(in crate::zerotrust) mod batching;
+pub(super) mod batching;
 mod billing_permissions;
 mod cold_restore;
 mod content_views;
@@ -68,6 +68,22 @@ async fn browser(mode: &str, root: &Path, endpoints: Option<&[String]>) {
     browser_with_tenant(mode, root, endpoints, None).await;
 }
 
+// Allow emulated DuckDB to finish the fixture without changing RPC or browser
+// interaction timeouts. Native test runs keep their existing deadlines.
+fn fixture_deadline(default: Duration) -> Duration {
+    let Some(value) = std::env::var_os("SORTSYS_NATIVE_TEST_TIMEOUT_FACTOR") else {
+        return default;
+    };
+
+    let factor = value
+        .to_str()
+        .and_then(|value| value.parse::<u32>().ok())
+        .filter(|factor| (1..=24).contains(factor))
+        .expect("SORTSYS_NATIVE_TEST_TIMEOUT_FACTOR must be an integer from 1 to 24");
+
+    default * factor
+}
+
 async fn browser_with_tenant(
     mode: &str,
     root: &Path,
@@ -92,6 +108,9 @@ async fn browser_with_tenant(
             "owner"
             | "owner-minimal"
             | "owner-bootstrap"
+            | "owner-commercial-restore"
+            | "owner-commercial-activation-first"
+            | "owner-commercial-retirement-first"
             | "owner-content-preparation"
             | "owner-staging"
             | "owner-print-templates"
@@ -105,6 +124,9 @@ async fn browser_with_tenant(
             | "owner-access-publications"
             | "owner-backup"
             | "owner-backup-archive" => "scripts/test-owner-setup.ts",
+            "owner-offer-numbering"
+            | "owner-offer-retirement-preparation"
+            | "owner-offer-retirement-authorization" => "scripts/test-native-offer-numbering.ts",
             "invitations" => "scripts/test-duckdb-invitations.ts",
             "member-renames" => "scripts/test-native-member-renames.ts",
             "member-deletion" => "scripts/test-native-member-deletion.ts",
@@ -203,6 +225,12 @@ async fn browser_with_tenant(
         // Two enrolments and several full project provisions use independent
         // encrypted areas before the assignment and revocation can be compared.
         Duration::from_secs(660)
+    } else if mode == "document-search"
+        && std::env::var("SORTSYS_NATIVE_BROWSER").as_deref() == Ok("1")
+    {
+        // The browser scenario runs after the native document matrix. Give
+        // both scenarios time to finish without relaxing any UI deadline.
+        Duration::from_secs(600)
     } else if matches!(
         mode,
         "recovery"
@@ -227,6 +255,12 @@ async fn browser_with_tenant(
             | "owner-access-publications"
             | "owner-backup"
             | "owner-backup-archive"
+            | "owner-offer-numbering"
+            | "owner-offer-retirement-preparation"
+            | "owner-offer-retirement-authorization"
+            | "owner-commercial-restore"
+            | "owner-commercial-activation-first"
+            | "owner-commercial-retirement-first"
             | "owner-project-access"
     ) {
         Duration::from_secs(300)
@@ -242,25 +276,7 @@ async fn browser_with_tenant(
     } else {
         Duration::from_secs(90)
     };
-    let deadline = if mode == "document-search"
-        && std::env::var("SORTSYS_NATIVE_BROWSER").as_deref() == Ok("1")
-    {
-        // The browser scenario runs after the native document matrix. Give
-        // both scenarios time to finish without relaxing any UI deadline.
-        Duration::from_secs(600)
-    } else if mode == "owner-content-preparation" {
-        let factor = std::env::var("SORTSYS_NATIVE_TEST_TIMEOUT_FACTOR")
-            .unwrap_or_else(|_| "1".into())
-            .parse::<u32>()
-            .ok()
-            .filter(|factor| (1..=24).contains(factor))
-            .expect("SORTSYS_NATIVE_TEST_TIMEOUT_FACTOR must be an integer from 1 to 24");
-        deadline * factor
-    } else {
-        deadline
-    };
-
-    let result = tokio::time::timeout(deadline, command.status())
+    let result = tokio::time::timeout(fixture_deadline(deadline), command.status())
         .await
         .expect("browser auth test timed out")
         .unwrap();
@@ -622,6 +638,7 @@ async fn browser_password_changes_revoke_peer_sessions_without_postgres() {
             .is_err()
     );
 
+    let started = std::time::Instant::now();
     let attempts = futures_util::future::join_all((0..12).map(|number| {
         let repository = if number % 2 == 0 {
             first.clone()
@@ -639,15 +656,32 @@ async fn browser_password_changes_revoke_peer_sessions_without_postgres() {
         }
     }))
     .await;
+
+    let outcomes: Vec<_> = attempts
+        .iter()
+        .map(|attempt| {
+            attempt.as_ref().map(|_| ()).map_err(|error| {
+                let cause = match error.message.as_str() {
+                    "Login temporarily unavailable" => "reservation deadline",
+                    "Control storage unavailable" => "control storage",
+                    _ => "other",
+                };
+                (&error.code, error.http_code, cause)
+            })
+        })
+        .collect();
+    let elapsed = started.elapsed();
     assert_eq!(
         attempts.iter().filter(|attempt| attempt.is_ok()).count(),
-        10
+        10,
+        "expected 10 reservations through the shared budget after {elapsed:?}: {outcomes:?}"
     );
     assert!(
         attempts
             .iter()
             .filter_map(|attempt| attempt.as_ref().err())
-            .all(|error| error.code == ErrorCode::TooManyRequests)
+            .all(|error| error.code == ErrorCode::TooManyRequests),
+        "expected the remaining attempts to be throttled: {outcomes:?}"
     );
     let successful = attempts.into_iter().find_map(Result::ok).unwrap();
     successful.succeeded(&first).await;
@@ -1549,6 +1583,33 @@ async fn delivery_browser_fixture(mode: &str) {
 
 #[tokio::test]
 #[ignore = "scripts/test-native-auth provides disposable DuckDB, Bun and loopback listeners"]
+async fn offer_numbering_is_atomic_across_independent_api_instances() {
+    commercial_browser_fixture("owner-offer-numbering").await;
+}
+
+#[tokio::test]
+#[ignore = "scripts/test-native-auth provides disposable DuckDB, Bun and loopback listeners"]
+async fn offer_retirement_preparation_requires_every_delete_grant_across_api_instances() {
+    commercial_browser_fixture("owner-offer-retirement-preparation").await;
+}
+
+async fn commercial_browser_fixture(mode: &str) {
+    assert_eq!(
+        std::env::var("SORTSYS_DISPOSABLE_AUTH_TEST").as_deref(),
+        Ok("1")
+    );
+    let root = PathBuf::from(std::env::var("SORTSYS_NATIVE_AUTH_ROOT").unwrap());
+    let config = QuackConfig::from_env().unwrap().unwrap();
+    assert!(config.control_url.starts_with("http://127.0.0.1:"));
+    let mut settings = configuration(config);
+    settings.admin_hash = bcrypt::hash("Disposable-operator-password-2026!", 4)
+        .unwrap()
+        .into();
+    processes::run_browser(&settings, &root, mode).await;
+}
+
+#[tokio::test]
+#[ignore = "scripts/test-native-auth provides disposable DuckDB, Bun and loopback listeners"]
 async fn project_access_rotates_each_facet_across_independent_api_instances() {
     assert_eq!(
         std::env::var("SORTSYS_DISPOSABLE_AUTH_TEST").as_deref(),
@@ -1571,6 +1632,16 @@ async fn prepared_business_changes_publish_atomically_across_api_instances() {
         std::env::var("SORTSYS_DISPOSABLE_AUTH_TEST").as_deref(),
         Ok("1")
     );
+
+    // Both APIs and their measuring proxies run on this test's current-thread
+    // runtime. Keep diagnostics local to it instead of installing a global logger.
+    let diagnostics = tracing_subscriber::fmt()
+        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+        .with_test_writer()
+        .with_ansi(false)
+        .finish();
+    let _diagnostics = tracing::subscriber::set_default(diagnostics);
+
     let root = PathBuf::from(std::env::var("SORTSYS_NATIVE_AUTH_ROOT").unwrap());
     let config = QuackConfig::from_env().unwrap().unwrap();
     let (first_store, first_probe, _first_proxy) = batching::measured_store(&config).await;
@@ -1591,6 +1662,23 @@ async fn prepared_business_changes_publish_atomically_across_api_instances() {
         "the grouped object-page RPC must send two ranges in one store request"
     );
     let reads = [first_probe.take_reads(), second_probe.take_reads()];
+    assert!(
+        reads.iter().flatten().any(|records| {
+            ["direct-publication:1", "direct-publication:2"]
+                .iter()
+                .all(|id| {
+                    records
+                        .iter()
+                        .any(|record| record.collection == "object-locations" && record.key == *id)
+                })
+                && records
+                    .iter()
+                    .filter(|record| record.collection == "object-changes")
+                    .count()
+                    == 2
+        }),
+        "the direct publication must observe both locations and new journal entries in one store read"
+    );
     let selected_product_batches = reads
         .iter()
         .flatten()

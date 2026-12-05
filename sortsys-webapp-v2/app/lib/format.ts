@@ -155,6 +155,40 @@ export const formatCurrency = localizedNumberFormatter({
   currency: "EUR",
 });
 
+const commercialCurrencies = new Map<
+  string,
+  ReturnType<typeof localizedNumberFormatter>
+>();
+
+export function formatCommercialMoney(
+  amount: string | null | undefined,
+  currency = "EUR",
+  unitPrice = false,
+): string {
+  if (amount == null) return "—";
+
+  const value = Number(amount);
+  if (currency === "EUR" && !unitPrice) return formatCurrency(value);
+
+  const maximumFractionDigits = unitPrice ? 3 : 2;
+  const key = `${currency}:${maximumFractionDigits}`;
+  let format = commercialCurrencies.get(key);
+  if (!format) {
+    // Currency codes come from the document. Keep only a small working set.
+    if (commercialCurrencies.size >= 16) {
+      commercialCurrencies.delete(commercialCurrencies.keys().next().value!);
+    }
+    format = localizedNumberFormatter({
+      style: "currency",
+      currency,
+      maximumFractionDigits,
+    });
+    commercialCurrencies.set(key, format);
+  }
+
+  return format(value);
+}
+
 const formatPercentageValue = localizedNumberFormatter({
   minimumFractionDigits: 1,
   maximumFractionDigits: 1,

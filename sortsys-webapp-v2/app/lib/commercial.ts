@@ -8,13 +8,14 @@ import {
   type DerivationOptions,
   type GaebPhase,
 } from "@sortsys/gaeb";
-import { uiText, currentLocaleTag } from "./i18n";
+import { uiText } from "./i18n";
 import { client } from "./client";
 export type CommercialCase = QueryResult<"commercial.cases.list">[number];
 export type CommercialDetail = QueryResult<"commercial.cases.get">;
 export type CommercialDocument = CommercialDetail["documents"][number];
 export type CommercialKind = CommercialCase["kind"];
 export { isAcceptedContract } from "./data/commercialData";
+export { formatCommercialMoney as money } from "./format";
 export const kindLabel = (kind: CommercialKind) =>
   ({
     offer: uiText("Angebot", "Offer"),
@@ -83,18 +84,6 @@ export const purposeLabel = (
       "Supplier confirmation",
     ),
   })[doc.purpose] ?? doc.fileName;
-export const money = (
-  amount: string | null | undefined,
-  currency = "EUR",
-  unitPrice = false,
-) =>
-  amount == null
-    ? "—"
-    : new Intl.NumberFormat(currentLocaleTag(), {
-        style: "currency",
-        currency,
-        maximumFractionDigits: unitPrice ? 3 : 2,
-      }).format(Number(amount));
 export function commercialError(error: unknown): string {
   const message = error instanceof Error ? error.message : "";
   const known: Array<[string, string]> = [
@@ -283,6 +272,13 @@ export function commercialError(error: unknown): string {
       uiText(
         "Die besonderen Preisregeln dieses Leistungsverzeichnisses werden beim Ableiten noch nicht unterstützt. Die Originaldatei bleibt erhalten.",
         "Derivation does not yet support this bill's special pricing rules. The original file is retained.",
+      ),
+    ],
+    [
+      "workflow-position-outside-scope",
+      uiText(
+        "Das Angebot enthält Positionen, die nicht in der Anfrage stehen.",
+        "The offer contains items that are not in the inquiry.",
       ),
     ],
     [

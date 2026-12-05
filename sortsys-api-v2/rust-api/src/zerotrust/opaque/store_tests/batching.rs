@@ -12,7 +12,12 @@ use sortsys_zerotrust::{
     anchors::{ANCHOR_COLLECTION, RecordAnchor, RecordCheckpoint},
     metadata::RecordKey,
 };
-use std::sync::Mutex;
+use std::sync::{
+    Mutex,
+    atomic::{AtomicU64, Ordering},
+};
+
+static VALIDATIONS: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone)]
 pub(in crate::zerotrust) struct ReadProbe {
@@ -49,6 +54,16 @@ async fn forward_metadata(
     } else if path == "metadata/scan" {
         probe.scans.lock().unwrap().push(1);
     }
+
+    let validation = (path == "metadata/validate")
+        .then(|| VALIDATIONS.fetch_add(1, Ordering::Relaxed));
+    if let Some(validation) = validation {
+        tracing::debug!(
+            target: "sortsys_api::zerotrust_test::proxy",
+            validation,
+            "Forward metadata validation"
+        );
+    }
     let response = probe
         .client
         .post(format!("{}/{path}", probe.upstream))
@@ -62,7 +77,16 @@ async fn forward_metadata(
     if !status.is_success() && status != StatusCode::CONFLICT {
         eprintln!("Datendienst-Testproxy: {path} antwortet mit {status}");
     }
-    (status, response.bytes().await.unwrap()).into_response()
+    let reply = response.bytes().await.unwrap();
+    if let Some(validation) = validation {
+        tracing::debug!(
+            target: "sortsys_api::zerotrust_test::proxy",
+            validation,
+            %status,
+            "Return metadata validation response"
+        );
+    }
+    (status, reply).into_response()
 }
 
 pub(in crate::zerotrust) async fn measured_store(
@@ -289,7 +313,11 @@ async fn protected_write_batches_preserve_missing_record_and_checkpoint_guards()
     publication.put(records[0].clone(), &999_u64).await.unwrap();
     let mut requested = records.clone();
     requested.extend(records.clone());
-    publication.prefetch_protected(requested).await.unwrap();
+    let guard = key("test-batched-guards", "permission");
+    publication
+        .prefetch_with_protected(vec![guard.clone()], requested)
+        .await
+        .unwrap();
     publication
         .prefetch_protected(records.clone())
         .await
@@ -304,12 +332,12 @@ async fn protected_write_batches_preserve_missing_record_and_checkpoint_guards()
             .await
             .unwrap();
     }
-    // One initial read, then 1,199 previously unseen records/checkpoints in two
-    // bounded requests. Duplicate keys and repeated prefetches make no requests.
+    // One initial read, then 1,199 records/checkpoints and one separate guard in
+    // two bounded requests. Duplicate keys and repeated prefetches need no I/O.
     let requests = probe.take_reads();
     assert_eq!(
         requests.iter().map(Vec::len).collect::<Vec<_>>(),
-        [1, 1024, 175]
+        [1, 1024, 176]
     );
     let receipt = publication.commit().await.unwrap();
     assert!(probe.take_reads().is_empty());
@@ -373,6 +401,21 @@ async fn protected_write_batches_preserve_missing_record_and_checkpoint_guards()
         Some(0)
     );
     assert_eq!(second.read::<u64>(added).await.unwrap().value, Some(7));
+
+    // The plain guard must conflict as well, despite not being a write target.
+    let mut stale = first.transaction().unwrap();
+    stale
+        .prefetch_with_protected(vec![guard.clone()], vec![records[0].clone()])
+        .await
+        .unwrap();
+    let mut competing = second.transaction().unwrap();
+    competing.put(guard, &false).await.unwrap();
+    competing.commit().await.unwrap();
+    stale
+        .put_protected(records[0].clone(), &1000_u64)
+        .await
+        .unwrap();
+    assert_eq!(stale.commit().await.unwrap_err().code, ErrorCode::Conflict);
 
     // A checkpoint can advance without changing its record's value. Its own
     // observed version is necessary to prevent a stale witness publication.

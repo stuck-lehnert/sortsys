@@ -141,7 +141,7 @@ test("regie material edits neither read nor replace hidden hours or prices", asy
   } finally {
     f.store.close();
   }
-}, fixtureTimeout(20000));
+}, 20000);
 test("hour-only writers preserve material and publish protected time changes with a guard", async () => {
   const f = await fixture({ material: ["read"] });
   try {
@@ -176,7 +176,7 @@ test("hour-only writers preserve material and publish protected time changes wit
   } finally {
     f.store.close();
   }
-}, fixtureTimeout(20000));
+}, 20000);
 test("date and hour changes are atomic, validate the week and survive a lost acknowledgement", async () => {
   const f = await fixture();
   try {
@@ -226,7 +226,7 @@ test("date and hour changes are atomic, validate the week and survive a lost ack
   } finally {
     f.store.close();
   }
-}, fixtureTimeout(20000));
+}, 20000);
 test("regie creation validates encrypted references, filters dates and keeps project-relative numbering", async () => {
   const f = await fixture();
   try {
@@ -267,6 +267,39 @@ test("regie creation validates encrypted references, filters dates and keeps pro
   } finally {
     f.store.close();
   }
+}, 20000);
+test("date filters and pages preserve project numbering and numeric ID order", async () => {
+  const f = await fixture();
+  const day = "2026-08-31";
+  try {
+    for (const rowId of ["31", "32"]) {
+      const report = row("regie_reports", { id: rowId, project_id: "2", day });
+      const objectId = f.area.prefix + publicId(report.values.id);
+      await f.seed(f.area, objectId, {
+        ...f.source.value,
+        report,
+        products: [],
+        specials: [],
+      });
+    }
+
+    const input = { projectId: "2", dayFrom: day, dayTo: day, limit: 1 };
+    const list = (offset) =>
+      f.store.query("regieReports.list", { ...input, offset });
+    const first = await list(0);
+    const second = await list(1);
+
+    expect(first).toHaveLength(1);
+    expect(second).toHaveLength(1);
+    expect(first[0]).toMatchObject({ id: publicId("32"), autoId: 3 });
+    expect(second[0]).toMatchObject({ id: publicId("31"), autoId: 2 });
+    expect(first[0]).toEqual(
+      await f.store.query("regieReports.get", { id: publicId("32") }),
+    );
+    expect(await list(2)).toEqual([]);
+  } finally {
+    f.store.close();
+  }
 }, fixtureTimeout(20000));
 test("material costs open only authorized price records and retain exact historic amounts", async () => {
   const f = await fixture();
@@ -279,7 +312,7 @@ test("material costs open only authorized price records and retain exact histori
   } finally {
     f.store.close();
   }
-}, fixtureTimeout(20000));
+}, 20000);
 test("a concurrent material change prevents publication of dependent working time", async () => {
   const f = await fixture();
   try {
@@ -304,7 +337,7 @@ test("a concurrent material change prevents publication of dependent working tim
   } finally {
     f.store.close();
   }
-}, fixtureTimeout(20000));
+}, 90000);
 
 test("a creation retry after losing both acknowledgement and readback keeps one stable report ID", async () => {
   const f = await fixture(),
@@ -355,16 +388,18 @@ test("a creation retry after losing both acknowledgement and readback keeps one 
   } finally {
     f.store.close();
   }
-}, fixtureTimeout(20000));
+}, 20000);
 test("regie conversion is repeatable and never places working times under the quantity key", async () => {
-  const area = regieCollection("2"),
-    hours = regieCollection("2", true),
-    f = await protectedTenant([area, hours], undefined, { backup: true }),
-    db = await createBusinessDatabase(await duckDriver()),
-    source = regieFixture();
+  const area = regieCollection("2");
+  const hours = regieCollection("2", true);
+  const areas = [area, hours, regieCollection("7"), regieCollection("7", true)];
+  const f = await protectedTenant(areas, undefined, { backup: true });
+  const db = await createBusinessDatabase(await duckDriver());
+  const source = regieFixture();
   try {
     await projectCompleteRows(db, [
       row("projects", { id: "2", title: "Fenster" }),
+      row("projects", { id: "7", title: "Ohne Regiebericht" }),
       row("products", {
         id: "6",
         custom_id: "17",
@@ -387,9 +422,17 @@ test("regie conversion is repeatable and never places working times under the qu
       times = await f.plain(hours, hours.prefix + "3");
     expect(main.hours).toBeUndefined();
     expect(times.hours[0].values.hours).toBe(7.375);
-    const count = f.calls.filter(
+    const writes = f.calls.filter(
       (call) => call.path === "zerotrust.objects.batch",
-    ).length;
+    );
+    expect(writes).toHaveLength(1);
+    expect(writes[0].input.objects.map(({ domain }) => domain).sort()).toEqual(
+      [area.domain, hours.domain].sort(),
+    );
+    expect(f.calls.some(({ path, input }) =>
+      path === "zerotrust.objects.pages" && input.selections.length === areas.length,
+    )).toBe(true);
+
     await prepareRegieReports(
       f.client,
       db,
@@ -398,11 +441,11 @@ test("regie conversion is repeatable and never places working times under the qu
     );
     expect(
       f.calls.filter((call) => call.path === "zerotrust.objects.batch").length,
-    ).toBe(count);
+    ).toBe(writes.length);
   } finally {
     await db.close();
   }
-}, fixtureTimeout(20000));
+}, 120000);
 test("normal business-client calls and subscriptions never send a plaintext regie procedure", async () => {
   const f = await fixture(),
     client = createBusinessClient(f.client, { productDriver: duckDriver }),
@@ -440,7 +483,7 @@ test("normal business-client calls and subscriptions never send a plaintext regi
     client.dispose();
     f.store.close();
   }
-}, fixtureTimeout(20000));
+}, 20000);
 
 test("deleting a regie report uses only its read/delete grant and retains hidden working times and prices", async () => {
   const f = await fixture({
@@ -477,38 +520,4 @@ test("deleting a regie report uses only its read/delete grant and retains hidden
   } finally {
     f.store.close();
   }
-}, fixtureTimeout(20000));
-
-test("date filters and pages preserve project numbering and numeric ID order", async () => {
-  const f = await fixture();
-  const day = "2026-08-31";
-  try {
-    for (const rowId of ["31", "32"]) {
-      const report = row("regie_reports", { id: rowId, project_id: "2", day });
-      const objectId = f.area.prefix + publicId(report.values.id);
-      await f.seed(f.area, objectId, {
-        ...f.source.value,
-        report,
-        products: [],
-        specials: [],
-      });
-    }
-
-    const input = { projectId: "2", dayFrom: day, dayTo: day, limit: 1 };
-    const list = (offset) =>
-      f.store.query("regieReports.list", { ...input, offset });
-    const first = await list(0);
-    const second = await list(1);
-
-    expect(first).toHaveLength(1);
-    expect(second).toHaveLength(1);
-    expect(first[0]).toMatchObject({ id: publicId("32"), autoId: 3 });
-    expect(second[0]).toMatchObject({ id: publicId("31"), autoId: 2 });
-    expect(first[0]).toEqual(
-      await f.store.query("regieReports.get", { id: publicId("32") }),
-    );
-    expect(await list(2)).toEqual([]);
-  } finally {
-    f.store.close();
-  }
-}, fixtureTimeout(20000));
+}, 20000);

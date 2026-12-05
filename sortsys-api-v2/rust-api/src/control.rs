@@ -124,7 +124,7 @@ where
     unreachable!("the last read attempt always returns")
 }
 
-pub(crate) fn storage(error: StoreError) -> RpcError {
+fn storage(error: StoreError) -> RpcError {
     match error {
         StoreError::Conflict => conflict(),
         StoreError::BatchTooLarge => RpcError::new(
@@ -758,19 +758,29 @@ impl Transaction {
     /// Observe planned writes and their durable checkpoints in bounded reads.
     /// Missing records remain part of the commit's compare-and-swap checks.
     pub async fn prefetch_protected(&mut self, records: Vec<RecordKey>) -> RpcResult<()> {
+        self.prefetch_with_protected(Vec::new(), records).await
+    }
+
+    /// Read independent guards together with the protected write targets.
+    pub async fn prefetch_with_protected(
+        &mut self,
+        mut records: Vec<RecordKey>,
+        protected: Vec<RecordKey>,
+    ) -> RpcResult<()> {
         use sortsys_zerotrust::anchors::ANCHOR_COLLECTION;
 
-        let mut keys = Vec::with_capacity(records.len().saturating_mul(2));
-        for record in records {
-            keys.push(key(ANCHOR_COLLECTION, &protection_name(&record)));
+        records.reserve(protected.len().saturating_mul(2));
+        for record in protected {
+            records.push(key(ANCHOR_COLLECTION, &protection_name(&record)));
             if content::collection(&record.collection) {
                 let pin = sortsys_zerotrust::content_epoch::content_pin_key(&record)?;
-                keys.push(key(ANCHOR_COLLECTION, &protection_name(&pin)));
-                keys.push(pin);
+                records.push(key(ANCHOR_COLLECTION, &protection_name(&pin)));
+                records.push(pin);
             }
-            keys.push(record);
+            records.push(record);
         }
-        self.prefetch(keys).await
+
+        self.prefetch(records).await
     }
 
     async fn encoded(&mut self, record: RecordKey) -> RpcResult<Option<String>> {

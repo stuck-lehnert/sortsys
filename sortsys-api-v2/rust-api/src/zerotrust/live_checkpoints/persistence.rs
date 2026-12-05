@@ -60,7 +60,7 @@ async fn previous_target(
         && !file.tombstone
     {
         let envelope = objects::read(&context.repository, &file.reference).await?;
-        return Ok(Some(packet_hash(envelope.frame()?, &envelope.signature)?));
+        return Ok(Some(envelope.packet_hash()?));
     }
     Ok(None)
 }

@@ -8,6 +8,7 @@ import {
   createDomain,
   createIdentity,
   createTenantSetup,
+  DEFAULT_RECOVERY_LIMITS,
   encryptObject,
   encryptTombstone,
   InvalidProtectedData,
@@ -17,7 +18,12 @@ import {
   verify,
 } from "@sortsys/zerotrust/sortsys";
 import { acceptVault, lockCryptoSession } from "../crypto/session";
-import { protectedCollection, protectedCollections } from "./protectedObjects";
+import {
+  protectedCollection,
+  protectedCollections,
+  protectedLivePacket,
+  protectedReadView,
+} from "./protectedObjects";
 import { accessSnapshotFixture } from "./testing/accessSnapshot.mjs";
 
 afterEach(() => lockCryptoSession());
@@ -157,6 +163,7 @@ async function fixture(extraReader = false, suspended = false) {
     pageBatches: [],
     pageRequests: [],
     pages: [],
+    epoch: "0",
   };
   const client = {
     loggedIn: () => true,
@@ -164,8 +171,15 @@ async function fixture(extraReader = false, suspended = false) {
       if (
         path === "zerotrust.access.snapshot" ||
         path === "zerotrust.access.page"
-      )
-        return accessSnapshotFixture(client, input);
+      ) {
+        const [snapshot, error] = await accessSnapshotFixture(
+          client,
+          input,
+          (data) => client.query("zerotrust.objects.pages", data),
+        );
+        if (error || !input?.includeContentEpoch) return [snapshot, error];
+        return [{ ...snapshot, contentEpoch: state.epoch }, null];
+      }
       if (path === "zerotrust.creations.list") return [[], null];
       if (path === "auth.sessionInfo")
         return [{ user: { id: "1", username: "owner" }, roles: [] }, null];
@@ -394,6 +408,113 @@ test("the receiving collection rejects an authentic reader forgery inserted into
     f.collection.close();
   }
 });
+
+test("a live command opens only the exact packet returned with its epoch", async () => {
+  const { client, state } = await fixture();
+  const signal = new AbortController().signal;
+  const area = { ...AREA, prefix: "item:007" };
+  state.epoch = "4";
+  state.transformPage = (page) => ({
+    ...page,
+    objects: [page.objects[7]],
+    after: null,
+  });
+
+  const result = await protectedLivePacket(client, area, signal);
+  expect(result.contentEpoch).toBe("4");
+  expect(result.object.envelope.object).toBe(area.prefix);
+  expect(result.object.value).toEqual({ index: 7 });
+  expect(state.pageBatches).toHaveLength(1);
+  expect(state.pageRequests).toHaveLength(1);
+  expect(state.pageRequests[0].includeOpenings).toBe(false);
+  expect(state.objectRequests).toEqual([]);
+
+  state.transformPage = (page) => ({
+    ...page,
+    objects: [page.objects[6]],
+    after: null,
+  });
+  await expect(protectedLivePacket(client, area, signal)).rejects.toBeInstanceOf(
+    InvalidProtectedData,
+  );
+  expect(state.pageRequests).toHaveLength(2);
+  expect(state.objectRequests).toEqual([]);
+});
+
+test("checking explicit permissions needs no object or key opening", async () => {
+  const { client, collection, state } = await fixture();
+  const controller = new AbortController();
+  try {
+    const { explicitlyAllows } = await protectedCollections(client, controller.signal);
+    expect(explicitlyAllows(AREA.scope, AREA.facet, "read")).toBe(true);
+    expect(explicitlyAllows("another-scope", AREA.facet, "read")).toBe(false);
+    expect(state.openingRequests).toBe(0);
+    expect(state.pageRequests).toEqual([]);
+    expect(state.objectRequests).toEqual([]);
+
+    controller.abort();
+    expect(() => explicitlyAllows(AREA.scope, AREA.facet, "read")).toThrow(
+      InvalidProtectedData,
+    );
+  } finally {
+    collection.close();
+  }
+});
+
+test("live and prepared access share the recovery inventory limit", async () => {
+  const { client, collection } = await fixture();
+  const signal = new AbortController().signal;
+  const query = client.query.bind(client);
+
+  function descriptor(scope) {
+    return {
+      id: `${scope}:${AREA.facet}`,
+      scope,
+      facet: AREA.facet,
+      generation: "1",
+      rotationRequired: false,
+    };
+  }
+
+  const domains = Array.from(
+    { length: DEFAULT_RECOVERY_LIMITS.domains },
+    (_, index) => descriptor(index === 0 ? AREA.scope : `other:${index}`),
+  );
+  client.query = (path, input) =>
+    path === "zerotrust.domains.list"
+      ? Promise.resolve([domains, null])
+      : query(path, input);
+
+  const source = {
+    view: { id: "fixture", epoch: "1" },
+    domains,
+    async pages() {
+      throw new Error("Unexpected object read");
+    },
+  };
+  const area = (id) => ({
+    ...AREA,
+    domain: id,
+    scope: id.slice(0, id.lastIndexOf(":")),
+  });
+
+  try {
+    const live = await protectedCollections(client, signal);
+    const prepared = await protectedReadView(client, signal, source);
+    expect(live.areas(area)).toEqual([AREA]);
+    expect(prepared.areas(area)).toEqual([AREA]);
+
+    domains.push(descriptor("other:overflow"));
+    await expect(protectedCollections(client, signal)).rejects.toBeInstanceOf(
+      InvalidProtectedData,
+    );
+    await expect(protectedReadView(client, signal, source)).rejects.toBeInstanceOf(
+      InvalidProtectedData,
+    );
+  } finally {
+    collection.close();
+  }
+}, 60_000);
 
 test("parallel object decryption shares one combined opening request across pages", async () => {
   const { state, collection } = await fixture();

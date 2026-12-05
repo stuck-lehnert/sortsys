@@ -8,7 +8,7 @@ import { wireFinancialEntry } from "./projectFinancialData";
 import { publicId } from "./products";
 import type { BusinessFields, BusinessRow } from "./rowCodec";
 import type { DailyCosts, DailyPayload } from "./dailyReportData";
-import { wireDailyReport } from "./dailyReportData";
+import { wireDailyWorkHours } from "./dailyReportData";
 import type { DeliveryPayload, DeliveryPrices } from "./deliveryNoteData";
 import { calculateDeliveryCosts } from "./deliveryNoteData";
 import {
@@ -226,10 +226,9 @@ export function calculateProjectCosts(
       (lastDay !== null && day > lastDay)
     )
       continue;
-    const prices = new Set(entry.costs.costs.map((cost) => cost.id));
-    if (entry.value.hours.some((row) => !prices.has(publicId(row.values.id))))
-      throw new InvalidProtectedData();
-    const report = wireDailyReport(entry.value, entry.costs);
+
+    const hoursForDay = wireDailyWorkHours(entry.value, entry.costs, true);
+    const dayAtMidnight = new Date(`${day}T00:00:00.000Z`);
     const aggregate = laborByDay.get(day) ?? {
       fgk: 0,
       ngk: 0,
@@ -237,7 +236,7 @@ export function calculateProjectCosts(
       subcontractor: false,
     };
     laborByDay.set(day, aggregate);
-    for (const [index, hours] of report.workHours.entries()) {
+    for (const [index, hours] of hoursForDay.entries()) {
       const totalCost = costNumber(hours.hours * (hours.costPerHour ?? 0));
       if (hours.contractType === "internal") {
         aggregate.fgk += totalCost;
@@ -253,7 +252,7 @@ export function calculateProjectCosts(
         wire: {
           id: hours.id,
           userId: hours.userId,
-          day: report.day,
+          day: dayAtMidnight,
           hours: hours.hours,
           costPerHour: hours.costPerHour,
           contractType: hours.contractType,

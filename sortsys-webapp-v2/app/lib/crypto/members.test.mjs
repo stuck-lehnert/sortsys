@@ -24,6 +24,8 @@ import {
   memberChangeFrame,
 } from "./members";
 import { acceptVault, lockCryptoSession } from "./session";
+import { reserveBackupMembers } from "../backups/members";
+import { newPersonnelProfile } from "../data/personnelData";
 import { timestampMicros } from "../data/timestamps";
 
 afterEach(() => lockCryptoSession());
@@ -112,6 +114,86 @@ async function fixture() {
     },
   };
 }
+
+test("backup members confirm each bounded reservation page before writing another", async () => {
+  const { client } = await fixture();
+  const day = "2026-11-12T01:00:00.000000Z";
+  const ids = Array.from({ length: 11 }, (_, index) => (index + 1).toString(32));
+  const rows = ids.map((id) =>
+    newPersonnelProfile(id, `person_${id}`, day, null, "en").values,
+  );
+  const database = { query: async () => ({ rows }) };
+  const saved = new Map();
+  const missing = { data: { httpCode: 404 } };
+  const originalQuery = client.query;
+  let active = 0;
+  let peak = 0;
+  const awaitingReadback = new Set();
+  const writes = [];
+  let loseReply = true;
+  let omitReadback = null;
+
+  client.query = async (path, input, options) => {
+    if (path !== "zerotrust.members.creation") return originalQuery(path);
+
+    expect(options.strategy).toBe("network-only");
+    expect(input.id).not.toBe("1");
+    active++;
+    peak = Math.max(peak, active);
+    await Promise.resolve();
+    active--;
+    awaitingReadback.delete(input.id);
+    const creation = input.id === omitReadback ? undefined : saved.get(input.id);
+    return creation ? [{ creation, createdAt: new Date(day) }, null] : [null, missing];
+  };
+  client.mutate = async (path, { members }) => {
+    expect(path).toBe("zerotrust.members.reserveInitial");
+    expect(active).toBe(0);
+    expect(awaitingReadback.size).toBe(0);
+    writes.push(members.map(({ id }) => id));
+    for (const request of members) {
+      awaitingReadback.add(request.id);
+      saved.set(request.id, request);
+    }
+    if (loseReply) {
+      loseReply = false;
+      throw new Error("Lost acknowledgement after commit");
+    }
+    return [{ success: true }, null];
+  };
+  const signal = new AbortController().signal;
+  const reserve = () => reserveBackupMembers(client, database, "1", "backup:test", signal);
+
+  await reserve();
+  expect(peak).toBe(8);
+  expect(awaitingReadback.size).toBe(0);
+  const expectedWrites = [ids.slice(1, 9), ids.slice(9)];
+  expect(writes).toEqual(expectedWrites);
+  expect(saved.get("2").source).toEqual({
+    context: "backup:test",
+    locale: "en",
+    createdMicros: timestampMicros(day).toString(),
+    modifiedMicros: timestampMicros(day).toString(),
+    deactivatedMicros: null,
+    archivedMicros: null,
+  });
+
+  await reserve();
+  expect(writes).toEqual(expectedWrites);
+
+  const member = saved.get("2");
+  saved.set("2", { ...member, proof: base64(new Uint8Array(64)) });
+  saved.delete("3");
+  await expect(reserve()).rejects.toThrow();
+  expect(writes).toEqual(expectedWrites);
+
+  saved.clear();
+  omitReadback = "2";
+  await expect(reserve()).rejects.toThrow();
+  expect(writes).toEqual([...expectedWrites, expectedWrites[0]]);
+  expect(awaitingReadback.size).toBe(0);
+});
+
 test("technical account creation confirms exact signed reservations after positive and lost replies", async () => {
   const { client, get } = await fixture(),
     signal = new AbortController().signal;

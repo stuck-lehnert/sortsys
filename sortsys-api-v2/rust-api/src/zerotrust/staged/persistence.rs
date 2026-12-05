@@ -6,6 +6,9 @@ use crate::{
     zerotrust::{access::metadata_context, objects},
 };
 use std::collections::BTreeMap;
+use tokio::sync::Semaphore;
+
+static STAGING_SIGNATURE_CHECKS: Semaphore = Semaphore::const_new(4);
 
 pub(super) fn register(
     builder: ProcedureRegistryBuilder,
@@ -26,6 +29,28 @@ pub(super) fn register(
         )
 }
 
+async fn check_packet_signatures(
+    input: StageInput,
+    signing_key: Vec<u8>,
+) -> RpcResult<StageInput> {
+    // A whole part can contain 64 signatures. Keep those checks off the
+    // executor that drives metadata requests, and bound the blocking work.
+    let permit = STAGING_SIGNATURE_CHECKS.acquire().await.map_err(internal)?;
+
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        for packet in &input.objects {
+            identifier(&packet.domain)?;
+            identifier(&packet.message_id)?;
+            packet.envelope.verify(&signing_key)?;
+        }
+
+        Ok(input)
+    })
+    .await
+    .map_err(internal)?
+}
+
 async fn stage(
     service: &AuthService,
     request: &RequestContext,
@@ -42,14 +67,18 @@ async fn stage(
     {
         return Err(invalid());
     }
+
     let mut context = metadata_context(service, request).await?;
+
+    #[cfg(test)]
+    let checking = std::time::Instant::now();
+
+    let input = check_packet_signatures(input, context.security.signing_key.clone()).await?;
+
     let mut areas = BTreeMap::new();
     let mut rotation = objects::registry::RotationChecks::new(&context.security);
     for packet in &input.objects {
-        identifier(&packet.domain)?;
-        identifier(&packet.message_id)?;
         let envelope = &packet.envelope;
-        envelope.verify(&context.security.signing_key)?;
         super::super::bootstrap::check_archive_write(
             &mut context,
             &envelope.scope,
@@ -110,7 +139,24 @@ async fn stage(
             packet.references.as_ref(),
         )?;
     }
+
+    #[cfg(test)]
+    tracing::debug!(
+        target: "sortsys_api::zerotrust_test::staging",
+        packets = input.objects.len(),
+        checks_ms = checking.elapsed().as_millis(),
+        "Checked staging packets; send metadata validation"
+    );
     context.transaction.validate().await?;
+
+    #[cfg(test)]
+    tracing::debug!(
+        target: "sortsys_api::zerotrust_test::staging",
+        packets = input.objects.len(),
+        total_ms = checking.elapsed().as_millis(),
+        "Metadata validation completed; store staged ciphertext"
+    );
+
     let envelopes = input
         .objects
         .iter()
@@ -185,4 +231,39 @@ async fn commit(
         },
     )
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        error::ErrorCode,
+        zerotrust::crypto::{encode, sized},
+    };
+    use serde_json::{Value, json};
+
+    #[tokio::test]
+    async fn staging_signature_worker_returns_exact_packets_and_rejects_tampering() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../../tests/fixtures/zerotrust-immutable-records.json"
+        ))
+        .unwrap();
+        let signer = sized::<32>(fixture["signer"].as_str().unwrap()).unwrap();
+        let input = json!({
+            "objects": [{
+                "domain": "staging-test:master-data",
+                "messageId": "staging-test",
+                "envelope": fixture["cases"][0]["envelope"],
+            }],
+        });
+        let input: StageInput = serde_json::from_value(input).unwrap();
+        let original = serde_json::to_value(&input).unwrap();
+
+        let mut checked = check_packet_signatures(input, signer.to_vec()).await.unwrap();
+        assert_eq!(serde_json::to_value(&checked).unwrap(), original);
+
+        checked.objects[0].envelope.signature = encode(&[0; 64]);
+        let rejected = check_packet_signatures(checked, signer.to_vec()).await;
+        assert!(matches!(rejected, Err(error) if error.code == ErrorCode::BadRequest));
+    }
 }

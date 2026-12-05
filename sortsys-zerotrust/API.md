@@ -702,7 +702,7 @@ Challenge, Snapshot und Cursor. Eine Seite enthält höchstens
 `RECOVERY_INVENTORY_PAGE_ITEMS` Einträge. Der Transport-Callback erhält keine
 Seed-Phrase.
 
-Die Standardkapazität beträgt 2.000 Bereiche und 50.000 Schlüsselstände.
+Die Standardkapazität beträgt 4.096 Bereiche und 50.000 Schlüsselstände.
 `RecoveryInventory` zählt Bereiche und veröffentlichte Schlüsselgenerationen.
 Ältere Generationen zählen nach einem Phrase-Wechsel weiter. Für einzelne
 Schlüsseländerungen lassen `RecoveryInventory::reserve` in Rust und

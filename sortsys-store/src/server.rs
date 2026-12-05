@@ -3,6 +3,7 @@ use std::{
     net::SocketAddr,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, Weak},
+    time::Instant,
 };
 
 use axum::{
@@ -211,6 +212,44 @@ impl Control {
         })
         .await
         .map_err(|_| StoreError::Unavailable("control-worker"))?
+    }
+
+    async fn timed_metadata<T: Send + 'static>(
+        &self,
+        action: &'static str,
+        operation: impl FnOnce(&Connection, &Path, &mut HashSet<String>) -> Result<T, StoreError>
+        + Send
+        + 'static,
+    ) -> Result<T, StoreError> {
+        if !tracing::enabled!(target: "sortsys_store::metadata_timing", tracing::Level::DEBUG) {
+            return self.blocking(operation).await;
+        }
+
+        static NEXT_OPERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let operation_id = NEXT_OPERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let received = Instant::now();
+        tracing::debug!(
+            target: "sortsys_store::metadata_timing",
+            action, operation_id, "Received metadata operation"
+        );
+
+        self.blocking(move |connection, directory, initialized| {
+            let acquired = Instant::now();
+            let wait_ms = (acquired - received).as_millis();
+            tracing::debug!(
+                target: "sortsys_store::metadata_timing",
+                action, operation_id, wait_ms, "Acquired control store"
+            );
+
+            let result = operation(connection, directory, initialized);
+            let work_ms = acquired.elapsed().as_millis();
+            tracing::debug!(
+                target: "sortsys_store::metadata_timing",
+                action, operation_id, work_ms, ok = result.is_ok(), "Finished metadata operation"
+            );
+            result
+        })
+        .await
     }
 }
 
@@ -549,7 +588,7 @@ async fn metadata_read(
     Json(input): Json<super::metadata::ReadRequest>,
 ) -> Result<Json<Vec<sortsys_zerotrust::metadata::MetadataRecord>>, StoreError> {
     state
-        .blocking(move |connection, directory, initialized| {
+        .timed_metadata("read", move |connection, directory, initialized| {
             let context = input.target.context()?;
             let catalog = metadata_catalog(connection, directory, input.target, initialized)?;
             let records = super::metadata::read(connection, &catalog, &input.records)?;
@@ -616,7 +655,7 @@ async fn metadata_changes(
     let (_sender, mut changed) = state.watch_changes(&input.target)?;
     let read = || {
         let input = input.clone();
-        state.blocking(move |connection, directory, initialized| {
+        state.timed_metadata("changes", move |connection, directory, initialized| {
             let catalog = metadata_catalog(connection, directory, input.target, initialized)?;
             super::metadata::changes(connection, &catalog, input.after.as_deref())
         })
@@ -641,7 +680,7 @@ async fn metadata_batch(
 ) -> Result<Json<sortsys_zerotrust::metadata::MetadataReceipt>, StoreError> {
     let target = input.target.clone();
     let receipt = state
-        .blocking(move |connection, directory, initialized| {
+        .timed_metadata("batch", move |connection, directory, initialized| {
             let context = input.target.context()?;
             let catalog = metadata_catalog(connection, directory, input.target, initialized)?;
             Ok(Json(super::witness::transact(
@@ -709,7 +748,7 @@ async fn metadata_scan(
     Json(input): Json<super::metadata::ScanRequest>,
 ) -> Result<Json<super::metadata::RecordPage>, StoreError> {
     state
-        .blocking(move |connection, directory, initialized| {
+        .timed_metadata("scan", move |connection, directory, initialized| {
             let context = input.target.context()?;
             let catalog =
                 metadata_catalog(connection, directory, input.target.clone(), initialized)?;
@@ -731,7 +770,7 @@ async fn metadata_scan_batch(
         return Err(StoreError::Integrity);
     }
     state
-        .blocking(move |connection, directory, initialized| {
+        .timed_metadata("scan-batch", move |connection, directory, initialized| {
             let context = target.context()?;
             let catalog = metadata_catalog(connection, directory, target, initialized)?;
             super::metadata::read_transaction(connection, || {
@@ -761,12 +800,41 @@ async fn metadata_validate(
     State(state): State<Control>,
     Json(input): Json<super::metadata::BatchRequest>,
 ) -> Result<Json<bool>, StoreError> {
+    let queued = Instant::now();
     state
         .blocking(move |connection, directory, initialized| {
+            let acquired = Instant::now();
+            tracing::debug!(
+                target: "sortsys_store::validation",
+                wait_ms = (acquired - queued).as_millis(),
+                checks = input.batch.checks.len(),
+                collections = input.batch.collections.len(),
+                "Acquired control store for validation"
+            );
+
             let context = input.target.context()?;
             let catalog = metadata_catalog(connection, directory, input.target, initialized)?;
+            let catalog_ready = Instant::now();
+            tracing::debug!(
+                target: "sortsys_store::validation",
+                catalog_ms = (catalog_ready - acquired).as_millis(),
+                "Checking metadata witnesses"
+            );
+
             super::witness::validate_checks(connection, &catalog, &context, &input.batch)?;
+            let witnessed = Instant::now();
+            tracing::debug!(
+                target: "sortsys_store::validation",
+                witness_ms = (witnessed - catalog_ready).as_millis(),
+                "Checking metadata snapshot"
+            );
+
             super::metadata::validate_snapshot(connection, &catalog, &input.batch)?;
+            tracing::debug!(
+                target: "sortsys_store::validation",
+                snapshot_ms = witnessed.elapsed().as_millis(),
+                "Validated metadata snapshot"
+            );
             Ok(Json(true))
         })
         .await

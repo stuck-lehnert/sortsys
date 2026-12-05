@@ -14,6 +14,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if env::var("SORTSYS_DISPOSABLE_AUTH_TEST").as_deref() != Ok("1") {
         return Err("a disposable native integration test is required".into());
     }
+
+    // Stdout is the readiness protocol. Technical store failures belong in
+    // the test log on stderr, including failures after the API announces itself.
+    let mut log =
+        tracing_subscriber::EnvFilter::new("sortsys_api::control=warn,sortsys_store=warn");
+    if env::var("SORTSYS_ISOLATED_API_QUACK_TRACE").as_deref() == Ok("1") {
+        log = log
+            .add_directive("sortsys_store::remote=debug".parse()?)
+            .add_directive("sortsys_store::client=debug".parse()?);
+    }
+    tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .with_ansi(false)
+        .with_env_filter(log)
+        .init();
+
     let control_url = required("CONTROL_URL")?;
     let control = url::Url::parse(&control_url)?;
     let quack_uri = required("QUACK_URI")?;
@@ -64,6 +80,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             token: token.into(),
             extensions: required("EXTENSIONS")?.into(),
             disable_ssl: true,
+            max_connections: QuackConfig::configured_max_connections()?,
         },
         editors: sortsys_api::editors::EditorConfig { office_origin },
         passkeys: Default::default(),

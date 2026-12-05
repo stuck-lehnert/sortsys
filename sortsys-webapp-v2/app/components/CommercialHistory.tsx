@@ -2,8 +2,8 @@ import RecentlyViewed from "@carbon/icons-react/es/RecentlyViewed";
 import type { ReactNode } from "react";
 import { EditorIconButton } from "@sortsys/gaeb";
 import { Modal } from "@sortsys/react-components";
+import type { Client } from "@sortsys/v2-client";
 import { usePersonnelNames } from "~/hooks/usePersonnelNames";
-import { client } from "~/lib/client";
 import {
   purposeLabel,
   statusLabel,
@@ -68,17 +68,19 @@ export function CommercialHistoryActions({
 }
 
 export function CommercialHistory({
+  client,
   open,
   onClose,
   events,
-  children,
   summary,
+  children,
 }: {
+  client: Client;
   open: boolean;
   onClose: () => void;
   events: CommercialDetail["events"];
-  children?: ReactNode;
   summary?: ReactNode;
+  children?: ReactNode;
 }) {
   const actorIds = open
     ? events.flatMap(({ actor, actorId }) => !actor && actorId ? [actorId] : [])

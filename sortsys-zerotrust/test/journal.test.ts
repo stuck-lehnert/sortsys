@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+  DEFAULT_RECOVERY_LIMITS,
   InvalidProtectedData,
   journalAppend,
   journalQuery,
@@ -83,6 +84,18 @@ test("journal selectors distinguish cursor snapshots from conditional reloads", 
   expect(() => journalQuery({ ...query, limit: 129 })).toThrow(
     InvalidProtectedData,
   );
+});
+
+test("journal selectors cover the entire recoverable domain inventory", () => {
+  const streams = Array.from(
+    { length: DEFAULT_RECOVERY_LIMITS.domains },
+    (_, index) => `project:${index}:master-data`,
+  );
+
+  expect(journalQuery({ ...query, streams }).streams).toEqual(streams);
+  expect(() =>
+    journalQuery({ ...query, streams: [...streams, "extra:master-data"] }),
+  ).toThrow(InvalidProtectedData);
 });
 
 test("the same journal vectors are accepted and rejected by Rust and the browser", async () => {

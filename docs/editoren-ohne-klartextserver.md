@@ -246,6 +246,11 @@ Browsereditor. Änderungen bleiben dort bis zum Herunterladen im Browser; sie
 werden nicht als Projektdatei gespeichert. Die API liefert dafür nur die
 statische Editoradresse.
 
+Die [Chromium-Probe](../sortsys-webapp-v2/scripts/ui/private-editors.browser.mjs)
+prüft mit einer simulierten Editor-Origin den heruntergeladenen XLSX-Inhalt,
+den Abbau des Editorfensters beim Kontowechsel und den Abbruch während der
+Tabellenerzeugung. Sie prüft nicht die Bereitstellung des privaten Office-Dienstes.
+
 Die API liest die öffentliche Editoradresse aus `OFFICE_PUBLIC_ORIGIN`.
 Die authentifizierte Abfrage `zerotrust.editors.config` liefert ausschließlich
 diese Adresse. Dateiinhalte und Sitzungszugänge gehören nicht in diese Antwort.

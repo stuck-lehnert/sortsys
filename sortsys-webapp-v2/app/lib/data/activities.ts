@@ -4,6 +4,7 @@ import {
   encryptedObject,
   stockReferenceFrame,
   InvalidProtectedData,
+  objectPacketHash,
   parseWireCounter,
   parseWireMicros,
   stockDeletion,
@@ -11,7 +12,6 @@ import {
   verifyMigrationOrigin,
   verifyStockDeletion,
   verifyStockReferences,
-  objectPacketHash,
 } from "@sortsys/zerotrust/sortsys";
 import { captureAccountScope } from "../crypto/session";
 import { uiText } from "../i18n";
@@ -254,7 +254,6 @@ export function createProtectedActivity(client: Client, signal: AbortSignal) {
       : signal;
     const prefixKey = JSON.stringify(prefixes);
     const previous = caches.get(scope);
-    const conditional = previous?.prefixes === prefixKey ? previous : null;
     const expectedAccessEpoch = accessEpoch;
     const assertCurrentAccess = () => {
       assertActive();
@@ -279,11 +278,11 @@ export function createProtectedActivity(client: Client, signal: AbortSignal) {
       );
 
     assertCurrentAccess();
-    // Fetch the opaque first page alongside access. Only use a conditional
-    // reply once the freshly verified access stamp accepts its cached head.
-    const [context, initialPage] = await Promise.all([
+    // Cold history needs no cached head. Fetch ciphertext alongside access,
+    // but verify the page's access version before any packet can be opened.
+    const [context, coldPage] = await Promise.all([
       protectedCollections(client, readSignal),
-      readFirstPage(conditional),
+      previous?.prefixes === prefixKey ? null : readFirstPage(null),
     ]);
     assertCurrentAccess();
 
@@ -828,8 +827,7 @@ export function createProtectedActivity(client: Client, signal: AbortSignal) {
         state = undefined;
       }
 
-      const first =
-        conditional && !state ? await readFirstPage(null) : initialPage;
+      const first = coldPage ?? (await readFirstPage(state ?? null));
       assertCurrentAccess();
       const firstPage = validatePage(first, null, null);
       if (!first.unchanged) {

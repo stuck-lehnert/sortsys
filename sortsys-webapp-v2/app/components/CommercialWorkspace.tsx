@@ -1,5 +1,3 @@
-import { CommercialDocumentEditor } from "./CommercialDocumentEditor";
-import { CommercialHistory, CommercialHistoryActions } from "./CommercialHistory";
 import { useMyModals } from "~/hooks/useMyModals";
 import { showCommercialWorkspace } from "~/modals/commercial";
 import Document from "@carbon/icons-react/es/Document";
@@ -19,6 +17,7 @@ import {
 } from "react";
 import { useCommercialDialogFrame } from "./CommercialDialogFrame";
 import { useNavigate } from "react-router";
+import { mapConcurrent } from "@sortsys/zerotrust";
 import {
   Button,
   Loading,
@@ -38,6 +37,11 @@ import type {
   GaebWorkspaceHandle,
   GaebSavedRevision,
 } from "~/components/GaebFileModal";
+import { CommercialDocumentEditor } from "~/components/CommercialDocumentEditor";
+import {
+  CommercialHistory,
+  CommercialHistoryActions,
+} from "~/components/CommercialHistory";
 import { CommercialOfferDialog } from "~/components/CommercialOfferDialog";
 import { MyCallout } from "~/components/MyCallout";
 import { MyTable } from "~/components/MyTable";
@@ -70,6 +74,12 @@ import {
 import { downloadBlob } from "~/lib/utils";
 
 export type CommercialWorkspaceHandle = { requestClose: () => void };
+
+type SupplierComparison = { key: string } & (
+  | { source: GaebDocument; offers: Map<string, GaebDocument> }
+  | { error: string }
+);
+
 export default function CommercialWorkspace({
   caseId,
   onClose,
@@ -117,10 +127,9 @@ export default function CommercialWorkspace({
   const [confirm, setConfirm] = useState<"accept" | "award" | null>(null);
   const [supplier, setSupplier] = useState("");
   const [candidate, setCandidate] = useState<string>();
-  const [supplierModels, setSupplierModels] = useState<
-    Map<string, GaebDocument>
-  >(new Map());
-  const [sourceModel, setSourceModel] = useState<GaebDocument>();
+  const [supplierComparison, setSupplierComparison] = useProtectedState<
+    SupplierComparison | undefined
+  >(undefined);
   const [differences, setDifferences] = useState<
     ReturnType<typeof compareGaebPositions>
   >([]);
@@ -236,8 +245,6 @@ export default function CommercialWorkspace({
     setError("");
     setReviewKey("");
     setDifferences([]);
-    setSourceModel(undefined);
-    setSupplierModels(new Map());
     setSupplier("");
     setPaymentAmount("");
     setPaymentReference("");
@@ -258,26 +265,20 @@ export default function CommercialWorkspace({
   }, [refresh]);
   const run = async <T,>(
     action: () => Promise<T>,
-    { refreshCase = true, saveDocument = true }: {
-      refreshCase?: boolean;
-      saveDocument?: boolean;
-    } = {},
+    { refreshCase = true, saveDocument = true } = {},
   ): Promise<T | undefined> => {
     if (busy) return;
-
     setBusy(true);
     setError("");
     try {
-      if (saveDocument && workspace.current && !(await workspace.current.save())) {
+      if (saveDocument && workspace.current && !(await workspace.current.save()))
         throw new Error("save-failed");
-      }
 
       const result = await action();
       if (refreshCase) {
         await client.invalidate("commercial.cases.get");
         await refresh();
       }
-
       return result;
     } catch (error) {
       setError(commercialError(error));
@@ -329,35 +330,45 @@ export default function CommercialWorkspace({
     !!offer &&
     item?.kind !== "subcontract" &&
     reviewKey !== comparisonKey;
-  const supplierKey = suppliers
-    .map((doc) => `${doc.id}:${doc.version}`)
-    .join(",");
+  const supplierKey = [
+    item?.id,
+    inquiry?.id,
+    inquiry?.version,
+    ...suppliers.map((doc) => `${doc.id}:${doc.version}`),
+  ].join(",");
+  const comparison =
+    supplierComparison?.key === supplierKey ? supplierComparison : undefined;
+
   useEffect(() => {
-    if (
-      !item ||
-      !["subcontract", "procurement"].includes(item.kind) ||
-      !inquiry
-    )
-      return;
+    if (!comparisonOpen || !item || !inquiry || suppliers.length === 0) return;
+
     let active = true;
     void (async () => {
-      const source = await loadCommercialDocument(item.id, inquiry.id);
-      const map = new Map<string, GaebDocument>();
-      for (const doc of suppliers) {
-        const value = await loadCommercialDocument(item.id, doc.id);
-        map.set(doc.id, new GaebDocument(value.xml, doc.fileName));
-      }
-      if (active) {
-        setSourceModel(new GaebDocument(source.xml, inquiry.fileName));
-        setSupplierModels(map);
+      const [source, ...offers] = await mapConcurrent(
+        [inquiry, ...suppliers],
+        4,
+        async (doc) => {
+          context.throwIfAborted();
+          const value = await loadCommercialDocument(item.id, doc.id);
+          return [doc.id, new GaebDocument(value.xml, doc.fileName)] as const;
+        },
+      );
+      if (active && source) {
+        setSupplierComparison({
+          key: supplierKey,
+          source: source[1],
+          offers: new Map(offers),
+        });
       }
     })().catch((error) => {
-      if (active) setError(commercialError(error));
+      if (active) {
+        setSupplierComparison({ key: supplierKey, error: commercialError(error) });
+      }
     });
     return () => {
       active = false;
     };
-  }, [item?.id, inquiry?.id, supplierKey]);
+  }, [comparisonOpen, supplierKey, context, setSupplierComparison]);
   useEffect(() => {
     if (
       !item ||
@@ -527,28 +538,21 @@ export default function CommercialWorkspace({
       const purpose = uploadPurpose.current;
       const phase = phases[purpose];
       const loaded = await readGaebFile(file, phase);
-      if (
-        ["offer", "supplier_offer"].includes(purpose) &&
-        ["subcontract", "procurement"].includes(item.kind)
-      ) {
-        if (!supplier.trim()) throw new Error("subcontractor's company");
-        if (
-          sourceModel &&
-          loaded.model.items.some(
-            (entry) =>
-              !sourceModel.items.some((source) => source.oz === entry.oz),
-          )
-        )
-          throw new Error("workflow-scope-required");
+      const importingOffer = ["offer", "supplier_offer"].includes(purpose);
+      const supplierBid =
+        importingOffer && ["subcontract", "procurement"].includes(item.kind);
+      if (supplierBid && !supplier.trim()) {
+        throw new Error("subcontractor's company");
       }
-      const source = ["offer", "supplier_offer"].includes(purpose)
+
+      const source = importingOffer
         ? inquiry
         : purpose === "order"
           ? offer
           : purpose === "supplier_confirmation"
             ? order
             : undefined;
-      const replacing = ["offer", "supplier_offer"].includes(purpose)
+      const replacing = importingOffer
         ? undefined
         : detail?.documents.find((document) => document.purpose === purpose);
       const previous = replacing
@@ -557,6 +561,17 @@ export default function CommercialWorkspace({
       const reference = source
         ? await loadCommercialDocument(item.id, source.id)
         : undefined;
+
+      if (supplierBid) {
+        if (!reference) throw new Error("workflow-scope-required");
+
+        const inquiryModel = new GaebDocument(reference.xml, reference.fileName);
+        const scope = new Set(inquiryModel.items.map((entry) => entry.oz));
+        if (loaded.model.items.some((entry) => !scope.has(entry.oz))) {
+          throw new Error("workflow-position-outside-scope");
+        }
+      }
+
       const result = await storeCommercialDocument({
         caseId: item.id,
         purpose,
@@ -846,10 +861,25 @@ export default function CommercialWorkspace({
         onRequestClose={() => !busy && setComparisonOpen(false)}
         closeButtonLabel={uiText("Schließen", "Close")}
       >
-        {sourceModel && (
+        {!comparison && (
+          <Loading
+            active
+            small
+            description={uiText("Angebote werden geladen …", "Loading purchase offers …")}
+          />
+        )}
+        {comparison && "error" in comparison && (
+          <MyCallout
+            kind="error"
+            title={uiText("Angebote nicht geladen", "Purchase offers could not be loaded")}
+          >
+            {comparison.error}
+          </MyCallout>
+        )}
+        {comparison && "source" in comparison && (
           <>
             <MyTable
-              rows={sourceModel.items.map((row) => ({ ...row, id: row.key }))}
+              rows={comparison.source.items.map((row) => ({ ...row, id: row.key }))}
               columns={[
                 {
                   label: uiText("Position", "Item"),
@@ -865,7 +895,7 @@ export default function CommercialWorkspace({
                 ...suppliers.map((doc) => ({
                   label: doc.partnerName ?? doc.fileName,
                   render: (row: GaebEntry) => {
-                    const model = supplierModels.get(doc.id);
+                    const model = comparison.offers.get(doc.id);
                     const position = model?.items.find(
                       (entry) => entry.oz === row.oz,
                     );
@@ -924,6 +954,7 @@ export default function CommercialWorkspace({
         )}
       </Modal>
       <CommercialHistory
+        client={client}
         open={historyOpen}
         onClose={() => setHistoryOpen(false)}
         events={detail.events}
@@ -933,6 +964,8 @@ export default function CommercialWorkspace({
   if (["offer", "variation", "alternative"].includes(current.kind)) {
     return (
       <CommercialOfferDialog
+        key={current.id}
+        client={client}
         detail={detail}
         active={active}
         busy={busy}
@@ -953,31 +986,32 @@ export default function CommercialWorkspace({
         }}
         actions={{
           retirement: isStandaloneOffer(current.kind, current.projectId)
-            ? {
-                grant: session.isAdmin()
-                  ? () => void run(
-                      () => setOwnOfferRetirement(client, current.id, true, context),
-                      { saveDocument: false },
-                    )
-                  : undefined,
-                prepare: () => run(
-                  () => prepareOfferRetirement(client, current.id, context),
-                  { refreshCase: false, saveDocument: false },
-                ),
-                submit: async (proposal) => {
-                  if (proposal.command.caseId !== current.id) return false;
+              ? {
+                  grant: session.isAdmin()
+                    ? () => void run(
+                        () => setOwnOfferRetirement(client, current.id, true, context),
+                        { saveDocument: false },
+                      )
+                    : undefined,
+                  prepare: () => run(
+                    () => prepareOfferRetirement(client, current.id, context),
+                    { refreshCase: false, saveDocument: false },
+                  ),
+                  submit: async (proposal) => {
+                    if (proposal.command.caseId !== current.id) return false;
 
-                  const removed = await run(async () => {
-                    await submitOfferRetirement(client, proposal);
-                    await client.invalidate("commercial.cases.get");
-                    onClose();
-                    return true;
-                  }, { refreshCase: false, saveDocument: false });
+                    const removed = await run(async () => {
+                      await submitOfferRetirement(client, proposal);
 
-                  return removed === true;
-                },
-              }
-            : undefined,
+                      // One commercial invalidation refreshes all case queries and positions.
+                      await client.invalidate("commercial.cases.get");
+                      onClose();
+                      return true;
+                    }, { refreshCase: false, saveDocument: false });
+                    return removed === true;
+                  },
+                }
+              : undefined,
           startPricing: () => void deriveOffer(),
           createAlternative: () =>
             void run(async () => {
@@ -1176,8 +1210,11 @@ export default function CommercialWorkspace({
               "Einkaufsangebote vergleichen",
               "Compare purchase offers",
             )}
-            disabled={busy || !sourceModel}
-            onClick={() => setComparisonOpen(true)}
+            disabled={busy || !inquiry}
+            onClick={() => {
+              setSupplierComparison(undefined);
+              setComparisonOpen(true);
+            }}
           />
         )}
       {editable &&
@@ -1283,8 +1320,8 @@ export default function CommercialWorkspace({
     return (
       <>
         <CommercialDocumentEditor
-          current={current}
           active={active}
+          current={current}
           dialogTitle={purposeLabel(active, current.kind)}
           editable={editableDocument(current, active)}
           workspaceRef={workspace}

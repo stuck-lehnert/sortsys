@@ -5,8 +5,7 @@ import {
   InvalidProtectedData,
 } from "@sortsys/zerotrust/sortsys";
 import { readBusinessRows, type BusinessDatabase } from "./database";
-import { copyProtectedCollection } from "./copyCollection";
-import { prepareOwnerCollections } from "./prepareCollections";
+import { copyOwnedAreas } from "./copyCollection";
 import { publicId } from "./products";
 import {
   toolBookingArea,
@@ -21,7 +20,19 @@ import {
   type ToolIndex,
 } from "./toolData";
 import type { BusinessRow } from "./rowCodec";
-import { protectedCollections } from "./protectedObjects";
+import type { Collection } from "./protectedObjects";
+
+function toolCopy(
+  area: Collection,
+  value: unknown,
+  decode: (value: unknown, object: string, area: Collection) => unknown,
+) {
+  return {
+    area,
+    rows: [{ id: area.prefix, value }],
+    validate: (value: unknown, object: string) => decode(value, object, area),
+  };
+}
 
 export async function prepareTools(
   client: Client,
@@ -58,21 +69,7 @@ export async function prepareTools(
       if (active.has(key)) throw new InvalidProtectedData();
       active.set(key, publicId(row.values.id));
     }
-  const areas = [
-    TOOL_INDEX,
-    ...tools.flatMap((row) =>
-      CREATION_FACETS.tool.map((facet) =>
-        toolCollection("tool", publicId(row.values.id), facet),
-      ),
-    ),
-    ...trackings.flatMap((row) =>
-      CREATION_FACETS["tool-tracking"].map((facet) =>
-        toolCollection("tool-tracking", publicId(row.values.id), facet),
-      ),
-    ),
-  ];
-  await prepareOwnerCollections(client, subject, areas, signal);
-  const open = await protectedCollections(client, signal);
+
   const index: ToolIndex = {
     format: "sortsys-tool-index-v1",
     entries: tools.map((row) => ({
@@ -80,73 +77,59 @@ export async function prepareTools(
       customId: Number(row.values.custom_id),
     })),
   };
-  await copyProtectedCollection(
-    client,
-    TOOL_INDEX,
-    [{ id: TOOL_INDEX.prefix, value: index }],
-    (value, object) => TOOL_INDEX_MODEL.decode(value, object, TOOL_INDEX),
-    signal,
-    false,
-    open,
-  );
+
+  const copies = [toolCopy(TOOL_INDEX, index, TOOL_INDEX_MODEL.decode)];
   for (const row of tools) {
+    signal.throwIfAborted();
     const id = publicId(row.values.id);
+    const rows = [row, ...(inventoryByTool.get(row.values.id as string) ?? [])];
+
     for (const facet of CREATION_FACETS.tool) {
-      const area = toolCollection("tool", id, facet),
-        rows = [row, ...(inventoryByTool.get(row.values.id as string) ?? [])];
+      const area = toolCollection("tool", id, facet);
       const value = toolPart("tool", id, facet, rows);
-      await copyProtectedCollection(
-        client,
-        area,
-        [{ id: area.prefix, value }],
-        (value, object) => TOOL_MODEL.decode(value, object, area),
-        signal,
-        false,
-        open,
+      const record = toolCopy(area, value, TOOL_MODEL.decode);
+
+      if (facet !== "master-data") {
+        copies.push(record);
+        continue;
+      }
+
+      const booking = toolCopy(
+        toolBookingArea(id),
+        toolBookingState(id, active.get(row.values.id as string) ?? null),
+        TOOL_BOOKING_MODEL.decode,
       );
-    }
-    const booking = toolBookingArea(id);
-    await copyProtectedCollection(
-      client,
-      booking,
-      [
-        {
-          id: booking.prefix,
-          value: toolBookingState(
-            id,
-            active.get(row.values.id as string) ?? null,
-          ),
+
+      // Both objects belong to the same head. Validate each with its usual
+      // address and copy the pair using one guarded write.
+      copies.push({
+        area: { ...area, prefix: `${area.domain}:` },
+        rows: [...record.rows, ...booking.rows],
+        validate(value, object) {
+          if (object === booking.area.prefix) {
+            return booking.validate(value, object);
+          }
+
+          return record.validate(value, object);
         },
-      ],
-      (value, object) => TOOL_BOOKING_MODEL.decode(value, object, booking),
-      signal,
-      false,
-      open,
-    );
-  }
-  for (const row of trackings)
-    for (const facet of CREATION_FACETS["tool-tracking"]) {
-      const id = publicId(row.values.id),
-        area = toolCollection("tool-tracking", id, facet),
-        value = toolPart(
-          "tool-tracking",
-          id,
-          facet,
-          [row, ...(transfersByTracking.get(row.values.id as string) ?? [])],
-          null,
-          toolsById.has(row.values.tool_id)
-            ? bookingToolSummary(toolsById.get(row.values.tool_id)!)
-            : undefined,
-        );
-      await copyProtectedCollection(
-        client,
-        area,
-        [{ id: area.prefix, value }],
-        (value, object) => TOOL_MODEL.decode(value, object, area),
-        signal,
-        false,
-        open,
-      );
+      });
     }
+  }
+
+  for (const row of trackings) {
+    signal.throwIfAborted();
+    const id = publicId(row.values.id);
+    const tool = toolsById.get(row.values.tool_id);
+    const summary = tool ? bookingToolSummary(tool) : undefined;
+    const rows = [row, ...(transfersByTracking.get(row.values.id as string) ?? [])];
+
+    for (const facet of CREATION_FACETS["tool-tracking"]) {
+      const area = toolCollection("tool-tracking", id, facet);
+      const value = toolPart("tool-tracking", id, facet, rows, null, summary);
+      copies.push(toolCopy(area, value, TOOL_MODEL.decode));
+    }
+  }
+
+  await copyOwnedAreas(client, subject, copies, signal);
   await prepareToolUsage(client, source, subject, signal);
 }

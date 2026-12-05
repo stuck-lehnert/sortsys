@@ -118,6 +118,7 @@ pub fn recovered_members_frame(members: &[RecoveredMember]) -> Result<String> {
     if members.len() > MAX_RECOVERED_MEMBERS {
         return Err(invalid());
     }
+
     let mut subjects = HashSet::new();
     let mut usernames = HashSet::new();
     let mut hashes = Vec::with_capacity(members.len());

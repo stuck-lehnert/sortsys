@@ -17,6 +17,8 @@ pub use client::{CipherStore, SnapshotInfo};
 
 pub const VERSION: &str = "v2.0.0";
 pub const MAX_CIPHERTEXT_BYTES: usize = 24 * 1024 * 1024;
+pub const MAX_CIPHERTEXT_WRITE_ITEMS: usize = 64;
+const MAX_QUACK_CONNECTIONS: usize = 4;
 
 #[derive(Clone)]
 pub struct QuackConfig {
@@ -25,6 +27,7 @@ pub struct QuackConfig {
     pub token: Arc<str>,
     pub extensions: PathBuf,
     pub disable_ssl: bool,
+    pub max_connections: usize,
 }
 
 #[derive(Clone, Debug, thiserror::Error)]
@@ -44,6 +47,10 @@ pub enum StoreError {
 }
 
 impl QuackConfig {
+    pub fn configured_max_connections() -> Result<usize, StoreError> {
+        parse_quack_connections(crate::config_value("DUCKDB_QUACK_MAX_CONNECTIONS").as_deref())
+    }
+
     pub fn from_env() -> Result<Option<Self>, StoreError> {
         let uri = crate::config_value("DUCKDB_QUACK_URI");
         let control = crate::config_value("DUCKDB_CONTROL_URL");
@@ -75,6 +82,7 @@ impl QuackConfig {
                     token: Arc::from(token),
                     extensions: extension_directory(),
                     disable_ssl,
+                    max_connections: Self::configured_max_connections()?,
                 }))
             }
             _ => Err(StoreError::Configuration(
@@ -82,6 +90,27 @@ impl QuackConfig {
             )),
         }
     }
+}
+
+fn parse_quack_connections(value: Option<&str>) -> Result<usize, StoreError> {
+    let Some(value) = value else {
+        return Ok(MAX_QUACK_CONNECTIONS);
+    };
+    let limit = value.parse().map_err(|_| invalid_quack_limit())?;
+    validate_quack_limit(limit)?;
+    Ok(limit)
+}
+
+fn validate_quack_limit(limit: usize) -> Result<(), StoreError> {
+    if (1..=MAX_QUACK_CONNECTIONS).contains(&limit) {
+        Ok(())
+    } else {
+        Err(invalid_quack_limit())
+    }
+}
+
+fn invalid_quack_limit() -> StoreError {
+    StoreError::Configuration("Quack connection limit must be between 1 and 4")
 }
 
 pub fn extension_directory() -> PathBuf {
@@ -188,6 +217,18 @@ fn config_value(name: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quack_pool_can_be_reduced_but_not_disabled_or_expanded() {
+        assert_eq!(parse_quack_connections(None).unwrap(), 4);
+        assert_eq!(parse_quack_connections(Some("1")).unwrap(), 1);
+        assert_eq!(parse_quack_connections(Some("4")).unwrap(), 4);
+
+        for invalid in ["0", "5", "-1", "not a number"] {
+            assert!(parse_quack_connections(Some(invalid)).is_err());
+        }
+    }
+
     #[test]
     fn tenant_paths_are_opaque_and_cannot_contain_caller_paths() {
         let id = tenant_id("../../customer's files").unwrap();

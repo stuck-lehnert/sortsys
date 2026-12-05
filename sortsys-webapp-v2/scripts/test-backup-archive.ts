@@ -3,8 +3,11 @@ import { spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { createClient, type Client } from "@sortsys/v2-client";
 import { digest, sign } from "@sortsys/zerotrust/sortsys";
-import { sourceSql } from "./test-backup-initialization";
-import { row } from "../app/lib/data/testing/businessRow.mjs";
+import {
+  checkReservationRollback,
+  checkReservationsClosed,
+} from "./test-backup-member-reservations";
+import { row, sourceSql } from "../app/lib/data/testing/businessRow.mjs";
 import { duckDriver } from "../app/lib/data/testing/duckDriver.mjs";
 import { openPostgresBackup } from "../app/lib/backups/business";
 import {
@@ -374,11 +377,23 @@ export async function exerciseBackupArchive(
   } finally {
     await reopened.database.close();
   }
+  console.log("Native backup archive: peer reopened file and history and verified their contents");
+
+  const uncommitted = await checkReservationRollback(owner, peer, signal);
+  console.log("Native backup archive: uncommitted reservation rolled back across instances");
+
+  const projectPhases: string[] = [];
   await assert.rejects(
     () =>
       adoptBackup(owner, signal, {
         driver: duckDriver,
         onProgress(value) {
+          if (value.done === 0)
+            console.log(`Native backup archive: initial adoption, ${value.step}`);
+
+          if (value.step === "projects" && value.detail)
+            projectPhases.push(value.detail);
+
           if (value.step === "catalogues")
             throw new Error(
               "Simulated interrupted browser after personnel adoption",
@@ -387,6 +402,15 @@ export async function exerciseBackupArchive(
       }),
     /Simulated interrupted browser/,
   );
+  assert.deepEqual(projectPhases, [
+    "master-data",
+    "schedule",
+    "remarks",
+    "delivery-notes",
+    "files",
+    "daily-reports",
+    "regie-reports",
+  ]);
   assert.equal(
     (await readInitializationSource(peer, signal))?.completion,
     null,
@@ -395,12 +419,28 @@ export async function exerciseBackupArchive(
   if (process.env.SORTSYS_NATIVE_BROWSER === "1") {
     await resumeInBrowser(draft);
   } else {
+    const commercialPhases: string[] = [];
     await adoptBackup(peer, signal, {
       driver: duckDriver,
       processor: gaebTestProcessor,
+      onProgress(value) {
+        if (value.done === 0)
+          console.log(`Native backup archive: peer resumes adoption, ${value.step}`);
+
+        if (value.step === "commercial" && value.detail)
+          commercialPhases.push(value.detail);
+      },
     });
+    assert.deepEqual(commercialPhases, [
+      "commercial-cases",
+      "commercial-originals",
+      "commercial-billing",
+    ]);
   }
   await initializeTenant(owner, signal, duckDriver);
+
+  await checkReservationsClosed(peer, uncommitted);
+
   const business = createBusinessClient(peer, {
     productDriver: duckDriver,
     gaebProcessor: gaebTestProcessor,

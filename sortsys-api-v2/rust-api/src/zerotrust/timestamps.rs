@@ -4,7 +4,6 @@ use super::{
     access::Security,
     crypto::{decode, encode, identifier, invalid, random_id, revision, sized},
     documents::DocumentHead,
-    objects::packet_hash,
     wire::{Action, EncryptedObject, Facet},
 };
 use crate::{
@@ -82,7 +81,7 @@ fn object_target(envelope: &EncryptedObject) -> RpcResult<Option<Target>> {
         object: envelope.object.clone(),
         revision: envelope.revision.clone(),
         signature: envelope.signature.clone(),
-        digest: packet_hash(envelope.frame()?, &envelope.signature)?,
+        digest: envelope.packet_hash()?,
     }))
 }
 fn document_target(head: &DocumentHead) -> RpcResult<Option<Target>> {

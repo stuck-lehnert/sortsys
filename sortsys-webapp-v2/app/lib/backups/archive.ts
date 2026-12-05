@@ -47,7 +47,6 @@ const SOURCE_VERSION = "00000000000000000000000000000001";
 const HISTORY_SOURCE_VERSION = "00000000000000000000000000000002";
 const PAGE_SIZE = 32;
 const PAGE_READ_BATCH = 16;
-const ARCHIVE_FILE_BATCH = 4;
 type ArchivedObject = BackupObject & { id: string; content: FileContent };
 type SelectedOriginal = { object: BackupObject; blob: Blob };
 type PageReference = { id: string; signature: string };
@@ -125,20 +124,6 @@ export class BackupSelectionMismatch extends Error {
       ),
     );
   }
-}
-
-function archiveGroupEnd(originals: readonly SelectedOriginal[], start: number) {
-  // Large originals report progress individually. Only group files whose
-  // recorded sizes fit in one block, so one progress update covers bounded work.
-  let end = start;
-  while (
-    end < originals.length &&
-    end - start < ARCHIVE_FILE_BATCH &&
-    originals[end]!.blob.size <= FILE_CHUNK_BYTES
-  ) {
-    end++;
-  }
-  return Math.max(start + 1, end);
 }
 
 async function blobFingerprint(blob: Blob, signal: AbortSignal) {
@@ -300,7 +285,9 @@ export async function archiveBackup(
   );
   const collection = await protectedCollection(client, area, signal);
   try {
-    await collection.read();
+    // Bind the writes to the current sequence. Verify the selection and each
+    // manifest page individually instead of reopening the entire archive here.
+    await collection.inspect();
     const selectionId = `${state.context}:selection`;
     const [savedSelection] = await collection.selected([selectionId]);
     let selectionSignature: string;
@@ -341,36 +328,32 @@ export async function archiveBackup(
       : null;
     const pages: PageReference[] = [];
     for (let offset = 0; offset < originals.length; offset += PAGE_SIZE) {
-      const entries: ArchivedObject[] = [];
       const originalsOnPage = originals.slice(offset, offset + PAGE_SIZE);
-      for (let start = 0; start < originalsOnPage.length; ) {
-        const end = archiveGroupEnd(originalsOnPage, start);
-        const group = originalsOnPage.slice(start, end);
-        const sources = [];
-        for (const [index, { blob }] of group.entries()) {
-          sources.push({
-            file: (offset + start + index + 2).toString(32),
-            blob,
-            version: SOURCE_VERSION,
-          });
-        }
-        const manifests = await storeFileContents(
-          client,
-          state.context,
-          sources,
-          signal,
-          { resume: true, verifyStoredBytes: true },
-        );
-        for (const [index, { object }] of group.entries()) {
-          entries.push({
-            ...object,
-            id: sources[index]!.file,
-            content: manifests[index]!,
-          });
-        }
-        progress(offset + entries.length, originals.length);
-        start = end;
-      }
+      const sources = originalsOnPage.map(({ blob }, index) => ({
+        file: (offset + index + 2).toString(32),
+        blob,
+        version: SOURCE_VERSION,
+      }));
+      // Reuse one verified collection per manifest page. Only the next
+      // group's lookup overlaps the current group's write and readback.
+      const manifests = await storeFileContents(
+        client,
+        state.context,
+        sources,
+        signal,
+        {
+          resume: true,
+          verifyStoredBytes: true,
+          onFileProgress: (done) => progress(offset + done, originals.length),
+        },
+      );
+
+      const entries: ArchivedObject[] = originalsOnPage.map(({ object }, index) => ({
+        ...object,
+        id: sources[index]!.file,
+        content: manifests[index]!,
+      }));
+
       const id = `${state.context}:files:${pages.length}`;
       const value = { format: "sortsys-backup-files-v1", entries };
       const previous = await collection.selected([id]);

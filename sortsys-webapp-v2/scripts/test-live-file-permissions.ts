@@ -13,7 +13,7 @@ import {
   type UnlockedAccount,
 } from "../app/lib/crypto/session";
 import { changeProjectAccess } from "../app/lib/crypto/permissions";
-import { createProjectArea } from "../app/lib/data/createProjectArea";
+import { createResourceArea } from "../app/lib/data/createProjectArea";
 import { createBusinessClient } from "../app/lib/data/businessClient";
 import { ProtectedWriteConflict } from "../app/lib/data/atomicWrites";
 import { newProductRowId, publicId } from "../app/lib/data/products";
@@ -572,9 +572,10 @@ export async function denyUnownedFileArea(
 ) {
   await assert.rejects(
     () =>
-      createProjectArea(
+      createResourceArea(
         memberClient,
         fileCollection(publicId(newProductRowId())),
+        "project",
         signal,
       ),
     "Creation permission cannot allocate a file area without the same creator's published project",

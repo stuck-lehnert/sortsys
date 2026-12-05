@@ -6,7 +6,7 @@ use crate::{
     auth::{AuthResult, AuthService},
     control::{Transaction, accounts, key},
 };
-use sortsys_zerotrust::recovery_inventory::DEFAULT_RECOVERY_LIMITS;
+use sortsys_zerotrust::recovery_inventory::{DEFAULT_RECOVERY_LIMITS, RecoveryInventory};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -42,7 +42,6 @@ impl DomainRecord {
             .checked_add(1)
             .ok_or_else(conflict)?
             .to_string();
-
         transaction.put(key("domains", &self.id), self).await?;
         transaction.notify(
             "object",
@@ -136,7 +135,9 @@ pub(in crate::zerotrust) async fn has_key(
     Ok(true)
 }
 
-use super::super::access::{metadata_context as context, metadata_context_for_domains};
+use super::super::access::{
+    MetadataRequest, metadata_context as context, metadata_context_for_domains,
+};
 fn admin(auth: &AuthResult) -> RpcResult<()> {
     if !auth.is_admin() {
         return Err(forbidden());
@@ -886,13 +887,7 @@ pub(in crate::zerotrust) async fn replace_policy(
     {
         return Err(conflict());
     }
-    super::project_lifecycle::require_active_grants(
-        transaction,
-        &guard.policy.rules,
-        &input.rules,
-        &guard.inherited,
-    )
-    .await?;
+    super::project_lifecycle::require_active_grants(transaction, guard, input).await?;
     publish_policy_version(transaction, guard, input).await
 }
 
@@ -950,7 +945,7 @@ async fn publish_policy_version(
     root.policy_version = input.version.clone();
     super::super::setup::write_root(transaction, &root).await?;
     // The root policy version is the durable rotation marker. Comparing a
-    // domain's bound policy with this policy avoids rewriting all 2000 domains
+    // domain's bound policy with this policy avoids rewriting the inventory
     // in every permission update. Both policies remain signed and immutable.
     transaction.notify("access", &serde_json::json!({"policy": input.version}))
 }
@@ -1181,7 +1176,7 @@ async fn read_key_history(
         records.push(definition_key(&area.id, generation, authority_generation)?);
         records.push(envelope_key(&area.id, generation, &guard.subject)?);
         if authorities.insert(authority_generation) {
-            records.push(key("authority-history", &padded(authority_generation)?));
+            records.push(authority_key(authority_generation)?);
         }
     }
     context.transaction.prefetch(records).await?;
@@ -1644,27 +1639,58 @@ async fn put_domains(
     request: &RequestContext,
     inputs: Vec<DomainDefinition>,
 ) -> RpcResult<Success> {
-    // Each created area emits two hints and may store nine recipient envelopes
-    // plus their integrity witnesses. Stay inside both metadata batch limits.
+    // Each area may store nine recipient envelopes plus integrity witnesses.
+    // Keep the definitions and their event hints within the metadata limits.
     if inputs.is_empty() || inputs.len() > 32 {
         return Err(invalid());
     }
     let mut seen = BTreeSet::new();
-    if inputs.iter().any(|input| !seen.insert(&input.id)) {
-        return Err(invalid());
+    for input in &inputs {
+        identifier(&input.id)?;
+        if !seen.insert(&input.id) {
+            return Err(invalid());
+        }
     }
-    let mut context = context(service, request).await?;
-    prefetch_domain_publication(&mut context, &inputs).await?;
-    let mut changed = false;
-    for input in inputs {
-        changed |= put_domain_in_transaction(&mut context, input).await?;
+
+    let creation_domains = inputs
+        .iter()
+        .map(|input| {
+            let origin = input.creation.as_ref()?;
+            // Creation rules have an exact scope and facet. Parent and
+            // master proofs are still observed by check_creation below.
+            (input.key_authority.is_none()
+                && origin.id == input.id
+                && origin.scope == input.scope
+                && origin.facet == input.facet)
+                .then(|| input.id.clone())
+        })
+        .collect::<Option<Vec<_>>>();
+
+    let mut retries = 2;
+    loop {
+        let mut context = if let Some(domains) = &creation_domains {
+            MetadataRequest::open(service, request)
+                .await?
+                .authorize_origins(domains)
+                .await?
+        } else {
+            context(service, request).await?
+        };
+        prefetch_domain_publication(&mut context, &inputs).await?;
+
+        if !publish_domain_definitions(&mut context, inputs.iter().cloned()).await? {
+            context.transaction.validate().await?;
+            return Ok(Success { success: true });
+        }
+
+        match context.transaction.commit().await {
+            // Disjoint creations can race on the shared recovery inventory.
+            // Recheck authentication, policy and proofs in a fresh transaction.
+            Err(error) if error.code == ErrorCode::Conflict && retries > 0 => retries -= 1,
+            Err(error) => return Err(error),
+            Ok(_) => return Ok(Success { success: true }),
+        }
     }
-    if changed {
-        context.transaction.commit().await?;
-    } else {
-        context.transaction.validate().await?;
-    }
-    Ok(Success { success: true })
 }
 
 async fn prefetch_domain_publication(
@@ -1672,18 +1698,27 @@ async fn prefetch_domain_publication(
     inputs: &[DomainDefinition],
 ) -> RpcResult<()> {
     let generation = context.security.root.generation.to_string();
+    let origins = origin_collection(context.security.root.generation);
     let mut protected = vec![super::super::recovery::inventory::record_key()];
     let mut records = Vec::with_capacity(inputs.len() * 2);
     for input in inputs {
         identifier(&input.id)?;
         records.extend(domain_keys(&input.id));
         records.push(key("domain-catalog", &input.id));
+        records.extend(super::project_lifecycle::dependent_root_record(
+            &input.scope,
+            input.facet,
+        ));
         protected.push(domain_access_key(&input.id));
         if let Some(origin) = &input.creation {
-            protected.push(key(
-                &origin_collection(context.security.root.generation),
-                &origin.id,
-            ));
+            protected.push(key(&origins, &origin.id));
+            protected.push(capability_key(&origin.capability));
+            if let Some(parent) = &origin.parent {
+                protected.push(key(&origins, &parent.id));
+            }
+            if origin.facet != Facet::MasterData {
+                protected.push(key(&origins, &format!("{}:master-data", origin.scope)));
+            }
         }
         protected.push(definition_key(&input.id, &input.generation, &generation)?);
         protected.push(recovery_key(&RecoveryKeyReference {
@@ -1699,14 +1734,22 @@ async fn prefetch_domain_publication(
             )?);
         }
     }
-    context.transaction.prefetch(records).await?;
-    context.transaction.prefetch_protected(protected).await
+    context
+        .transaction
+        .prefetch_with_protected(records, protected)
+        .await
+}
+
+enum DomainPublication {
+    Unchanged,
+    Created,
+    Rotated,
 }
 
 async fn put_domain_in_transaction(
     context: &mut MetadataContext,
     input: DomainDefinition,
-) -> RpcResult<bool> {
+) -> RpcResult<DomainPublication> {
     super::project_lifecycle::require_active(&mut context.transaction, &input.scope, input.facet)
         .await?;
     if let Some(certificate) = &input.key_authority {
@@ -1750,7 +1793,7 @@ async fn put_domain_in_transaction(
             if serde_json::to_value(saved).map_err(internal)?
                 == serde_json::to_value(&input).map_err(internal)?
             {
-                return Ok(false);
+                return Ok(DomainPublication::Unchanged);
             }
         }
         if input.creation.is_some()
@@ -1825,9 +1868,8 @@ async fn put_domain_in_transaction(
     if let Some(certificate) = &input.key_authority {
         store_key_authority(&mut context.transaction, guard, certificate).await?;
     }
-    super::super::recovery::inventory::reserve_key(&mut context.transaction, current.is_none())
-        .await?;
-    if current.is_none() {
+    let created = current.is_none();
+    if created {
         context
             .transaction
             .put(
@@ -1916,18 +1958,59 @@ async fn put_domain_in_transaction(
                 origin,
             )
             .await?;
-        context.transaction.notify(
-            "access",
-            &serde_json::json!({"policy": guard.policy.version}),
-        )?;
     }
     publish_domain(&mut context.transaction, &area).await?;
-    super::super::setup::advance_catalog(&mut context.transaction, &context.auth.tenant).await?;
     let content_number = super::super::content::content_number(&mut context.transaction).await?;
     context.transaction.notify(
         "domain",
         &serde_json::json!({"domain": input.id, "sequence": area.content_sequence(content_number)?}),
     )?;
+
+    Ok(if created {
+        DomainPublication::Created
+    } else {
+        DomainPublication::Rotated
+    })
+}
+
+async fn publish_domain_definitions(
+    context: &mut MetadataContext,
+    definitions: impl IntoIterator<Item = DomainDefinition>,
+) -> RpcResult<bool> {
+    let mut addition = RecoveryInventory::default();
+    let mut access_changed = false;
+    for definition in definitions {
+        let has_origin = definition.creation.is_some();
+        match put_domain_in_transaction(context, definition).await? {
+            DomainPublication::Unchanged => continue,
+            DomainPublication::Created => addition.domains += 1,
+            DomainPublication::Rotated => {}
+        }
+        addition.key_generations += 1;
+        access_changed |= has_origin;
+    }
+
+    if addition.key_generations == 0 {
+        return Ok(false);
+    }
+
+    // The limits are monotonic additions; only the final size of the atomic
+    // publication matters. Seal the capacity and catalog checks once.
+    super::super::recovery::inventory::reserve_publication(&mut context.transaction, addition)
+        .await?;
+    super::super::setup::advance_catalog_by(
+        &mut context.transaction,
+        &context.auth.tenant,
+        addition.key_generations,
+    )
+    .await?;
+    if access_changed {
+        context.transaction.notify(
+            "access",
+            &serde_json::json!({"policy": context.security.policy.version}),
+        )?;
+    }
+
     Ok(true)
 }
 
@@ -2068,11 +2151,8 @@ async fn publish_access(
     for grant in input.grants {
         grant_key_in_transaction(&mut context, grant).await?;
     }
-    let mut changed = has_grants;
-    for definition in input.domains {
-        changed |= put_domain_in_transaction(&mut context, definition).await?;
-    }
-    if changed {
+    let changed = publish_domain_definitions(&mut context, input.domains).await?;
+    if has_grants || changed {
         context.transaction.commit().await?;
     } else {
         context.transaction.validate().await?;

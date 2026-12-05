@@ -3,6 +3,7 @@ import { signPolicy } from "@sortsys/zerotrust/sortsys";
 import { lockCryptoSession } from "../crypto/session";
 import { privateLlmCollection } from "./assistantArea";
 import { readAssistantAccess } from "./assistantStore";
+import { createBusinessClient } from "./businessClient";
 import { createProtectedChats } from "./chats";
 import {
   projectChatPaths,
@@ -13,6 +14,7 @@ import { importHistory, readSelectedDocuments } from "./imports";
 import { newAssistantId, openPrivateLlm } from "./privateLlm";
 import { PRODUCT_COLLECTION } from "./products";
 import { projectAccessArea } from "./projectScope";
+import { announceDataChanges } from "./runtime/changes";
 import { protectedTenant } from "./testing/protectedTenant.mjs";
 import { accessSnapshotFixture } from "./testing/accessSnapshot.mjs";
 
@@ -116,6 +118,58 @@ test("signed personal permissions open and update chat history without technical
   expect(JSON.stringify([...fixture.objects.values()])).not.toContain(
     "Privates Gespräch ohne Zusatzrolle",
   );
+});
+
+test("a control change discards a pending chat list without resetting the data session", async () => {
+  const fixture = await protectedTenant([area]);
+  const chat = await historyChat(fixture.client).create({
+    title: "Privater Verlauf",
+  });
+
+  const entered = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  let pages = 0;
+  const base = {
+    ...fixture.client,
+    async query(path, input, options) {
+      const reply = await fixture.client.query(path, input, options);
+      if (path === "zerotrust.objects.list" && ++pages === 1) {
+        entered.resolve();
+        await release.promise;
+      }
+      return reply;
+    },
+  };
+  const client = createBusinessClient(base, { realtime: false });
+
+  try {
+    const session = client.dataSession.context();
+    const editor = client.files.editorContext();
+    const pending = client.query("llm.chats.list", undefined);
+    await entered.promise;
+
+    announceDataChanges(base, undefined, { control: true, revalidate: true });
+    await Promise.resolve();
+
+    expect(editor.aborted).toBe(true);
+    expect(client.dataSession.context()).toBe(session);
+    expect(session.aborted).toBe(false);
+
+    release.resolve();
+    const [stale, error] = await pending;
+
+    expect(stale).toBeNull();
+    expect(error).toBeInstanceOf(Error);
+
+    const [list, failure] = await client.query("llm.chats.list", undefined);
+    expect(failure).toBeNull();
+    expect(list?.map(({ id, title }) => ({ id, title }))).toEqual([
+      { id: chat.id, title: "Privater Verlauf" },
+    ]);
+  } finally {
+    release.resolve();
+    client.dispose();
+  }
 });
 
 test("personal read access preserves history but cannot run a model or change a chat", async () => {

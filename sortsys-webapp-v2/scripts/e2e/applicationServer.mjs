@@ -17,7 +17,11 @@ const types = new Map([
 
 /** Serve the real production SPA and forward HTTP/WebSocket traffic unchanged
  * to an isolated production API router. No application services are mocked. */
-export async function applicationServer(directory, endpoint, { port = 0 } = {}) {
+export async function applicationServer(
+  directory,
+  endpoint,
+  { port = 0, observeRpc } = {},
+) {
   const root = resolve(directory);
   await stat(resolve(root, "index.html"));
   const api = new URL(endpoint);
@@ -42,6 +46,16 @@ export async function applicationServer(directory, endpoint, { port = 0 } = {}) 
   const server = createServer(async (request, response) => {
     if (/^\/api\/v2(?:\/|$)/.test(request.url)) {
       const forwarded = proxy(request);
+
+      if (observeRpc) {
+        const path = request.url.split("?", 1)[0];
+        const procedure = /^\/api\/v2\/([\w.,]+)$/.exec(path)?.[1];
+        const finished = procedure ? observeRpc(procedure) : undefined;
+
+        if (finished) {
+          response.once("finish", () => finished(response.statusCode));
+        }
+      }
 
       response.once("close", () => forwarded.destroy());
       forwarded.on("response", (upstream) => {

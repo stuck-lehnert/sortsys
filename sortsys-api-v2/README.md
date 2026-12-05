@@ -37,7 +37,7 @@ Aus `sortsys-api-v2` mit der festgelegten Rust-Toolchain und
 cargo fmt --all --check
 cargo test --workspace --lib
 cargo clippy --workspace --all-targets -- -D warnings
-cargo run --bin generate_contract -- --check
+cargo run -p sortsys-api --bin generate_contract -- --check
 ```
 
 `../scripts/test-native-auth` startet für jeden ausgewählten Test einen frischen
@@ -46,6 +46,12 @@ Tests teilen sich diesen Dienst. Die Tests verwenden denselben Router wie der
 ausführbare Server und den tatsächlichen Webapp-Code für Anmeldung, Freigaben und Recovery.
 Die Suite benötigt Rust, Bun und die festgelegten DuckDB-Erweiterungen. Ergebnisse
 und Laufzeiten stehen in `results.json` im ausgegebenen Protokollordner.
+
+Auf langsamen Test-VMs verlängert `SORTSYS_NATIVE_TEST_TIMEOUT_FACTOR=6` die
+Zeit für den gesamten Webapp-Test und für das Warten auf die vorbereitete
+Inhaltsansicht. Zulässig sind ganze Faktoren von 1 bis 12. Ohne Angabe gelten
+die bisherigen Fristen; Fristen für einzelne Browseraktionen und RPCs bleiben
+unverändert. Der Faktor dient nicht dem Bedienlatenzvergleich.
 
 `../scripts/test-api` stellt diese Werkzeuge in einem eigenen Docker- oder
 Podman-Container bereit. Es prüft außerdem die Rust-Pakete, den TypeScript-Client

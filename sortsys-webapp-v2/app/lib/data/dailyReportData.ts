@@ -206,21 +206,48 @@ export const DAILY_COST_MODEL = defineDataModel<DailyCosts>({
     })),
 });
 
+export function wireDailyWorkHours(
+  value: DailyPayload,
+  costs?: DailyCosts,
+  requireRates = false,
+): DailyReport["workHours"] {
+  if (!value.report) throw new InvalidProtectedData();
+
+  const r = value.report.values;
+  const reportId = publicId(r.id);
+  if (
+    costs &&
+    (costs.reportId !== reportId || costs.projectId !== publicId(r.project_id))
+  )
+    throw new InvalidProtectedData();
+
+  const prices = new Map(costs?.costs.map((row) => [row.id, row.costPerHour]));
+  return value.hours.map(({ values: row }) => {
+    const id = publicId(row.id);
+    const rate = prices.get(id);
+    if (requireRates && rate === undefined) throw new InvalidProtectedData();
+
+    return {
+      id,
+      reportId,
+      userId: row.user_id === null ? null : publicId(row.user_id),
+      hours: row.hours as number,
+      costPerHour: rate ?? null,
+      contractType:
+        row.contract_type as DailyReport["workHours"][number]["contractType"],
+    };
+  });
+}
+
 export function wireDailyReport(
   value: DailyPayload,
   costs?: DailyCosts,
 ): Omit<DailyReport, "photos"> {
   if (!value.report) throw new InvalidProtectedData();
-  const r = value.report.values,
-    id = publicId(r.id);
-  if (
-    costs &&
-    (costs.reportId !== id || costs.projectId !== publicId(r.project_id))
-  )
-    throw new InvalidProtectedData();
-  const prices = new Map(costs?.costs.map((row) => [row.id, row.costPerHour]));
+
+  const r = value.report.values;
   return {
-    id,
+    id: publicId(r.id),
     projectId: publicId(r.project_id),
     day: new Date(`${r.day}T00:00:00.000Z`),
     summary: r.summary as string | null,
@@ -231,15 +258,7 @@ export function wireDailyReport(
     createdByUserId:
       r.created_by_user_id === null ? null : publicId(r.created_by_user_id),
     createdAt: new Date(r.created_at as string),
-    workHours: value.hours.map(({ values: row }) => ({
-      id: publicId(row.id),
-      reportId: id,
-      userId: row.user_id === null ? null : publicId(row.user_id),
-      hours: row.hours as number,
-      costPerHour: prices.get(publicId(row.id)) ?? null,
-      contractType:
-        row.contract_type as DailyReport["workHours"][number]["contractType"],
-    })),
+    workHours: wireDailyWorkHours(value, costs),
   };
 }
 

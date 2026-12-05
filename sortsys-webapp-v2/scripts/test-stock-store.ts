@@ -5,12 +5,12 @@ import {
   bytes,
   createDomain,
   encryptObject,
+  objectPacketHash,
   publicIdentity,
   signPolicy,
   signStockDeletion,
   stockBinding,
   verifyPolicy,
-  objectPacketHash,
 } from "@sortsys/zerotrust/sortsys";
 import type { Facet } from "@sortsys/zerotrust/sortsys";
 import type { OwnerDraft } from "../app/lib/crypto/tenantSetup";

@@ -8,10 +8,10 @@ import {
   record,
   unbase64,
 } from "@sortsys/zerotrust/sortsys";
-import { captureAccountScope } from "../crypto/session";
 import {
   protectedCollection,
   required,
+  type protectedCollections,
   type protectedReadView,
 } from "./protectedObjects";
 import {
@@ -31,7 +31,12 @@ const CONCURRENT_FILE_BLOCKS = 4;
 type FileSource = { file: string; blob: Blob; version: string };
 type PendingFile = FileSource & { parts: FileContent["parts"] };
 type PendingBlock = { source: PendingFile; index: number; id: string };
-type StoreOptions = { resume?: boolean; verifyStoredBytes?: boolean };
+type StoreOptions = {
+  resume?: boolean;
+  verifyStoredBytes?: boolean;
+  onFileProgress?: (completed: number) => void;
+  open?: Awaited<ReturnType<typeof protectedCollections>>;
+};
 type PreparedRead = Pick<
   Awaited<ReturnType<typeof protectedReadView>>,
   "prepared" | "openCiphertext"
@@ -157,27 +162,50 @@ export async function storeFileContents(
   if (files.length === 0) return [];
 
   const area = chunkCollection(namespace);
-  const collection = await protectedCollection(client, area, signal);
+  const collection = options.open
+    ? options.open(area)
+    : await protectedCollection(client, area, signal);
+  const groups = fileBlockGroups(namespace, files);
+
+  function prepareNextGroup() {
+    signal.throwIfAborted();
+    const group = groups.next().value;
+    if (!group) return null;
+
+    const resume = options.resume || group.some(({ source }) =>
+      source.version.startsWith("legacy"),
+    );
+    const existing = resume
+      ? required(client.query(
+          "zerotrust.fileChunks.findMany",
+          { domain: area.domain, ids: group.map(({ id }) => id) },
+          { strategy: "network-only" },
+        )).then((value) => ({ value }), (error: unknown) => ({ error }))
+      : null;
+
+    return { group, existing };
+  }
+
+  let next: ReturnType<typeof prepareNextGroup> = null;
   try {
-    for (const group of fileBlockGroups(namespace, files)) {
+    let completed = files.filter(({ blob }) => blob.size === 0).length;
+
+    if (completed > 0) options.onFileProgress?.(completed);
+
+    next = prepareNextGroup();
+    while (next) {
+      const { group } = next;
+      const lookup = await next.existing;
       signal.throwIfAborted();
-      const resume =
-        options.resume ||
-        group.some(({ source }) => source.version.startsWith("legacy"));
-      const existing = resume
-        ? await required(
-            client.query(
-              "zerotrust.fileChunks.findMany",
-              { domain: area.domain, ids: group.map((part) => part.id) },
-              { strategy: "network-only" },
-            ),
-          )
-        : null;
-      if (
-        existing &&
-        (!Array.isArray(existing) || existing.length !== group.length)
-      )
+      if (lookup && "error" in lookup) throw lookup.error;
+      const existing = lookup?.value;
+      if (lookup && (!Array.isArray(existing) || existing.length !== group.length)) {
         throw new InvalidProtectedData();
+      }
+
+      // Immutable IDs never overlap between groups. Overlap only the next
+      // lookup with this group's write and readback; writes remain serial.
+      next = prepareNextGroup();
       const staged = await mapConcurrent(
         group,
         CONCURRENT_FILE_BLOCKS,
@@ -284,7 +312,15 @@ export async function storeFileContents(
           );
         }
       }
-      for (const { source, id, hash } of staged) source.parts.push({ id, hash });
+      const previousCompleted = completed;
+      for (const { source, id, hash } of staged) {
+        source.parts.push({ id, hash });
+
+        const blockCount = Math.ceil(source.blob.size / FILE_CHUNK_BYTES);
+        if (source.parts.length === blockCount) completed++;
+      }
+
+      if (completed > previousCompleted) options.onFileProgress?.(completed);
     }
     signal.throwIfAborted();
     if (!collection.can("read")) throw new InvalidProtectedData();
@@ -292,6 +328,7 @@ export async function storeFileContents(
       content({ version, size: blob.size, parts }, namespace, file),
     );
   } finally {
+    await next?.existing;
     collection.close();
   }
 }
@@ -352,42 +389,20 @@ async function readFileBlocks<T>(
   consume: (raw: Uint8Array<ArrayBuffer>, index: number) => Promise<T>,
   view?: PreparedRead,
 ): Promise<T[]> {
-  const { live } = captureAccountScope(signal, client);
-  live();
-
   const area = chunkCollection(namespace);
-  const groups = manifestBlockGroups(manifests);
-  let next = groups.next();
-  const fetchGroup = (group: ReadableBlock[]) =>
-    fetchFileBlocks(
-      client,
-      area.domain,
-      group.map(({ part }) => part.id),
-      signal,
-      view?.prepared,
-    );
-
-  // The API checks access on the ciphertext request, too. Overlap only the
-  // first group; wait for verified access before opening anything, and drain
-  // both results so a failed first request cannot leave a collection open.
-  const [access, initial] = await Promise.allSettled([
-    view ? view.openCiphertext(area) : protectedCollection(client, area, signal),
-    next.done ? undefined : fetchGroup(next.value),
-  ]);
-  if (access.status === "rejected") throw access.reason;
-
-  const collection = access.value;
+  const collection = view
+    ? view.openCiphertext(area)
+    : await protectedCollection(client, area, signal);
   try {
-    live();
-    if (initial.status === "rejected") throw initial.reason;
-
     const result: T[] = [];
-    let prefetched = initial.value;
-    for (; !next.done; next = groups.next()) {
-      const group = next.value;
-      const packets = prefetched ?? (await fetchGroup(group));
-      prefetched = undefined;
-
+    for (const group of manifestBlockGroups(manifests)) {
+      const packets = await fetchFileBlocks(
+        client,
+        area.domain,
+        group.map(({ part }) => part.id),
+        signal,
+        view?.prepared,
+      );
       const consumed = await mapConcurrent(
         group,
         CONCURRENT_FILE_BLOCKS,
@@ -409,7 +424,7 @@ async function readFileBlocks<T>(
       );
       result.push(...consumed);
     }
-    live();
+    signal.throwIfAborted();
     if (!collection.can("read")) throw new InvalidProtectedData();
     return result;
   } finally {

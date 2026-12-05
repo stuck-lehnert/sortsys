@@ -22,6 +22,8 @@ TEST_PREFIX = "zerotrust::opaque::store_tests::"
 BROWSER_TEST_PREFIX = TEST_PREFIX + "passkeys::"
 DEVELOPMENT_TEST = TEST_PREFIX + "development_seed_creates_ready_accounts_and_preserves_manual_edits"
 COLD_RESTORE_TEST = TEST_PREFIX + "cold_restore::reopened_store_preserves_recovery_and_encrypted_files"
+OFFER_TEST_PREFIX = "zerotrust::commercial_links::"
+NATIVE_TEST_PREFIXES = (TEST_PREFIX, OFFER_TEST_PREFIX)
 PROCESS_TESTS = {
     DEVELOPMENT_TEST,
     TEST_PREFIX + "first_administrator_finishes_setup_before_business_access",
@@ -29,6 +31,7 @@ PROCESS_TESTS = {
     TEST_PREFIX + "own_planning_records_use_exact_recipient_keys_across_api_instances",
     TEST_PREFIX + "project_access_rotates_each_facet_across_independent_api_instances",
     TEST_PREFIX + "content_views::tenant_prepares_an_encrypted_snapshot_across_api_instances",
+    TEST_PREFIX + "content_views::tenant_restores_a_reviewed_legacy_offer_across_api_instances",
     TEST_PREFIX + "delegated_administration_uses_own_keys_and_revokes_across_independent_api_instances",
     TEST_PREFIX + "absence_supervisor_changes_rotate_keys_across_api_processes",
     TEST_PREFIX + "prepared_backups_check_absence_decision_signatures",
@@ -38,6 +41,8 @@ PROCESS_TESTS = {
     TEST_PREFIX + "private_editors_use_native_configuration_and_separate_file_permissions",
     TEST_PREFIX + "delivery_moves_preserve_the_number_across_api_processes",
     TEST_PREFIX + "delivery_role_keys_follow_assignment_and_removal_across_api_processes",
+    TEST_PREFIX + "offer_numbering_is_atomic_across_independent_api_instances",
+    TEST_PREFIX + "offer_retirement_preparation_requires_every_delete_grant_across_api_instances",
     COLD_RESTORE_TEST,
 }
 
@@ -71,7 +76,7 @@ def selected_tests(env, test_filter, build_log):
     names = sorted({
         line.removesuffix(": test")
         for line in result.stdout.splitlines()
-        if line.startswith(TEST_PREFIX) and line.endswith(": test")
+        if line.endswith(": test") and line.startswith(NATIVE_TEST_PREFIXES)
     })
     if not names:
         raise RuntimeError("Der Testfilter hat keinen Test ausgewählt")
@@ -297,8 +302,8 @@ def main():
     if not os.environ.get("DUCKDB_EXTENSION_DIRECTORY"):
         raise RuntimeError("Die festgelegten DuckDB-Erweiterungen werden benötigt")
     test_filter = os.environ.get("SORTSYS_NATIVE_AUTH_TEST_FILTER", TEST_PREFIX)
-    if not test_filter.startswith(TEST_PREFIX):
-        raise RuntimeError("Der Testfilter muss einen nativen Anmeldetest auswählen")
+    if not test_filter.startswith(NATIVE_TEST_PREFIXES):
+        raise RuntimeError("Der Testfilter muss einen zugelassenen nativen Test auswählen")
     fixture = browser_fixture(os.environ, test_filter)
     log_directory = Path(os.environ.get("SORTSYS_NATIVE_LOG_DIRECTORY", "/tmp"))
     log_directory.mkdir(parents=True, exist_ok=True)

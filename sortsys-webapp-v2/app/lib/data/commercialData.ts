@@ -9,6 +9,7 @@ import {
   type BusinessRow,
 } from "./rowCodec";
 import { businessSchema, tableDefinition } from "./schema";
+import { timestampMicros } from "./timestamps";
 
 export const COMMERCIAL_QUERIES = new Set([
   "commercial.cases.list",
@@ -427,10 +428,7 @@ export function joinCommercialFacets(
   return rows;
 }
 
-export function wireCommercialCase(
-  rows: BusinessRow[],
-  labels: { customerName?: string | null; projectTitle?: string | null } = {},
-): CommercialCase {
+export function wireCommercialCase(rows: BusinessRow[]): CommercialCase {
   const p = rows.find((row) => row.table === "commercial_cases")?.values;
   if (!p) throw new InvalidProtectedData();
   const id = (key: string) => (p[key] === null ? null : publicId(p[key]));
@@ -442,10 +440,10 @@ export function wireCommercialCase(
     title: p.title as string,
     existingContract: p.existing_contract as boolean,
     projectId: id("project_id"),
-    projectTitle: labels.projectTitle ?? null,
+    projectTitle: null,
     parentCaseId: id("parent_case_id"),
     customerId: id("customer_id"),
-    customerName: labels.customerName ?? null,
+    customerName: null,
     counterpartyName: p.counterparty_name as string | null,
     currency: p.currency as string,
     netAmount: p.net_amount as string | null,
@@ -457,6 +455,37 @@ export function wireCommercialCase(
     createdAt: p.created_at as string,
     modifiedAt: p.modified_at as string,
   };
+}
+
+export function wireCommercialEvents(
+  rows: readonly BusinessRow[],
+): QueryResult<"commercial.cases.get">["events"] {
+  const events = rows
+    .filter((row) => row.table === "commercial_case_events")
+    .map(({ values }) => ({
+      values,
+      time: timestampMicros(values.created_at as string),
+      id: BigInt(values.id as string),
+    }));
+
+  events.sort((left, right) => {
+    if (left.time !== right.time) return left.time < right.time ? -1 : 1;
+    if (left.id === right.id) return 0;
+    return left.id < right.id ? -1 : 1;
+  });
+
+  return events.map(({ values }) => ({
+    id: publicId(values.id),
+    action: values.action as string,
+    previousStatus: values.previous_status as string | null,
+    status: values.status as string,
+    createdAt: values.created_at as string,
+    actor: "",
+    actorId:
+      values.created_by_user_id == null
+        ? undefined
+        : publicId(values.created_by_user_id),
+  }));
 }
 
 export function commercialCents(input: unknown): bigint {

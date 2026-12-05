@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { createClient, type Client } from "@sortsys/v2-client";
+import { createClient } from "@sortsys/v2-client";
 import { base64, randomSecret } from "@sortsys/zerotrust/sortsys";
 import { createBusinessClient } from "../app/lib/data/businessClient";
 import type { EncryptedChange } from "../app/lib/data/events";
@@ -19,9 +19,20 @@ import {
   signIn,
   trustedHistory,
 } from "../app/lib/crypto/session";
+import type { RaceOrder } from "./test-native-commercial-restore";
 
 assert.equal(process.env.SORTSYS_DISPOSABLE_AUTH_TEST, "1");
 const [mode, , outputPath] = process.argv.slice(2);
+const membersOnly = mode === "owner-backup-members";
+const fullStaging = mode === "owner-staging";
+const stockStaging = fullStaging || mode === "owner-stock-batches";
+const gaebStaging = fullStaging || mode === "owner-gaeb-batches";
+const gaebReplay = fullStaging || mode === "owner-gaeb-replay";
+const staging = stockStaging || gaebStaging || gaebReplay;
+let commercialRace: RaceOrder | undefined;
+if (mode === "owner-commercial-activation-first") commercialRace = "activation-first";
+if (mode === "owner-commercial-retirement-first") commercialRace = "retirement-first";
+
 const tenant = process.env.SORTSYS_NATIVE_AUTH_TENANT ?? "new-tenant";
 assert.match(tenant, /^[a-z0-9][a-z0-9-]{0,62}$/);
 assert.ok(outputPath);
@@ -123,12 +134,12 @@ globalThis.fetch = new Proxy(originalFetch, {
       requests.push(url.searchParams.get("input")!);
     }
     if (
-      [
-        "owner-staging",
-        "owner-backup-archive",
-        "owner-content-preparation",
-        "owner-planning-recipients",
-      ].includes(mode) &&
+      (staging ||
+        [
+          "owner-backup-archive",
+          "owner-content-preparation",
+          "owner-planning-recipients",
+        ].includes(mode)) &&
       url.searchParams.get("batch") === "1"
     ) {
       rpcTransmissions.push(url.pathname.slice(1).split(","));
@@ -157,21 +168,37 @@ globalThis.fetch = new Proxy(originalFetch, {
       changed["0"].json.setup.owner.user = "user:someone-else";
       return transmit(undefined, { ...options, body: JSON.stringify(changed) });
     }
+
+    if (
+      mode === "owner-content-preparation" &&
+      url.pathname === "/auth.opaque.loginStart"
+    ) {
+      const replica = apiOrigins.indexOf(url.origin) + 1;
+      const started = performance.now();
+
+      return transmit().then((response: Response) => {
+        const elapsed = Math.round(performance.now() - started);
+        console.log(
+          `Restore fixture: loginStart on API ${replica}: HTTP ${response.status} (${elapsed} ms)`,
+        );
+        return response;
+      });
+    }
+
     return transmit();
   },
 });
 const operator = createClient(endpoints[0], "owner-setup-operator");
 const gaebProcessor =
-  mode === "owner-content-preparation" || mode === "owner-staging"
+  mode === "owner-content-preparation" || commercialRace === "retirement-first" || gaebStaging || gaebReplay
     ? (await import("./lib/gaebProcessor")).cliGaebProcessor
     : undefined;
-const owner = createBusinessClient(
-  createClient(endpoints[1], "owner-setup-user"),
-  { productDriver: duckDriver, gaebProcessor },
-);
+const ownerTransport = createClient(endpoints[1], "owner-setup-user");
+const owner = createBusinessClient(ownerTransport, { productDriver: duckDriver, gaebProcessor });
 const contentChanges: EncryptedChange[] = [];
+const peerTransport = createClient(endpoints[0], "owner-setup-peer");
 const peer = createBusinessClient(
-  createClient(endpoints[0], "owner-setup-peer"),
+  peerTransport,
   {
     productDriver: duckDriver,
     gaebProcessor,
@@ -189,7 +216,8 @@ async function required<T>(promise: Promise<[T | null, Error | null]>) {
   assert.notEqual(value, null);
   return value!;
 }
-async function signInOperator(client: Client) {
+
+async function signInOperator(client: ReturnType<typeof createClient>) {
   const login = await required(
     client.mutate("admin.login", {
       tenant: null,
@@ -197,11 +225,14 @@ async function signInOperator(client: Client) {
     }),
   );
   client.setToken(login.token);
+  return client;
 }
 
 try {
-  await signInOperator(operator);
+  if (staging || mode === "owner-content-preparation")
+    console.log(`${mode}: set up disposable tenant and sign in on both instances`);
 
+  await signInOperator(operator);
   const original = await tenantSetupRequest(tenant);
   const created = await required(
     operator.mutate("admin.tenants.create", original.request),
@@ -236,7 +267,7 @@ try {
     replacement.link,
     "builder",
     "Only-owner-knows-this-password-2026!",
-    mode === "owner-backup" || mode === "owner-backup-archive"
+    membersOnly || mode === "owner-backup" || mode === "owner-backup-archive"
       ? {
           userId: "2n",
           context: `backup:${base64(new Uint8Array(32).fill(19))}`,
@@ -319,24 +350,48 @@ try {
     username: "builder",
     password: draft.password,
   });
-  if (mode === "owner-content-preparation") {
+  if (mode === "owner-commercial-restore" || commercialRace) {
     const { initializeTenant } =
       await import("../app/lib/crypto/initializeTenant");
     await initializeTenant(owner, new AbortController().signal, duckDriver);
+
+    const { exerciseCommercialRestore } =
+      await import("./test-native-commercial-restore");
+    const race = commercialRace
+      ? { order: commercialRace, ownerTransport, peerTransport }
+      : undefined;
+    await exerciseCommercialRestore(owner, peer, operator, tenant, race);
+  } else if (mode === "owner-restore-planning" || mode === "owner-restore-files") {
+    const { initializeTenant } =
+      await import("../app/lib/crypto/initializeTenant");
+    await initializeTenant(owner, new AbortController().signal, duckDriver);
+
+    const { checkPlanningReview, exerciseProjectFileReview } =
+      await import("./test-native-content-preparation");
+    if (mode === "owner-restore-planning") {
+      await checkPlanningReview(tenant, owner, peer, operator);
+    } else {
+      await exerciseProjectFileReview(owner, peer, operator, tenant);
+    }
+  } else if (mode === "owner-content-preparation") {
+    console.log("Restore fixture: owner signed in on both API instances");
+
+    const { initializeTenant } =
+      await import("../app/lib/crypto/initializeTenant");
+    await initializeTenant(owner, new AbortController().signal, duckDriver);
+    console.log("Restore fixture: default areas initialized");
+
     const { exerciseContentPreparation } =
       await import("./test-native-content-preparation");
     const operatorEndpoint = endpoints[0];
 
-    // Snapshot preparation can outlast a login in slow environments.
-    async function openOperator() {
-      const client = createClient(
-        operatorEndpoint,
-        `restore-operator-${crypto.randomUUID()}`,
+    function openOperator() {
+      // The restore can outlast an operator token. Each phase signs in normally;
+      // denied probes also get their own client so they cannot clear another token.
+      return signInOperator(
+        createClient(operatorEndpoint, `restore-operator-${crypto.randomUUID()}`),
       );
-      await signInOperator(client);
-      return client;
     }
-
     await exerciseContentPreparation(
       owner,
       peer,
@@ -496,31 +551,48 @@ try {
       peer,
       draft,
     );
-  } else if (mode === "owner-staging") {
+  } else if (staging) {
+    console.log("Native staging: owner signed in on both API instances");
     const { initializeTenant } =
       await import("../app/lib/crypto/initializeTenant");
     await initializeTenant(owner, new AbortController().signal, duckDriver);
-    const { exerciseRpcBatching } = await import("./test-batched-reads");
-    await exerciseRpcBatching(owner, rpcTransmissions);
-    const { exerciseNativeStaging } = await import("./test-native-staging");
-    await exerciseNativeStaging(owner, peer, draft, rpcTransmissions);
-    const { exerciseNativeStockBatching } =
-      await import("./test-native-stock-batching");
-    await exerciseNativeStockBatching(owner, peer, rpcTransmissions);
-    const { exerciseGaebCaseBatches } =
-      await import("./test-native-content-preparation");
-    await exerciseGaebCaseBatches(
-      owner,
-      peer,
-      rpcTransmissions,
-      endpoints[0],
-      (hook) => {
-        requestHook = hook;
-      },
-    );
-    const { exerciseGaebReplayReceipt } =
-      await import("./test-native-gaeb-replay");
-    await exerciseGaebReplayReceipt(owner, peer);
+
+    if (fullStaging) {
+      console.log("Native staging: defaults ready; verify transport batching");
+      const { exerciseRpcBatching } = await import("./test-batched-reads");
+      await exerciseRpcBatching(owner, rpcTransmissions);
+      const { exerciseNativeStaging } = await import("./test-native-staging");
+      await exerciseNativeStaging(owner, peer, draft, rpcTransmissions);
+    }
+
+    if (stockStaging) {
+      console.log("Native staging: verify stock publication and reads");
+      const { exerciseNativeStockBatching } =
+        await import("./test-native-stock-batching");
+      await exerciseNativeStockBatching(owner, peer, rpcTransmissions);
+    }
+
+    if (gaebStaging) {
+      console.log("Native staging: verify GAEB publication and reads");
+      const { exerciseGaebCaseBatches } =
+        await import("./test-native-content-preparation");
+      await exerciseGaebCaseBatches(
+        owner,
+        peer,
+        rpcTransmissions,
+        endpoints[0],
+        (hook) => {
+          requestHook = hook;
+        },
+      );
+    }
+
+    if (gaebReplay) {
+      console.log("Native staging: verify GAEB replay receipt");
+      const { exerciseGaebReplayReceipt } =
+        await import("./test-native-gaeb-replay");
+      await exerciseGaebReplayReceipt(owner, peer);
+    }
   } else if (mode === "owner-access-publications") {
     const { initializeTenant } =
       await import("../app/lib/crypto/initializeTenant");
@@ -560,10 +632,10 @@ try {
   } else if (mode === "owner-backup-archive") {
     const { exerciseBackupArchive } = await import("./test-backup-archive");
     await exerciseBackupArchive(owner, peer, draft, rpcTransmissions);
-  } else if (mode === "owner-backup") {
+  } else if (membersOnly || mode === "owner-backup") {
     const { exerciseBackupInitialization } =
       await import("./test-backup-initialization");
-    await exerciseBackupInitialization(owner, peer, draft);
+    await exerciseBackupInitialization(owner, peer, draft, membersOnly);
   } else if (mode !== "owner-minimal") {
     await exerciseKeyRegistry(owner, peer, draft);
   }

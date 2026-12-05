@@ -101,6 +101,8 @@ async function fixture(organizationWrite = true) {
       id: person.id,
       username: person.id === "1" ? "owner" : `person${person.id}`,
       first_name: `Person ${person.id}`,
+      email: person.id === "3" ? "planung@beispiel.de" : null,
+      phone: person.id === "2" ? "+49305550123" : null,
       ui_locale: "de",
       contract_type: person.contractType,
       supervisor_user_id: person.supervisorUserId,
@@ -309,6 +311,35 @@ test("an administrative role cannot bypass the encrypted organization's write pe
     tenant.store.close();
   }
 }, 30000);
+
+test("personnel search uses the former name and contact fields, not the contract type", async () => {
+  const tenant = await fixture();
+  const personnel = createProtectedPersonnel(
+    tenant.client,
+    tenant.signal,
+    duckDriver,
+  );
+  // Results of create_query against the search columns from master.
+  const cases = [
+    { search: "pers 3", expected: ["3"] },
+    { search: "own", expected: ["1"] },
+    { search: "planung@beispiel.de", expected: ["3"] },
+    { search: "+4930555", expected: ["2"] },
+    { search: "internal", expected: [] },
+  ];
+
+  try {
+    for (const { search, expected } of cases) {
+      const rows = await personnel.query("users.list", { search });
+      const options = await personnel.query("users.list", { search }, 10);
+      expect(rows.map(({ id }) => id)).toEqual(expected);
+      expect(options.map(({ id }) => id)).toEqual(expected);
+    }
+  } finally {
+    personnel.close();
+    tenant.store.close();
+  }
+}, 180000);
 
 test("opening one personnel profile reads its facets without searching the catalogue", async () => {
   const tenant = await fixture();

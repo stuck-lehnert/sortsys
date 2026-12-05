@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   formatBaseQuantity,
+  formatCommercialMoney,
   formatCurrency,
   formatFileSize,
   formatNumber,
@@ -24,6 +25,26 @@ test("reused number formatters preserve precision, currency and percentage displ
       maximumFractionDigits: 1,
     })}%`);
   }
+});
+
+test("commercial amounts keep the currency, unit precision and missing-value display", () => {
+  for (const currency of ["EUR", "USD", "JPY", "KWD"]) {
+    for (const unitPrice of [false, true]) {
+      const previous = new Intl.NumberFormat("de-DE", {
+        style: "currency",
+        currency,
+        maximumFractionDigits: unitPrice ? 3 : 2,
+      });
+      for (const amount of ["1234.56789", "-1.995", "0"]) {
+        expect(formatCommercialMoney(amount, currency, unitPrice)).toBe(
+          previous.format(Number(amount)),
+        );
+      }
+    }
+  }
+
+  expect(formatCommercialMoney(null)).toBe("—");
+  expect(formatCommercialMoney(undefined)).toBe("—");
 });
 
 test("product amounts preserve zero and omit a missing or blank unit", () => {

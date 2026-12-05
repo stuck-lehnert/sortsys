@@ -1,7 +1,6 @@
 import type { Client } from "@sortsys/v2-client";
 import { readBusinessRows, type BusinessDatabase } from "./database";
-import { copyProtectedCollection } from "./copyCollection";
-import { prepareOwnerCollections } from "./prepareCollections";
+import { copyOwnedAreas, copyProtectedAreas } from "./copyCollection";
 import {
   remarkCollection,
   remarkObject,
@@ -12,35 +11,39 @@ import {
 import type { Collection } from "./protectedObjects";
 import type { BusinessRow } from "./rowCodec";
 
-export async function copyRemarks(
-  client: Client,
-  rows: readonly BusinessRow[],
-  signal: AbortSignal,
-) {
+function remarkCopies(rows: readonly BusinessRow[]) {
   const groups = new Map<
     string,
-    { area: Collection; entries: { id: string; value: RemarkPayload }[] }
+    { area: Collection; rows: { id: string; value: RemarkPayload }[] }
   >();
+
   for (const row of rows) {
     const area = remarkCollection(remarkResourceFromRow(row));
     const id = remarkObject(row.values.id);
     const value = remarkPayload({ format: "sortsys-remark-v1", row }, id, area);
     let group = groups.get(area.domain);
+
     if (!group) {
-      group = { area, entries: [] };
+      group = { area, rows: [] };
       groups.set(area.domain, group);
     }
-    group.entries.push({ id, value });
+    group.rows.push({ id, value });
   }
-  for (const { area, entries } of groups.values()) {
-    await copyProtectedCollection(
-      client,
-      area,
-      entries,
-      (value, object) => remarkPayload(value, object, area),
-      signal,
-    );
-  }
+
+  return Array.from(groups.values(), ({ area, rows }) => ({
+    area,
+    rows,
+    validate: (value: unknown, object: string) =>
+      remarkPayload(value, object, area),
+  }));
+}
+
+export async function copyRemarks(
+  client: Client,
+  rows: readonly BusinessRow[],
+  signal: AbortSignal,
+) {
+  return copyProtectedAreas(client, remarkCopies(rows), signal);
 }
 
 export async function prepareRemarks(
@@ -51,12 +54,6 @@ export async function prepareRemarks(
 ) {
   const rows = await readBusinessRows(source, "resource_notes");
   signal.throwIfAborted();
-  const areas = new Map(
-    rows.map((row) => {
-      const area = remarkCollection(remarkResourceFromRow(row));
-      return [area.domain, area];
-    }),
-  );
-  await prepareOwnerCollections(client, owner, [...areas.values()], signal);
-  await copyRemarks(client, rows, signal);
+
+  await copyOwnedAreas(client, owner, remarkCopies(rows), signal);
 }

@@ -51,7 +51,7 @@ await Bun.write(
       notice:
         "Public synthetic recovery plan; no private identity keys or recovery phrases.",
       plan,
-      membersFrame: await recoveredMembersFrame(plan.members!),
+      membersFrame: await recoveredMembersFrame(plan.members),
       registrationProbe,
       registrationFrame,
     },

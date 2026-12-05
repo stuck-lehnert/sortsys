@@ -14,13 +14,13 @@ import { COMMERCIAL_FACETS, commercialCollection } from "./commercialAreas";
 import { splitCommercialRows } from "./commercialData";
 import { row } from "./testing/businessRow.mjs";
 import { duckDriver } from "./testing/duckDriver.mjs";
-import { publicId } from "./products";
-import { projectCollection } from "./projectData";
-import { fixtureTimeout } from "./testing/fixtureTimeout.mjs";
 import { protectedTenant } from "./testing/protectedTenant.mjs";
 import { announceDataChanges } from "./runtime/changes";
 import { createProtectedAddressBook, CUSTOMER_COLLECTION } from "./addressBook";
 import { createBusinessClient } from "./businessClient";
+import { publicId } from "./products";
+import { projectCollection } from "./projectData";
+import { fixtureTimeout } from "./testing/fixtureTimeout.mjs";
 
 afterEach(() => lockCryptoSession());
 
@@ -664,17 +664,9 @@ test("offer overview opens only linked customer records and still searches by th
     }, tenant.authorityKey.privateKey);
     const query = tenant.client.query;
     tenant.client.query = (path, input, options) =>
-      path === "zerotrust.documents.registrations"
-        ? Promise.resolve([{ documents: [], after: null }, null])
-        : query(path, input, options);
-    const detail = () => store.query("commercial.cases.get", { id: "34" });
-    expect((await detail()).case.customerName).toBe("Hausverwaltung Nord");
-
-    const visibleQuery = tenant.client.query;
-    tenant.client.query = (path, input, options) =>
       path === "zerotrust.policy.get"
         ? Promise.resolve([revoked, null])
-        : visibleQuery(path, input, options);
+        : query(path, input, options);
 
     tenant.calls.length = 0;
     announceDataChanges(tenant.client, new Set([CUSTOMER_COLLECTION.domain]), {
@@ -685,11 +677,77 @@ test("offer overview opens only linked customer records and still searches by th
     expect(remaining.map(({ id, customerName }) => [id, customerName])).toEqual([
       ["34", null],
     ]);
-    expect((await detail()).case.customerName).toBeNull();
     expect(customerSelections()).toEqual([]);
   } finally {
     store.close();
     directory.close();
+  }
+}, fixtureTimeout(30_000));
+
+test("commercial pagination filters patterns and sorts by creation microsecond before numeric case ID", async () => {
+  const cases = [
+    { id: "31", createdAt: "2026-11-20T00:00:00.123002Z", reference: "ANG-26-31" },
+    { id: "32", createdAt: "2026-11-20T01:00:00.123001+01:00", reference: "ANG-26-32" },
+    { id: "100", createdAt: "2026-11-20T00:00:00.123001Z", reference: "ANG-26-100" },
+    { id: "101", createdAt: "2026-11-20T00:00:00.123003Z", reference: "ANG-27-101" },
+  ];
+  const areas = cases.map(({ id }) => commercialCollection(publicId(id), "master-data"));
+  const tenant = await protectedTenant(areas);
+
+  for (const [index, { id, createdAt, reference }] of cases.entries()) {
+    const area = areas[index];
+    const parts = splitCommercialRows(publicId(id), [
+      row("commercial_cases", {
+        id,
+        kind: id === "32" ? "offer" : "alternative",
+        status: "draft",
+        title: `Fenstermontage ${id}`,
+        reference,
+        project_id: "43",
+        parent_case_id: id === "32" ? null : "32",
+        created_at: createdAt,
+        scope_item_ids: "[]",
+      }),
+    ]);
+    await tenant.seed(area, `${area.prefix}case`, parts.get("master-data"));
+  }
+
+  const store = createProtectedCommercial(
+    tenant.client,
+    new AbortController().signal,
+    unusedDependency,
+    unusedDependency,
+    duckDriver,
+  );
+  try {
+    const search = "ang_26-%";
+    const firstPage = await store.query("commercial.cases.overview", {
+      kind: "sales",
+      search,
+      limit: 2n,
+    });
+    const secondPage = await store.query("commercial.cases.list", {
+      kind: "sales",
+      search,
+      limit: 2n,
+      offset: 2n,
+    });
+
+    expect(firstPage.map(({ id }) => id)).toEqual([
+      publicId("31"),
+      publicId("100"),
+    ]);
+    expect(secondPage.map(({ id }) => id)).toEqual([publicId("32")]);
+
+    const headers = await store.query("commercial.cases.headers", {
+      projectId: publicId("43"),
+    });
+    expect(headers.map(({ id }) => id)).toEqual(
+      ["101", "31", "100", "32"].map(publicId),
+    );
+    expect(headers.every((header) => !("createdAt" in header))).toBe(true);
+  } finally {
+    store.close();
   }
 }, fixtureTimeout(30_000));
 

@@ -1,9 +1,14 @@
 # Hintergrunddienst
 
-Der sortsys-Hintergrunddienst übernimmt Medien- und Dokumentaufgaben außerhalb
-des API-Prozesses: Vorschaubilder, Unternehmenslogos, PDF-Text und OCR.
-Über `/internal/job-runners/ws` erhält er befristete Aufträge, lädt Quellen über
-signierte URLs, speichert Ergebnisse und meldet Erfolg oder Fehler zurück.
+Der Hintergrunddienst verarbeitet Medien- und Dokumentaufträge für die frühere
+API-Generation. Über `/internal/job-runners/ws` erhält er befristete Aufträge
+für Vorschaubilder, Unternehmenslogos, PDF-Text und OCR. Er lädt die Quellen über
+signierte URLs und meldet das Ergebnis zurück. Bei einem Vorschauauftrag lädt er
+nur das Vorschaubild hoch; die Originaldatei bleibt unverändert.
+
+Der verschlüsselte Mandantenbetrieb dieses Branches bindet den Dienst nicht
+ein. Für Projektdateien gelten die Abläufe im
+[Leitfaden zu verschlüsselten Projektdateien](../docs/verschluesselte-projektdateien.md).
 
 ## Lokal ausführen
 
@@ -15,8 +20,9 @@ JOB_RUNNER_TOKEN=dev-job-runner-token \
 go run ./cmd/job-runner
 ```
 
-`scripts/dev` im Hauptverzeichnis startet zwei Dienste mit automatischem Neustart
-bei Quelländerungen. Beide bearbeiten Medien- und OCR-Aufträge.
+`scripts/dev` im Hauptverzeichnis startet diesen Dienst nicht. Für die lokale
+Verarbeitung von Aufträgen ist eine API mit dem genannten WebSocket-Endpunkt
+erforderlich.
 
 ## Konfiguration
 

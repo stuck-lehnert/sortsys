@@ -8,7 +8,6 @@ import {
 import { createBusinessClient } from "../app/lib/data/businessClient";
 import { duckDriver } from "../app/lib/data/testing/duckDriver.mjs";
 import { row, sourceSql } from "../app/lib/data/testing/businessRow.mjs";
-export { sourceSql } from "../app/lib/data/testing/businessRow.mjs";
 import { openPostgresBackup } from "../app/lib/backups/business";
 import { prepareProductCatalog } from "../app/lib/data/migrateProducts";
 import { preparePersonnel } from "../app/lib/data/migratePersonnel";
@@ -24,11 +23,16 @@ import {
 import { readInitializationSource } from "../app/lib/crypto/initializationSource";
 import { openAuthority } from "../app/lib/crypto/setup";
 import type { OwnerDraft } from "../app/lib/crypto/tenantSetup";
+import {
+  checkReservationRollback,
+  checkReservationsClosed,
+} from "./test-backup-member-reservations";
 
 export async function exerciseBackupInitialization(
   owner: Client,
   peer: Client,
   draft: OwnerDraft,
+  membersOnly = false,
 ) {
   const signal = new AbortController().signal;
   const context = draft.setup.authority.context!;
@@ -92,6 +96,57 @@ export async function exerciseBackupInitialization(
     );
     await assert.rejects(() => initializeTenant(owner, signal, duckDriver));
 
+    // Isolate reservation from the upload and reopening of the original files.
+    const members = await checkReservationRollback(owner, peer, signal);
+    const input = { members };
+    await required(owner.mutate("zerotrust.members.reserveInitial", input));
+    await required(peer.mutate("zerotrust.members.reserveInitial", input));
+    for (const member of members) {
+      const saved = await required(
+        peer.query(
+          "zerotrust.members.creation",
+          { id: member.id },
+          { strategy: "network-only" },
+        ),
+      );
+      assert.deepEqual(saved.creation, member);
+    }
+
+    async function completeSource(rows: string) {
+      archive.close();
+      archive = await protectedCollection(owner, area, signal);
+      await archive.read();
+      const receipt = await archive.packet(`${context}:receipt`, {
+        format: "sortsys-backup-receipt-v1",
+        rows,
+        sourceSignature: source.signature,
+      });
+      await archive.write([receipt]);
+
+      const completion = await signInitializationSource(
+        {
+          tenant: draft.link.tenant,
+          context,
+          generation: "1",
+          author: subject,
+          manifest: receipt.envelope.object,
+          objectSignature: receipt.envelope.signature,
+          sourceSignature: source.signature,
+        },
+        authority,
+      );
+      await required(peer.mutate("zerotrust.setup.backup.complete", completion));
+      await required(owner.mutate("zerotrust.setup.backup.complete", completion));
+      await checkReservationsClosed(owner, members);
+      console.log("Initial member reservation verified: rollback, peer replay, and closed source");
+      return completion;
+    }
+
+    if (membersOnly) {
+      await completeSource("0");
+      return;
+    }
+
     const plaintext = sourceSql([
       row("users", {
         id: "87",
@@ -153,29 +208,7 @@ export async function exerciseBackupInitialization(
       business.dispose();
     }
 
-    archive.close();
-    archive = await protectedCollection(owner, area, signal);
-    await archive.read();
-    const receipt = await archive.packet(`${context}:receipt`, {
-      format: "sortsys-backup-receipt-v1",
-      rows: "2",
-      sourceSignature: source.signature,
-    });
-    await archive.write([receipt]);
-    const completion = await signInitializationSource(
-      {
-        tenant: draft.link.tenant,
-        context,
-        generation: "1",
-        author: subject,
-        manifest: receipt.envelope.object,
-        objectSignature: receipt.envelope.signature,
-        sourceSignature: source.signature,
-      },
-      authority,
-    );
-    await required(peer.mutate("zerotrust.setup.backup.complete", completion));
-    await required(owner.mutate("zerotrust.setup.backup.complete", completion));
+    const completion = await completeSource("2");
     assert.equal(
       (await readInitializationSource(owner, signal))?.completion?.signature,
       completion.signature,

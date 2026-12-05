@@ -14,6 +14,7 @@ import type { Collection } from "./protectedObjects";
 import { defineDataModel } from "./runtime/model";
 import type { DataRequest, DataView } from "./runtime/runtime";
 import { projectFacetArea, projectFacetDomain } from "./projectScope";
+import { timestampInstant } from "./timestamps";
 
 export type Project = QueryResult<"projects.get">;
 export type ProjectPayload = {
@@ -155,28 +156,17 @@ export function projectChanges(
     values: Record<string, unknown> = {};
   for (const [key, column] of Object.entries(FIELDS)) {
     if (!creating && source[key] === undefined) continue;
+
     const value = source[key];
     if (key === "title") values[column] = addressText(value, true, 127);
     else if (key === "address")
       values[column] =
         value == null ? null : JSON.stringify(normalizeAddress(value));
-    else if (key === "orderReceivedAt") {
-      if (value == null) values[column] = null;
-      else if (value instanceof Date && Number.isFinite(value.getTime()))
-        values[column] = value.toISOString();
-      else if (
-        typeof value === "string" &&
-        /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(
-          value,
-        ) &&
-        Number.isFinite(Date.parse(value)) &&
-        new Date(value.slice(0, 10)).toISOString().slice(0, 10) ===
-          value.slice(0, 10)
-      )
-        values[column] = value;
-      else throw new InvalidProtectedData();
-    } else values[column] = value == null ? null : addressId(value);
+    else if (key === "orderReceivedAt")
+      values[column] = value == null ? null : timestampInstant(value);
+    else values[column] = value == null ? null : addressId(value);
   }
+
   if (!creating && !Object.keys(values).length)
     throw new InvalidProtectedData();
   return values;

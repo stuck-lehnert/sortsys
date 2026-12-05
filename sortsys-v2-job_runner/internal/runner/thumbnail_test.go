@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
@@ -33,7 +34,7 @@ func TestThumbnailUploadsOnlyThePreviewAndPreservesTheOriginal(t *testing.T) {
 		switch {
 		case request.Method == http.MethodGet && request.URL.Path == "/original.png":
 			response.Write(originalBytes)
-		case request.Method == http.MethodPut && request.URL.Path == "/thumbnail.webp":
+		case request.Method == http.MethodPut && request.URL.Path == "/api/v2/internal/legacy-uploads/preview":
 			if request.Header.Get("Content-Type") != "image/webp" {
 				t.Error("preview has the wrong content type")
 			}
@@ -54,11 +55,14 @@ func TestThumbnailUploadsOnlyThePreviewAndPreservesTheOriginal(t *testing.T) {
 	}))
 	defer server.Close()
 
-	worker := Runner{httpClient: server.Client()}
+	worker := Runner{
+		cfg:        Config{WSURL: "ws" + strings.TrimPrefix(server.URL, "http") + "/api/v2/internal/job-runners/ws"},
+		httpClient: server.Client(),
+	}
 	result, err := worker.generateAndUploadThumbnail(context.Background(), thumbnailJobPayload{
 		SourceObjectKey: "original.png", SourceMimeType: "image/png", SourceFileName: "Original.png",
 		SourceDownloadURL:  server.URL + "/original.png",
-		ThumbnailObjectKey: "thumbnail.webp", ThumbnailUploadURL: server.URL + "/thumbnail.webp",
+		ThumbnailObjectKey: "thumbnail.webp", ThumbnailUploadURL: "/internal/legacy-uploads/preview",
 		ThumbnailUploadHeaders: map[string]string{"X-Upload-Token": "preview-only"},
 		MaxWidth:               20, MaxHeight: 20,
 	})
@@ -67,7 +71,7 @@ func TestThumbnailUploadsOnlyThePreviewAndPreservesTheOriginal(t *testing.T) {
 	}
 	lock.Lock()
 	defer lock.Unlock()
-	if len(requests) != 2 || requests[0] != "GET /original.png" || requests[1] != "PUT /thumbnail.webp" {
+	if len(requests) != 2 || requests[0] != "GET /original.png" || requests[1] != "PUT /api/v2/internal/legacy-uploads/preview" {
 		t.Fatalf("unexpected storage operations: %v", requests)
 	}
 	decoded, err := nativewebp.Decode(bytes.NewReader(preview))

@@ -69,7 +69,7 @@ pub(super) async fn verify(
 /// Hide the current case and remove its document heads instead of deleting
 /// retained packets or releasing any number claims. The caller must authorize
 /// the command in the same transaction.
-#[allow(dead_code)] // Not routed until the legacy-data cutover is defined.
+#[allow(dead_code)] // No removal RPC until the document and restore paths are fenced.
 pub(super) async fn stage_removal(
     transaction: &mut Transaction,
     target: &str,
@@ -282,25 +282,11 @@ async fn current_links(
         .await?
         .filter(|proof| proof.applies_to(&record.reference));
     let proof = match stored {
-        Some(proof) if proof.reference.is_some() => proof,
-        legacy => {
-            let reviewed = reconciliation::reviewed_attestation(
-                transaction,
-                domain,
-                object,
-                &record.reference,
-            )
-            .await?
-            .ok_or_else(conflict)?;
-
-            if let Some(legacy) = legacy {
-                let (_, statement) = reviewed.links.statement(&address, &reviewed.packet_hash)?;
-                if !legacy.acknowledges(&address, &record.reference, &statement)? {
-                    return Err(conflict());
-                }
-            }
-
-            reviewed
+        Some(proof) => proof,
+        None => {
+            reconciliation::reviewed_attestation(transaction, domain, object, &record.reference)
+                .await?
+                .ok_or_else(conflict)?
         }
     };
 
@@ -312,7 +298,7 @@ fn bound_links(
     reference: &str,
     proof: Attestation,
 ) -> RpcResult<CommercialLinks> {
-    if proof.reference.as_deref() != Some(reference) {
+    if !proof.applies_to(reference) {
         return Err(conflict());
     }
 
@@ -566,7 +552,7 @@ mod tests {
 
         let proof = Attestation {
             packet_hash: "fixture-packet".into(),
-            reference: Some("fixture-reference".into()),
+            reference: "fixture-reference".into(),
             links: CommercialLinks::Financial(FinancialLink {
                 financial_case: Some("9".into()),
                 signature: "fixture".into(),
@@ -865,7 +851,7 @@ mod tests {
                     address.record(),
                     &Attestation {
                         packet_hash: "fixture-packet".into(),
-                        reference: Some(record.reference),
+                        reference: record.reference,
                         links,
                     },
                 )
@@ -893,7 +879,7 @@ mod tests {
         put_fixture(&mut setup, domain, object, None).await;
         let newer = Attestation {
             packet_hash: "newer-packet".into(),
-            reference: Some("newer-reference".into()),
+            reference: "newer-reference".into(),
             links: links.clone(),
         };
         setup.put(address.record(), &newer).await.unwrap();
@@ -918,7 +904,7 @@ mod tests {
         let mut review = first.transaction().unwrap();
         let selected = Attestation {
             packet_hash: "fixture-packet".into(),
-            reference: Some("fixture-reference".into()),
+            reference: "fixture-reference".into(),
             links,
         };
         review
@@ -947,27 +933,18 @@ mod tests {
     #[test]
     fn only_a_proof_for_the_current_storage_reference_covers_an_active_packet() {
         let address = || LinkAddress::at("project:3:billing", "financial:3:invoice:4").unwrap();
-        let proof = |reference: Option<&str>| Attestation {
+        let proof = |reference: &str| Attestation {
             packet_hash: "signed-packet".into(),
-            reference: reference.map(str::to_owned),
+            reference: reference.into(),
             links: CommercialLinks::Financial(FinancialLink {
                 financial_case: None,
                 signature: "author-signature".into(),
             }),
         };
 
-        for reference in [None, Some("content-1")] {
-            assert!(bound_links(address(), "content-2", proof(reference)).is_err());
-        }
-        assert!(bound_links(address(), "content-2", proof(Some("content-2"))).is_ok());
-        assert!(
-            bound_links(
-                LinkAddress::Case("4"),
-                "content-2",
-                proof(Some("content-2"))
-            )
-            .is_err()
-        );
+        assert!(bound_links(address(), "content-2", proof("content-1")).is_err());
+        assert!(bound_links(address(), "content-2", proof("content-2")).is_ok());
+        assert!(bound_links(LinkAddress::Case("4"), "content-2", proof("content-2")).is_err());
     }
 
     #[test]

@@ -45,17 +45,21 @@ reicht nicht aus.
 
 Die Browser-Datenbank übernimmt Spalten, Typen, Prüfbedingungen und eindeutige
 Schlüssel aus dem erzeugten Datenschema. Sie prüft zusätzlich die Felder von
-Adressen und Kommunikationskanälen. Verweise auf Benutzer und auf den getrennten
-Kontaktbestand werden beim bloßen Lesen eines Kunden nicht aufgelöst. Dafür
-müssten sonst weitere private Bereiche geöffnet werden. Bei einer neuen
-Kontaktzuordnung wird das Ziel im berechtigten Browser geprüft.
+Adressen und Kommunikationskanälen. Für eine Detailansicht prüft der Browser
+nur den ausgewählten Kunden oder Ansprechpartner, nicht das ganze Adressbuch.
+Kunden- und Projektdetail öffnen für die Ansprechpartnerliste nur die tatsächlich
+zugeordneten Kontakte. Ändert sich der geprüfte Stand des Kunden oder Projekts
+während des Abrufs, verwendet der Browser die alten Zuordnungen nicht weiter.
+Die umgekehrte Abfrage nach Kunden eines Ansprechpartners braucht weiterhin
+das lesbare Kundenverzeichnis. Bei einer neuen Kontaktzuordnung prüft der
+berechtigte Browser das Ziel.
 
 Löschen schreibt derzeit eine signierte, verschlüsselte Löschmarkierung. Ein
 gelöschter Eintrag erscheint weder in der Liste noch als auswählbarer Kontakt.
 Zuordnungen zu gelöschten Ansprechpartnern werden ausgeblendet. Bereits
 gespeicherte verschlüsselte Fassungen und Verweise werden dadurch noch nicht
-physisch entfernt. Die weitere Bereinigung, insbesondere von Projektverweisen,
-muss mit den noch ausstehenden Projektadaptern umgesetzt werden.
+physisch entfernt. Die Bereinigung gespeicherter Projektverweise ist davon
+getrennt.
 
 Die [Grenzen fachlicher Prüfungen](verschluesselung-datenpruefung.md) gelten
 weiterhin: Ein berechtigter, veränderter Client kann fehlerhafte Inhalte

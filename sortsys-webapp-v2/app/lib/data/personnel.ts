@@ -52,7 +52,6 @@ function personnelSearchFields(user: User) {
     user.username,
     user.email,
     user.phone,
-    user.contractType,
   ];
 }
 

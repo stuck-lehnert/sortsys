@@ -4,7 +4,7 @@ import {
   InvalidProtectedData,
   type HistoryOrigin,
 } from "@sortsys/zerotrust/sortsys";
-import { captureAccountScope, trustedHistory } from "./session";
+import { trustedHistory, unlockedAccount } from "./session";
 import { openVerifiedAuthority } from "./setup";
 import { required } from "../protectedResult";
 import { readVerifiedInitializationSource } from "./initializationSource";
@@ -15,9 +15,14 @@ export async function migrationOriginAttester(
   client: Client,
   signal: AbortSignal,
 ) {
-  const { account, live } = captureAccountScope(signal, client);
+  const account = unlockedAccount();
+  if (!account) throw new InvalidProtectedData();
+  const live = () => {
+    signal.throwIfAborted();
+    if (unlockedAccount() !== account || !client.loggedIn())
+      throw new InvalidProtectedData();
+  };
   live();
-
   const history = await trustedHistory(client);
   live();
 

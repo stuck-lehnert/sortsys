@@ -56,7 +56,7 @@ test("request and decision payloads reject invented status fields and bind exact
   );
   expect(source.row.values.status).toBe("requested");
   expect(() =>
-    absenceState(source, base64(new Uint8Array(64).fill(2)), result),
+    absenceState(source, base64(new Uint8Array(SIGNATURE_BYTES).fill(2)), result),
   ).toThrow();
   expect(() =>
     absenceState(source, signature, { ...result, id: "4" }),

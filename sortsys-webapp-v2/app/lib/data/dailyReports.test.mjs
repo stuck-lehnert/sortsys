@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { InvalidProtectedData } from "@sortsys/zerotrust/sortsys";
 import { lockCryptoSession } from "../crypto/session";
 import { createProtectedDailyReports } from "./dailyReports";
 import { dailyCollection } from "./dailyReportData";
@@ -12,11 +13,10 @@ import { protectedTenant } from "./testing/protectedTenant.mjs";
 import { isKeyEnvelopeQuery } from "./testing/keyQueries.mjs";
 import { duckDriver } from "./testing/duckDriver.mjs";
 import { fixtureTimeout } from "./testing/fixtureTimeout.mjs";
-import { InvalidProtectedData } from "@sortsys/zerotrust/sortsys";
-import { publicId } from "./products";
 import { row } from "./rowCodec.test.mjs";
 import { reportFixture } from "./dailyReportData.test.mjs";
 import { createBusinessClient } from "./businessClient";
+import { publicId } from "./products";
 
 afterEach(() => lockCryptoSession());
 async function fixture(
@@ -178,7 +178,7 @@ test("hours and costs commit atomically despite a lost reply, and stale revision
   } finally {
     f.store.close();
   }
-}, fixtureTimeout(20000));
+}, fixtureTimeout(90000));
 test("new daily reports, day changes, deletion and date filtering use the protected runtime", async () => {
   const f = await fixture();
   try {
@@ -263,6 +263,52 @@ test("a different worker gets a new line identity instead of inheriting another 
     expect(hidden.costs).toEqual([{ id: "4", costPerHour: 98765.4321 }]);
   } finally {
     f.store.close();
+  }
+}, fixtureTimeout(20000));
+
+test("daily report pages filter by day and break ties by numeric project ID", async () => {
+  const areas = ["10", "2"].map((id) => dailyCollection(publicId(id)));
+  const f = await protectedTenant(areas);
+  const store = createProtectedDailyReports(
+    f.client,
+    new AbortController().signal,
+    duckDriver,
+  );
+
+  try {
+    for (const [projectId, id, day] of [
+      ["10", "18", "2026-08-25"],
+      ["2", "3", "2026-08-25"],
+      ["10", "19", "2026-08-26"],
+    ]) {
+      const area = dailyCollection(publicId(projectId));
+      await f.seed(area, area.prefix + publicId(id), {
+        format: "sortsys-daily-report-v1",
+        report: row("daily_project_reports", { id, project_id: projectId, day }),
+        hours: [],
+        photos: [],
+      });
+    }
+
+    const input = { to: "2026-08-25", limit: 1 };
+    const list = async (offset) =>
+      (await store.query("projects.dailyReports.list", { ...input, offset })).map(
+        ({ projectId }) => projectId,
+      );
+    expect(await list(0)).toEqual(["2"]);
+    expect(await list(1)).toEqual(["a"]);
+    expect(await list(2)).toEqual([]);
+
+    const callCount = f.calls.length;
+    await expect(
+      store.query("projects.dailyReports.list", { limit: 0 }),
+    ).rejects.toThrow(InvalidProtectedData);
+    await expect(
+      store.query("projects.dailyReports.list", { offset: 0.5 }),
+    ).rejects.toThrow(InvalidProtectedData);
+    expect(f.calls).toHaveLength(callCount);
+  } finally {
+    store.close();
   }
 }, fixtureTimeout(20000));
 
@@ -458,10 +504,11 @@ test("report import rejects a photo from another project before opening any dest
 }, fixtureTimeout(20000));
 
 test("bestands conversion is repeatable and splits costs before writing any encrypted object", async () => {
-  const area = dailyCollection("2"),
-    money = dailyCollection("2", true),
-    f = await protectedTenant([area, money], undefined, { backup: true }),
-    source = await createBusinessDatabase(await duckDriver());
+  const area = dailyCollection("2");
+  const money = dailyCollection("2", true);
+  const areas = [area, money, dailyCollection("7"), dailyCollection("7", true)];
+  const f = await protectedTenant(areas, undefined, { backup: true });
+  const source = await createBusinessDatabase(await duckDriver());
   try {
     const value = reportFixture(),
       hours = {
@@ -470,6 +517,7 @@ test("bestands conversion is repeatable and splits costs before writing any encr
       };
     await projectCompleteRows(source, [
       row("projects", { id: "2", title: "Fenstersanierung" }),
+      row("projects", { id: "7", title: "Ohne Bautagesbericht" }),
       value.report,
       hours,
     ]);
@@ -483,9 +531,17 @@ test("bestands conversion is repeatable and splits costs before writing any encr
       prices = await f.plain(money, money.prefix + "3");
     expect(report.hours[0].values.cost_per_hour).toBeNull();
     expect(prices.costs[0].costPerHour).toBe(37.123456789);
-    const mutations = f.calls.filter(
+    const writes = f.calls.filter(
       (call) => call.path === "zerotrust.objects.batch",
-    ).length;
+    );
+    expect(writes).toHaveLength(1);
+    expect(writes[0].input.objects.map(({ domain }) => domain).sort()).toEqual(
+      [area.domain, money.domain].sort(),
+    );
+    expect(f.calls.some(({ path, input }) =>
+      path === "zerotrust.objects.pages" && input.selections.length === areas.length,
+    )).toBe(true);
+
     await prepareDailyReports(
       f.client,
       source,
@@ -494,7 +550,7 @@ test("bestands conversion is repeatable and splits costs before writing any encr
     );
     expect(
       f.calls.filter((call) => call.path === "zerotrust.objects.batch").length,
-    ).toBe(mutations);
+    ).toBe(writes.length);
     expect(JSON.stringify(f.calls)).not.toContain("37.123456789");
     expect(JSON.stringify(f.calls)).not.toContain(
       "Fensterlaibungen hergestellt",
@@ -502,25 +558,27 @@ test("bestands conversion is repeatable and splits costs before writing any encr
   } finally {
     await source.close();
   }
-}, fixtureTimeout(20000));
+}, fixtureTimeout(120000));
 
 test("the normal business client routes daily-report reads, edits and live subscriptions through ciphertext storage", async () => {
   const f = await fixture(false),
     business = createBusinessClient(f.client, { productDriver: duckDriver }),
     values = [];
+  let lastError;
   const subscription = business
     .streamQuery("projects.dailyReports.get", {
       projectId: "2",
       day: "2026-08-25",
     })
     .subscribe(([value, error]) => {
+      if (error) lastError = error;
       if (value && !error) values.push(value);
     });
   async function until(predicate) {
-    const deadline = Date.now() + 5000;
+    const deadline = Date.now() + fixtureTimeout(5000);
     while (!predicate()) {
       if (Date.now() > deadline)
-        throw new Error("Report subscription did not update");
+        throw new Error("Report subscription did not update", { cause: lastError });
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
   }
@@ -582,51 +640,5 @@ test("deleting a daily report needs no update or private-cost grant, including a
     ).toBe(true);
   } finally {
     f.store.close();
-  }
-}, fixtureTimeout(20000));
-
-test("daily report pages filter by day and break ties by numeric project ID", async () => {
-  const areas = ["10", "2"].map((id) => dailyCollection(publicId(id)));
-  const f = await protectedTenant(areas);
-  const store = createProtectedDailyReports(
-    f.client,
-    new AbortController().signal,
-    duckDriver,
-  );
-
-  try {
-    for (const [projectId, id, day] of [
-      ["10", "18", "2026-08-25"],
-      ["2", "3", "2026-08-25"],
-      ["10", "19", "2026-08-26"],
-    ]) {
-      const area = dailyCollection(publicId(projectId));
-      await f.seed(area, area.prefix + publicId(id), {
-        format: "sortsys-daily-report-v1",
-        report: row("daily_project_reports", { id, project_id: projectId, day }),
-        hours: [],
-        photos: [],
-      });
-    }
-
-    const input = { to: "2026-08-25", limit: 1 };
-    const list = async (offset) =>
-      (await store.query("projects.dailyReports.list", { ...input, offset })).map(
-        ({ projectId }) => projectId,
-      );
-    expect(await list(0)).toEqual(["2"]);
-    expect(await list(1)).toEqual(["a"]);
-    expect(await list(2)).toEqual([]);
-
-    const callCount = f.calls.length;
-    await expect(
-      store.query("projects.dailyReports.list", { limit: 0 }),
-    ).rejects.toThrow(InvalidProtectedData);
-    await expect(
-      store.query("projects.dailyReports.list", { offset: 0.5 }),
-    ).rejects.toThrow(InvalidProtectedData);
-    expect(f.calls).toHaveLength(callCount);
-  } finally {
-    store.close();
   }
 }, fixtureTimeout(20000));

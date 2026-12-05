@@ -1,4 +1,4 @@
-import { timestampInstant } from "./timestamps";
+import { timestampInstant, timestampMicros } from "./timestamps";
 import { afterEach, expect, test } from "bun:test";
 import { ACTIONS, TOMBSTONE_FORMAT } from "@sortsys/zerotrust/sortsys";
 import { lockCryptoSession } from "../crypto/session";
@@ -9,6 +9,8 @@ import { personnelCollection, personnelPart } from "./personnelData";
 import { projectCollection } from "./projectData";
 import { projectCompleteRows } from "./projection";
 import { createProtectedProjectSchedule } from "./projectSchedule";
+import { setReadableAreasConnection } from "./readableAreas";
+import { acquireDataRuntime } from "./runtime/session";
 import {
   scheduleCollection,
   scheduleObject,
@@ -101,6 +103,64 @@ async function fixture(
     ),
   };
 }
+
+test("a warmed planning calendar keeps showing its entries while an unrelated read waits", async () => {
+  const area = scheduleCollection("2");
+  const { client, seed } = await protectedTenant([area], () => ["read"]);
+  const signal = new AbortController().signal;
+  const lease = acquireDataRuntime(client, signal, duckDriver);
+  const store = createProtectedProjectSchedule(client, signal, duckDriver);
+  const entered = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const days = { from: "2026-03-01", to: "2026-03-31" };
+  const calendar = () =>
+    Promise.all([
+      store.query("projects.deployments.list", range),
+      store.query("projects.unavailability.list", days),
+    ]);
+  let holder;
+  let timeout;
+
+  try {
+    await seed(area, scheduleObject("2", "deployment", "3"), deployment());
+    await seed(area, scheduleObject("2", "unavailability", "4"), {
+      format: "sortsys-project-schedule-v1",
+      row: row("project_unavailability_periods", {
+        id: "4",
+        project_id: "2",
+        from: "2026-03-29",
+        to: "2026-03-29",
+        reason: "Gerüstabbau",
+      }),
+    });
+
+    setReadableAreasConnection(client, true);
+    const expected = await calendar();
+    expect(expected.map((entries) => entries.map(({ id }) => id))).toEqual([
+      ["3"],
+      ["4"],
+    ]);
+
+    holder = lease.runtime.read([], async () => {
+      entered.resolve();
+      await release.promise;
+    });
+    await entered.promise;
+
+    const deadline = new Promise((resolve) => {
+      timeout = setTimeout(() => resolve("Blocked by unrelated read"), 2000);
+    });
+    expect(await Promise.race([calendar(), deadline])).toEqual(expected);
+  } finally {
+    clearTimeout(timeout);
+    release.resolve();
+    await holder;
+    setReadableAreasConnection(client, false);
+    lease.close();
+    store.close();
+  }
+}, fixtureTimeout(20_000));
+
 test("schedule payloads bind table, project, row identity, storage placement and exact time ranges", () => {
   const value = deployment(),
     object = scheduleObject("2", "deployment", "3");
@@ -315,10 +375,15 @@ test("read/delete permits removing a booking while denying ordinary edits and pr
     f.store.close();
   }
 }, 20000);
-test("source conversion preserves times and notes, creates empty project areas and refuses conflicting targets", async () => {
-  const f = await fixture([...ACTIONS], false, true),
-    source = await createBusinessDatabase(await duckDriver());
+test("source conversion batches populated and empty planning areas without overwriting targets", async () => {
+  const occupied = scheduleCollection("2");
+  const empty = scheduleCollection("8");
+  const f = await protectedTenant([occupied, empty], () => [...ACTIONS], {
+    backup: true,
+  });
+  const source = await createBusinessDatabase(await duckDriver());
   try {
+    const booking = deployment();
     const person = row("users", {
       id: "6",
       username: "mia",
@@ -337,7 +402,7 @@ test("source conversion preserves times and notes, creates empty project areas a
       person,
       row("projects", { id: "2" }),
       row("projects", { id: "8" }),
-      f.value.row,
+      booking.row,
       period,
     ]);
     await prepareProjectSchedule(
@@ -347,10 +412,23 @@ test("source conversion preserves times and notes, creates empty project areas a
       new AbortController().signal,
     );
     const saved = await f.plain(
-      f.a,
+      occupied,
       scheduleObject("2", "unavailability", "4"),
     );
     expect(saved.row.values.reason).toBe("Baustrom fehlt");
+    const booked = await f.plain(occupied, scheduleObject("2", "deployment", "3"));
+    expect(timestampMicros(booked.row.values.from)).toBe(
+      timestampMicros(booking.row.values.from),
+    );
+    expect(booked.row.values.note).toBe(booking.row.values.note);
+    const sharedPage = f.calls.find(
+      ({ path, input }) =>
+        path === "zerotrust.objects.pages" &&
+        input.selections.some(({ domain }) => domain === occupied.domain) &&
+        input.selections.some(({ domain }) => domain === empty.domain),
+    );
+    expect(sharedPage).toBeDefined();
+
     const count = f.calls.filter(
       (call) => call.path === "zerotrust.objects.batch",
     ).length;
@@ -363,11 +441,11 @@ test("source conversion preserves times and notes, creates empty project areas a
     expect(
       f.calls.filter((call) => call.path === "zerotrust.objects.batch").length,
     ).toBe(count);
-    await f.seed(f.a, scheduleObject("2", "deployment", "3"), {
-      ...f.value,
+    await f.seed(empty, scheduleObject("8", "deployment", "5"), {
+      ...booking,
       row: {
-        ...f.value.row,
-        values: { ...f.value.row.values, note: "Bewusst abweichend" },
+        ...booking.row,
+        values: { ...booking.row.values, id: "5", project_id: "8" },
       },
     });
     await expect(
@@ -379,10 +457,9 @@ test("source conversion preserves times and notes, creates empty project areas a
       ),
     ).rejects.toThrow();
   } finally {
-    f.store.close();
     await source.close();
   }
-}, 20000);
+}, 60000);
 test("ordinary planning subscriptions remove deleted and moved-away rows and stop revealing values after lock", async () => {
   const f = await fixture(),
     business = createBusinessClient(f.client, { productDriver: duckDriver }),

@@ -9,9 +9,8 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Semaphore;
 
 use super::{
-    MAX_CIPHERTEXT_BYTES, QuackConfig, StoreError, content_id,
-    remote::{REMOTE_CONNECTIONS, Remote, RemoteEngine, Session},
-    tenant_id, valid_id,
+    MAX_CIPHERTEXT_BYTES, MAX_CIPHERTEXT_WRITE_ITEMS, QuackConfig, StoreError, content_id,
+    remote::Remote, tenant_id, valid_id, validate_quack_limit,
 };
 
 mod reads;
@@ -27,7 +26,6 @@ struct Inner {
     http: reqwest::Client,
     slots: Arc<Semaphore>,
     connections: Mutex<Vec<Remote>>,
-    remote_engine: Arc<Mutex<Option<RemoteEngine>>>,
     tenants: Mutex<HashSet<String>>,
     reads: Mutex<reads::ReadQueue>,
 }
@@ -97,38 +95,23 @@ impl CipherStore {
     }
 
     pub fn new(config: QuackConfig) -> Result<Self, StoreError> {
+        validate_quack_limit(config.max_connections)?;
         let http = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(5))
             .timeout(Duration::from_secs(60))
             .build()
             .map_err(|_| StoreError::Unavailable("http-client"))?;
+
+        let slots = Arc::new(Semaphore::new(config.max_connections));
         Ok(Self(Arc::new(Inner {
             config,
             http,
-            slots: Arc::new(Semaphore::new(REMOTE_CONNECTIONS)),
+            slots,
             connections: Mutex::new(Vec::new()),
-            remote_engine: Arc::default(),
             tenants: Mutex::new(HashSet::new()),
             reads: Mutex::default(),
         })))
     }
-
-    /// Verify and load the signed query extensions without opening a store session.
-    pub async fn prepare_queries(&self) -> Result<(), StoreError> {
-        let inner = Arc::clone(&self.0);
-
-        tokio::task::spawn_blocking(move || {
-            let mut engine = inner
-                .remote_engine
-                .lock()
-                .map_err(|_| StoreError::Unavailable("engine"))?;
-            RemoteEngine::initialize(&mut engine, &inner.config)?;
-            Ok(())
-        })
-        .await
-        .map_err(|_| StoreError::Unavailable("worker"))?
-    }
-
     async fn provision(&self, tenant: &str) -> Result<String, StoreError> {
         let id = tenant_id(tenant)?;
         if !self
@@ -167,7 +150,7 @@ impl CipherStore {
     }
     async fn connection<T: Send + 'static>(
         &self,
-        operation: impl FnOnce(&mut Session) -> Result<T, StoreError> + Send + 'static,
+        operation: impl FnOnce(&mut Remote) -> Result<T, StoreError> + Send + 'static,
     ) -> Result<T, StoreError> {
         let permit = self
             .0
@@ -186,9 +169,9 @@ impl CipherStore {
                 .pop();
             let mut connection = match cached {
                 Some(connection) => connection,
-                None => Remote::open(Arc::clone(&inner.remote_engine), &inner.config)?,
+                None => Remote::open(&inner.config)?,
             };
-            let result = operation(&mut connection.session);
+            let result = operation(&mut connection);
             if result.is_ok() {
                 inner
                     .connections
@@ -217,7 +200,7 @@ impl CipherStore {
         data: Vec<String>,
     ) -> Result<Vec<String>, StoreError> {
         if data.is_empty()
-            || data.len() > 64
+            || data.len() > MAX_CIPHERTEXT_WRITE_ITEMS
             || data.iter().map(String::len).sum::<usize>() > MAX_CIPHERTEXT_BYTES
         {
             return Err(StoreError::Integrity);
@@ -574,7 +557,7 @@ fn decode_content(encoded: Option<String>) -> Result<Option<String>, StoreError>
 impl CipherStore {
     async fn metadata_request<I: Serialize + ?Sized, O: serde::de::DeserializeOwned>(
         &self,
-        action: &str,
+        action: &'static str,
         input: &I,
     ) -> Result<O, StoreError> {
         self.metadata_request_with_timeout(action, input, Duration::from_secs(60))
@@ -586,10 +569,11 @@ impl CipherStore {
         O: serde::de::DeserializeOwned,
     >(
         &self,
-        action: &str,
+        action: &'static str,
         input: &I,
         timeout: Duration,
     ) -> Result<O, StoreError> {
+        let started = std::time::Instant::now();
         let response = self
             .0
             .http
@@ -599,7 +583,20 @@ impl CipherStore {
             .json(input)
             .send()
             .await
-            .map_err(|_| StoreError::Unavailable("metadata-transport"))?;
+            .map_err(|error| {
+                let kind = if error.is_timeout() {
+                    "metadata-timeout"
+                } else if error.is_connect() {
+                    "metadata-connect"
+                } else {
+                    "metadata-transport"
+                };
+
+                let elapsed_ms = started.elapsed().as_millis();
+                tracing::debug!(action, kind, elapsed_ms, "Metadata request failed before headers");
+                StoreError::Unavailable(kind)
+            })?;
+
         if response.status() == reqwest::StatusCode::CONFLICT {
             return Err(StoreError::Conflict);
         }
@@ -612,10 +609,19 @@ impl CipherStore {
         if !response.status().is_success() {
             return Err(StoreError::Unavailable("metadata-response"));
         }
-        response
-            .json()
-            .await
-            .map_err(|_| StoreError::Unavailable("metadata-decode"))
+
+        response.json().await.map_err(|error| {
+            let kind = if error.is_timeout() {
+                "metadata-response-timeout"
+            } else if error.is_body() {
+                "metadata-response-body"
+            } else {
+                "metadata-decode"
+            };
+
+            tracing::debug!(action, kind, "Metadata response could not be read");
+            StoreError::Unavailable(kind)
+        })
     }
     pub async fn metadata_read(
         &self,

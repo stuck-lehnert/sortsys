@@ -7,6 +7,7 @@ import { newProductRowId, publicId } from "./products";
 import { addressId } from "./addressBook";
 import {
   PRINT_OBJECT,
+  PRINT_TEMPLATE_MODEL,
   TEMPLATE_MUTATIONS,
   TEMPLATE_QUERIES,
   PRINT_ASSET_TYPES,
@@ -19,16 +20,10 @@ import {
   type PrintTemplatePayload,
 } from "./printTemplateData";
 import { validatePrintAssetBytes } from "./printAssetBytes";
-import { defineDataModel } from "./runtime/model";
 import { acquireDataRuntime } from "./runtime/session";
 import type { DuckDriver } from "./database";
 
-const model = defineDataModel({
-  name: "print-template",
-  tables: [],
-  decode: printTemplatePayload,
-});
-const request = { model, area: PRINT_COLLECTION };
+const request = { model: PRINT_TEMPLATE_MODEL, area: PRINT_COLLECTION };
 const domains = new Set([PRINT_COLLECTION.domain]);
 
 export function createProtectedPrintTemplates(

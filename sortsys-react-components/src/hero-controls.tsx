@@ -65,6 +65,17 @@ function useFieldAutoFocus(autoFocus?: boolean) {
   return Boolean(autoFocus) && !isDialogField;
 }
 
+function keepAutocompleteInputFocused(event: React.MouseEvent<HTMLDivElement>) {
+  if (event.button !== 0 || !(event.target instanceof Element)) return;
+
+  const option = event.target.closest('[role="option"]');
+  if (!option || !event.currentTarget.contains(option)) return;
+
+  // The list uses virtual focus. A mouse press must not blur the input and
+  // dismiss the option before React Aria can select it on release.
+  event.preventDefault();
+}
+
 // Keep DOM focus in the input so typing and screen-reader announcements retain
 // the same active descendant as arrow navigation. Tab leaves at either end.
 const AutocompleteInput = forwardRef<
@@ -677,6 +688,7 @@ export const ComboBox = forwardRef<HTMLInputElement, any>(function ComboBox(
       <HeroComboBox.Popover {...dialogPopoverPosition(dialogBoundary)}>
         <ListBox
           aria-busy={loading}
+          onMouseDownCapture={keepAutocompleteInputFocused}
           renderEmptyState={() => (
             <AutocompleteEmpty
               loading={loading}
@@ -871,6 +883,7 @@ export function FilterableMultiSelect<T = unknown>({
         <HeroComboBox.Popover {...dialogPopoverPosition(dialogBoundary)}>
           <ListBox
             aria-busy={loading}
+            onMouseDownCapture={keepAutocompleteInputFocused}
             renderEmptyState={() => (
               <AutocompleteEmpty
                 loading={loading}

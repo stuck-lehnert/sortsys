@@ -11,19 +11,17 @@ import {
 } from "@sortsys/zerotrust/sortsys";
 import type { DuckDriver } from "../data/database";
 import { provisionOwnedCollections } from "../data/prepareCollections";
-import { protectedCollection, required } from "../data/protectedObjects";
-import {
-  organizationArea,
-  organizationObject,
-  organizationPayload,
-  PRINT_COLLECTION,
-} from "../data/organizationData";
-import { PRINT_OBJECT, printTemplatePayload } from "../data/printTemplateData";
+import { required } from "../data/protectedObjects";
+import { acquireDataRuntime } from "../data/runtime/session";
+import type { DataRequest } from "../data/runtime/runtime";
+import { organizationObject, PRINT_COLLECTION } from "../data/organizationData";
+import { organizationRequest } from "../data/organizationModel";
+import { PRINT_OBJECT, PRINT_TEMPLATE_MODEL } from "../data/printTemplateData";
 import { initializeDeliveryRegistry } from "../data/deliveryRegistry";
 import { TOOL_INDEX, TOOL_INDEX_MODEL } from "../data/toolData";
 import { PERSONNEL_FACETS, personnelCollection } from "../data/personnelData";
 import { openAuthority } from "./setup";
-import { trustedHistory, unlockedAccount } from "./session";
+import { captureAccountScope, trustedHistory, unlockedAccount } from "./session";
 import { readInitializationSource } from "./initializationSource";
 import { uiText } from "../i18n";
 import { initialOwnerCollections } from "./initializationAreas";
@@ -32,7 +30,9 @@ import { DEFAULT_OFFER_NUMBERING } from "../invoiceNumbering";
 type Completion = MutateInput<"zerotrust.setup.complete">;
 type Status = QueryResult<"zerotrust.status">;
 
-function initialRecords() {
+type InitialRecord = { request: DataRequest; id: string; value: unknown };
+
+function initialRecords(): InitialRecord[] {
   const organization = [
     ["profile", { companyName: null, address: null }],
     ["numbering", { scheme: "sequential", startNumber: "1" }],
@@ -40,30 +40,54 @@ function initialRecords() {
   ] as const;
   return [
     ...organization.map(([kind, value]) => ({
-      area: organizationArea(kind),
+      request: organizationRequest(kind),
       id: organizationObject(kind),
       value: { format: "sortsys-organization-v1", kind, value },
-      validate(input: unknown) {
-        organizationPayload(input, organizationObject(kind), kind);
-      },
     })),
     {
-      area: PRINT_COLLECTION,
+      request: {
+        model: PRINT_TEMPLATE_MODEL,
+        area: { ...PRINT_COLLECTION, prefix: PRINT_OBJECT },
+        ids: [PRINT_OBJECT],
+      },
       id: PRINT_OBJECT,
       value: { format: "sortsys-print-template-v1", source: null, assets: [] },
-      validate(input: unknown) {
-        printTemplatePayload(input, PRINT_OBJECT);
-      },
     },
     {
-      area: TOOL_INDEX,
+      request: {
+        model: TOOL_INDEX_MODEL,
+        area: TOOL_INDEX,
+        ids: [TOOL_INDEX.prefix],
+      },
       id: TOOL_INDEX.prefix,
       value: { format: "sortsys-tool-index-v1", entries: [] },
-      validate(input: unknown) {
-        TOOL_INDEX_MODEL.decode(input, TOOL_INDEX.prefix, TOOL_INDEX);
-      },
     },
   ];
+}
+
+async function initializeRecords(
+  client: Client,
+  signal: AbortSignal,
+  records: readonly InitialRecord[],
+) {
+  const lease = acquireDataRuntime(client, signal);
+
+  try {
+    await lease.runtime.transaction(
+      records.map(({ request }) => request),
+      (tx) => {
+        for (const { request, id, value } of records) {
+          if (tx.documents(request).length) continue;
+
+          tx.require(request, "create");
+          tx.create(request, id, value);
+        }
+      },
+      { signal, retries: 2 },
+    );
+  } finally {
+    lease.close();
+  }
 }
 
 export function initializationFrame(
@@ -115,13 +139,9 @@ export async function initializeTenant(
   signal: AbortSignal,
   driver?: () => Promise<DuckDriver>,
 ): Promise<Completion> {
-  const account = unlockedAccount();
-  if (!account) throw new InvalidProtectedData();
-  const live = () => {
-    signal.throwIfAborted();
-    if (unlockedAccount() !== account) throw new InvalidProtectedData();
-  };
+  const { account, live } = captureAccountScope(signal);
   live();
+
   const status = await required(
     client.query("zerotrust.status", undefined, { strategy: "network-only" }),
   );
@@ -157,22 +177,8 @@ export async function initializeTenant(
   // One list drives both creation and the signed completion inventory.
   // Existing backup contents are validated and retained, never reset.
   const records = initialRecords();
-  for (const record of records) {
-    const area = await protectedCollection(client, record.area, signal);
-    try {
-      const existing = await area.read(record.id);
-      if (existing.length) {
-        if (existing.length !== 1) throw new InvalidProtectedData();
-        record.validate(existing[0]!.value);
-      } else {
-        const packet = await area.packet(record.id, record.value);
-        await area.write([packet]);
-      }
-    } finally {
-      area.close();
-    }
-    live();
-  }
+  await initializeRecords(client, signal, records);
+  live();
   const { verifyPersonnelRecord } = await import("../data/personnel");
   await verifyPersonnelRecord(client, signal, session.user.id, driver);
   for (const namespace of CREATION_NAMESPACES) {
