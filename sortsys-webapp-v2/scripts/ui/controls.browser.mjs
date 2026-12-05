@@ -1202,45 +1202,54 @@ for (const kind of ["single", "multiple", "select"]) {
       name: "Scrolling selections",
       exact: true,
     });
+    let input;
+
     if (kind === "select") {
       await dialog.getByRole("button", { name: /Scrolling select/ }).click();
     } else {
-      const input = dialog.getByRole("combobox", {
+      input = dialog.getByRole("combobox", {
         name: `Scrolling ${kind}`,
         exact: true,
       });
       await input.click();
       await input.fill("Visible");
     }
+
     const option = page.getByRole("option", {
       name: "Visible document",
       exact: true,
     });
     await option.waitFor();
+
     const body = await dialog.boundingBox();
     const bounds = await option.boundingBox();
     assert.ok(bounds.y >= body.y);
     assert.ok(bounds.y + bounds.height <= body.y + body.height);
-    if (kind === "select") {
-      await option.click();
-    } else {
-      await option.hover();
-      const input = dialog.getByRole("combobox", {
-        name: `Scrolling ${kind}`,
-        exact: true,
-      });
 
-      await page.mouse.down();
-      try {
-        assert.equal(
-          await input.evaluate((element) => element.matches(":focus")),
-          true,
+    if (input) {
+      // Check focus after mouse down and before option selection, without
+      // splitting the click into separate Playwright commands.
+      await input.evaluate((element) => {
+        element.ownerDocument.addEventListener(
+          "mouseup",
+          () => {
+            element.dataset.focusBeforeSelection = String(
+              element.matches(":focus"),
+            );
+          },
+          { capture: true, once: true },
         );
-        assert.equal(await option.isVisible(), true);
-      } finally {
-        await page.mouse.up();
-      }
+      });
     }
+
+    await option.click();
+    if (input) {
+      assert.equal(
+        await input.getAttribute("data-focus-before-selection"),
+        "true",
+      );
+    }
+
     await page.waitForFunction(
       () =>
         document.querySelector('output[aria-label="Scrolling selection"]')
