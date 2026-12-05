@@ -13,9 +13,11 @@ import { copyClientScripts } from "./migrateClientScripts";
 import { row } from "./rowCodec.test.mjs";
 import { protectedTenant } from "./testing/protectedTenant.mjs";
 import { duckDriver } from "./testing/duckDriver.mjs";
+import { fixtureTimeout } from "./testing/fixtureTimeout.mjs";
 
 afterEach(() => lockCryptoSession());
 
+const databaseBudget = fixtureTimeout(30_000);
 const code = "// Vertrauliche Regel 628491\nconst amount = 37.125;\n";
 function scriptRow(id = "7", changes = {}) {
   return row("client_scripts", {
@@ -124,7 +126,7 @@ test("local script lists search descriptions, omit code, respect enabled filters
   } finally {
     f.store.close();
   }
-});
+}, databaseBudget);
 
 test("create, narrow patches and signed deletion keep code, names and descriptions off the transport", async () => {
   const f = await fixture();
@@ -170,12 +172,16 @@ test("create, narrow patches and signed deletion keep code, names and descriptio
   } finally {
     f.store.close();
   }
-});
+}, databaseBudget);
 
-test("script creation, editing and deletion need separate grants even for an administrator", async () => {
-  for (const action of ["create", "update", "delete"]) {
+const scriptActions = ["create", "update", "delete"];
+
+test.each(scriptActions)(
+  "an administrator with only the script %s grant cannot use the other write operations",
+  async (action) => {
     const f = await fixture(() => ["read", action]);
     f.state.roles = [":admin"];
+
     try {
       await f.seedScript(scriptRow());
       const work = {
@@ -191,15 +197,26 @@ test("script creation, editing and deletion need separate grants even for an adm
           }),
         delete: () => f.store.mutate("clientScripts.delete", { id: "7" }),
       };
-      for (const operation of ["create", "update", "delete"]) {
-        if (operation === action) await work[operation]();
-        else await expect(work[operation]()).rejects.toThrow();
+
+      for (const operation of scriptActions) {
+        const from = f.calls.length;
+        if (operation === action) {
+          await work[operation]();
+        } else {
+          await expect(work[operation]()).rejects.toThrow();
+        }
+
+        const wrote = f.calls
+          .slice(from)
+          .some((call) => call.path === "zerotrust.objects.batch");
+        expect(wrote).toBe(operation === action);
       }
     } finally {
       f.store.close();
     }
-  }
-});
+  },
+  databaseBudget,
+);
 
 test("verified source migration retains original authors and microseconds and resumes unchanged", async () => {
   const f = await fixture(undefined, true);
@@ -250,7 +267,7 @@ test("a lost commit acknowledgement is verified, while a false acknowledgement f
   } finally {
     f.store.close();
   }
-});
+}, databaseBudget);
 
 test("the application facade routes script operations through the shared encrypted adapter", async () => {
   const f = await fixture();
@@ -274,4 +291,4 @@ test("the application facade routes script operations through the shared encrypt
     business.dispose();
     f.store.close();
   }
-});
+}, databaseBudget);

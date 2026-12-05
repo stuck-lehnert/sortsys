@@ -10,6 +10,7 @@ import {
   publishAccessRotations,
 } from "./accessPublication";
 import { lockCryptoSession } from "../crypto/session";
+import { fixtureTimeout } from "./testing/fixtureTimeout.mjs";
 import { protectedTenant } from "./testing/protectedTenant.mjs";
 
 afterEach(() => lockCryptoSession());
@@ -190,27 +191,35 @@ test("a false success, reordered key packets or substituted signed fields cannot
   }
 });
 
-test("bounded publication groups preserve whole areas and the full grant order", async () => {
-  const f = await fixture(35);
-  await publishAccessRotations(
-    f.client,
-    "2",
-    f.rotations,
-    new AbortController().signal,
-  );
-  const publications = f.calls.filter(
-    (call) => call.path === "zerotrust.access.publish",
-  );
-  expect(publications.map((call) => call.input.domains.length)).toEqual([
-    16, 16, 3,
-  ]);
-  expect(publications.map((call) => call.input.grants.length)).toEqual([
-    16, 16, 3,
-  ]);
-  expect(publications.flatMap((call) => call.input.domains)).toEqual(
-    f.rotations.map((rotation) => rotation.definition),
-  );
-});
+test(
+  "bounded publication groups preserve whole areas and the full grant order",
+  async () => {
+    const f = await fixture(35);
+    await publishAccessRotations(
+      f.client,
+      "2",
+      f.rotations,
+      new AbortController().signal,
+    );
+
+    const publications = f.calls.filter(
+      (call) => call.path === "zerotrust.access.publish",
+    );
+    expect(publications.map((call) => call.input.domains.length)).toEqual([
+      16, 16, 3,
+    ]);
+    expect(publications.map((call) => call.input.grants.length)).toEqual([
+      16, 16, 3,
+    ]);
+    expect(publications.flatMap((call) => call.input.domains)).toEqual(
+      f.rotations.map((rotation) => rotation.definition),
+    );
+    expect(publications.flatMap((call) => call.input.grants)).toEqual(
+      f.rotations.flatMap((rotation) => rotation.grants),
+    );
+  },
+  fixtureTimeout(15_000),
+);
 
 test("one large historical grant set splits into bounded commits and keeps its final rotation", async () => {
   const f = await fixture(1, 65);
