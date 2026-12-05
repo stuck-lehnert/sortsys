@@ -1,3 +1,9 @@
+import {
+  importVaultWrappingKey,
+  unwrapVaultDataKey,
+  WRAPPED_VAULT_KEY_BYTES,
+  wrapVaultDataKey,
+} from "./accountVaultCrypto";
 import { HPKE_PUBLIC_KEY_BYTES } from "./hpke";
 import {
   SIGNATURE_BYTES,
@@ -188,7 +194,7 @@ export function passkeyVault(input: unknown): PasskeyVault {
   }
   sized(result.encryptionKey, HPKE_PUBLIC_KEY_BYTES);
   sized(result.signingKey, SIGNING_PUBLIC_KEY_BYTES);
-  sized(result.wrappedKey, 40);
+  sized(result.wrappedKey, WRAPPED_VAULT_KEY_BYTES);
   sized(result.signature, SIGNATURE_BYTES);
   return result;
 }
@@ -230,10 +236,7 @@ async function wrappingKey(
       context.signingKey,
     ]));
     raw = await deriveSecret(secret, "sortsys/passkey-vault-wrapping/v3", [binding]);
-    return await crypto.subtle.importKey("raw", raw, "AES-KW", false, [
-      "wrapKey",
-      "unwrapKey",
-    ]);
+    return await importVaultWrappingKey(raw);
   } finally {
     secret.fill(0);
     raw?.fill(0);
@@ -266,9 +269,7 @@ export async function createPasskeyVault(
   const value = passkeyVault({
     ...header,
     format: "sortsys-passkey-vault-v3",
-    wrappedKey: base64(
-      await crypto.subtle.wrapKey("raw", dataKey, key, "AES-KW"),
-    ),
+    wrappedKey: await wrapVaultDataKey(dataKey, key),
     signature: base64(new Uint8Array(SIGNATURE_BYTES)),
   });
   return {
@@ -311,15 +312,7 @@ export async function openPasskeyVault(
       passkeyVaultFrame(value),
     );
     const wrapping = await wrappingKey(prfOutput, value);
-    const dataKey = await crypto.subtle.unwrapKey(
-      "raw",
-      sized(value.wrappedKey, 40),
-      wrapping,
-      "AES-KW",
-      "AES-GCM",
-      true,
-      ["encrypt", "decrypt"],
-    );
+    const dataKey = await unwrapVaultDataKey(value.wrappedKey, wrapping);
     return await openAccountVaultWithKey(
       dataKey,
       expected.tenant,

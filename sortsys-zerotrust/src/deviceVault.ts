@@ -1,3 +1,4 @@
+import { importVaultDataKey, requireVaultDataKey } from "./accountVaultCrypto";
 import { accountVault, accountVaultFrame } from "./vault";
 import type { AccountVault } from "./vault";
 import { base64, frame } from "./encoding";
@@ -70,10 +71,10 @@ export async function rememberDeviceVault(
 ): Promise<boolean> {
   let raw: Uint8Array<ArrayBuffer> | undefined;
   try {
-    raw = new Uint8Array(await crypto.subtle.exportKey("raw", dataKey));
-    if (raw.length !== 32 || dataKey.algorithm.name !== "AES-GCM") {
-      return false;
-    }
+    raw = new Uint8Array(
+      await crypto.subtle.exportKey("raw", requireVaultDataKey(dataKey)),
+    );
+
     const vault = accountVault(input);
     // This key is origin-local and non-extractable. It is never uploaded.
     const key = await crypto.subtle.generateKey(
@@ -149,11 +150,8 @@ export async function restoreDeviceVault(
         stored.ciphertext,
       ),
     );
-    if (raw.length !== 32) return null;
-    const dataKey = await crypto.subtle.importKey("raw", raw, "AES-GCM", true, [
-      "encrypt",
-      "decrypt",
-    ]);
+
+    const dataKey = await importVaultDataKey(raw);
     return { dataKey, vault };
   } catch {
     return null;

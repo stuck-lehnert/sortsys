@@ -85,6 +85,25 @@ test("a passkey opens the same identity without the password export key", async 
   );
 });
 
+test("passkey enrollment only wraps a usable account data key", async () => {
+  const value = await fixture();
+  const unrelatedKey = await crypto.subtle.generateKey(
+    { name: "AES-CTR", length: 256 },
+    true,
+    ["encrypt", "decrypt"],
+  );
+
+  await expect(
+    createPasskeyVault(
+      value.prf,
+      unrelatedKey,
+      value.vault,
+      value.expected.rpId,
+      value.expected.credentialId,
+    ),
+  ).rejects.toThrow();
+});
+
 test("a password change and pin updates retain passkey access without revealing the password", async () => {
   const value = await fixture();
   const nextPasswordKey = base64(crypto.getRandomValues(new Uint8Array(64)));

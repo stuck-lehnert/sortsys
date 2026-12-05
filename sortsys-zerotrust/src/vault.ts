@@ -1,3 +1,12 @@
+import {
+  ACCOUNT_VAULT_CIPHER,
+  createAccountDataKey,
+  importVaultWrappingKey,
+  requireVaultDataKey,
+  unwrapVaultDataKey,
+  WRAPPED_VAULT_KEY_BYTES,
+  wrapVaultDataKey,
+} from "./accountVaultCrypto";
 import { HPKE_PUBLIC_KEY_BYTES, HPKE_SEED_BYTES } from "./hpke";
 import {
   base64,
@@ -15,6 +24,8 @@ import {
 } from "./encoding";
 import { deriveSecret, hpke, importSigningKey, publicIdentity, signingPair } from "./identity";
 import type { PrivateIdentity, PublicIdentity } from "./identity";
+
+export { createAccountDataKey } from "./accountVaultCrypto";
 
 export type AccountVault = PublicIdentity & {
   format: "sortsys-account-v3";
@@ -81,33 +92,11 @@ export function accountVault(input: unknown): AccountVault {
   const result = { ...object } as AccountVault;
   context(result);
   sized(result.nonce, 12);
-  sized(result.wrappedKey, 40);
+  sized(result.wrappedKey, WRAPPED_VAULT_KEY_BYTES);
   if (unbase64(result.ciphertext, 1024 * 1024).length < 16) {
     throw new InvalidProtectedData();
   }
   return result;
-}
-
-function accountDataKey(key: CryptoKey): CryptoKey {
-  const algorithm = key.algorithm as AesKeyAlgorithm;
-  if (
-    key.type !== "secret" ||
-    algorithm.name !== "AES-GCM" ||
-    algorithm.length !== 256 ||
-    !key.extractable ||
-    !key.usages.includes("encrypt") ||
-    !key.usages.includes("decrypt")
-  ) {
-    throw new InvalidProtectedData();
-  }
-  return key;
-}
-
-export function createAccountDataKey(): Promise<CryptoKey> {
-  return crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, true, [
-    "encrypt",
-    "decrypt",
-  ]);
 }
 
 async function wrappingKey(
@@ -122,10 +111,7 @@ async function wrappingKey(
       tenant,
       subject,
     ]);
-    return await crypto.subtle.importKey("raw", raw, "AES-KW", false, [
-      "wrapKey",
-      "unwrapKey",
-    ]);
+    return await importVaultWrappingKey(raw);
   } finally {
     secret.fill(0);
     raw?.fill(0);
@@ -156,8 +142,8 @@ async function sealAccountVault(
   pins: Record<string, string>,
   wrappedKey: string,
 ): Promise<AccountVault> {
-  accountDataKey(dataKey);
-  sized(wrappedKey, 40);
+  requireVaultDataKey(dataKey);
+  sized(wrappedKey, WRAPPED_VAULT_KEY_BYTES);
   const header = { tenant, subject, ...(await publicIdentity(identity)) };
   const associatedData = context(header);
   const checkedPins = accountPins(pins);
@@ -179,7 +165,7 @@ async function sealAccountVault(
     );
     const nonce = crypto.getRandomValues(new Uint8Array(12));
     const ciphertext = await crypto.subtle.encrypt(
-      { name: "AES-GCM", iv: nonce, additionalData: associatedData },
+      { name: ACCOUNT_VAULT_CIPHER, iv: nonce, additionalData: associatedData },
       dataKey,
       plaintext,
     );
@@ -207,13 +193,11 @@ export async function createAccountVault(
   pins: Record<string, string> = {},
   existingDataKey?: CryptoKey,
 ): Promise<AccountVault> {
-  const dataKey = accountDataKey(
+  const dataKey = requireVaultDataKey(
     existingDataKey ?? (await createAccountDataKey()),
   );
   const wrapping = await wrappingKey(exportKey, tenant, subject);
-  const wrappedKey = base64(
-    await crypto.subtle.wrapKey("raw", dataKey, wrapping, "AES-KW"),
-  );
+  const wrappedKey = await wrapVaultDataKey(dataKey, wrapping);
   return sealAccountVault(dataKey, tenant, subject, identity, pins, wrappedKey);
 }
 
@@ -225,7 +209,7 @@ export async function openAccountVaultWithKey(
 ): Promise<OpenedAccountVault> {
   let plaintext: Uint8Array<ArrayBuffer> | undefined;
   try {
-    accountDataKey(dataKey);
+    requireVaultDataKey(dataKey);
     const vault = accountVault(input);
     if (vault.tenant !== expectedTenant || vault.subject !== expectedSubject) {
       throw new InvalidProtectedData();
@@ -233,7 +217,7 @@ export async function openAccountVaultWithKey(
     plaintext = new Uint8Array(
       await crypto.subtle.decrypt(
         {
-          name: "AES-GCM",
+          name: ACCOUNT_VAULT_CIPHER,
           iv: sized(vault.nonce, 12),
           additionalData: context(vault),
         },
@@ -324,15 +308,7 @@ export async function openAccountVault(
       throw new InvalidProtectedData();
     }
     const wrapping = await wrappingKey(exportKey, vault.tenant, vault.subject);
-    const dataKey = await crypto.subtle.unwrapKey(
-      "raw",
-      sized(vault.wrappedKey, 40),
-      wrapping,
-      "AES-KW",
-      "AES-GCM",
-      true,
-      ["encrypt", "decrypt"],
-    );
+    const dataKey = await unwrapVaultDataKey(vault.wrappedKey, wrapping);
     return await openAccountVaultWithKey(
       dataKey,
       expectedTenant,
@@ -382,8 +358,6 @@ export async function rewrapAccountVault(
   const next = await wrappingKey(nextExportKey, vault.tenant, vault.subject);
   return {
     ...vault,
-    wrappedKey: base64(
-      await crypto.subtle.wrapKey("raw", dataKey, next, "AES-KW"),
-    ),
+    wrappedKey: await wrapVaultDataKey(dataKey, next),
   };
 }
