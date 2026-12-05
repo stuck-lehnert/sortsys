@@ -8,6 +8,7 @@ import { useState } from "react";
 import { MyButton } from "~/components/MyButton";
 import { Icons } from "~/lib/icons";
 import { signInWithPasskey } from "~/lib/crypto/passkeys";
+import { signIn } from "~/lib/crypto/session";
 import { MyCallout } from "~/components/MyCallout";
 import { loginErrorMessage } from "~/lib/loginError";
 import { Link } from "react-router";
@@ -49,7 +50,7 @@ export default Unauthenticated(function () {
           }
 
           try {
-            await authClient.login({ username, tenant, password });
+            await signIn(authClient, { username, tenant, password });
           } catch (error) {
             throw new Error(loginErrorMessage(error));
           }

@@ -190,14 +190,6 @@ export interface Client {
   invalidateCascading(pathOrKey: string): Promise<void>;
 
   /**
-   * login the client. Behind the scenes, this retreives a token from the endpoint
-   * and the clients stores that token in memory for further usage. It is send on
-   * subsequent requests, until logout() is called. In browsers, the token is also
-   * stored in `localStorage`, so that it can be restored using `restoreSession()`.
-   */
-  login(input: MutateInput<"auth.login">): Promise<void>;
-
-  /**
    * Set or clear the bearer token used for subsequent requests.
    * Useful for non-standard auth flows (e.g. admin sessions).
    */
@@ -667,7 +659,6 @@ export function createClient(
         }
         _assertAuthToken(requestToken);
         if (
-          path === "auth.login" ||
           path === "auth.passkeys.login" ||
           path === "auth.opaque.loginFinish" ||
           path === "auth.opaque.invitationFinish" ||
@@ -697,15 +688,6 @@ export function createClient(
         if (!(e instanceof Error)) return [null, new Error("unexpected error")];
         return [null, e as Error];
       }
-    },
-
-    async login(input) {
-      const [data, err] = await client.mutate("auth.login", input);
-      if (err) throw err;
-      if (!data) throw new Error("Login failed: missing response payload");
-
-      // mutate owns the authenticated transition. Installing it a second time
-      // here could overwrite a newer session after this await resumes.
     },
 
     async resource(path, options) {

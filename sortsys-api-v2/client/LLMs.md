@@ -14,7 +14,7 @@ mit ihren Typen stehen im erzeugten Vertrag unter `src/generated/contract.ts`.
 
 ## Änderungen
 
-- `auth.login`, `auth.logout`
+- `auth.opaque.loginStart`, `auth.opaque.loginFinish`, `auth.logout`
 - `clientScripts.create`, `clientScripts.update`, `clientScripts.delete`
 - `errorReports.report`
 - `remarks.create`, `remarks.update`, `remarks.delete`

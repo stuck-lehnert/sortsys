@@ -14,7 +14,6 @@ import {
   encodeInvitationFragment,
   forgetDeviceVaults,
   frame,
-  hasProtectedAccount,
   importSigningKey,
   openAccountVault,
   openAccountVaultWithKey,
@@ -3948,7 +3947,7 @@ window.cryptoFixture = {
   },
   async cachedRecord(tamper = false) {
     const db = await new Promise((resolve, reject) => {
-      const req = indexedDB.open("sortsys-device-vault-v1");
+      const req = indexedDB.open("sortsys-pq-device-vault");
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
     });
@@ -3986,21 +3985,20 @@ window.cryptoFixture = {
     }
   },
   forget: forgetDeviceVaults,
-  protectedAccount: () => hasProtectedAccount(TENANT, USER),
   async storageFailure() {
     const original = IDBFactory.prototype.open;
     IDBFactory.prototype.open = () => {
       throw new DOMException("Test storage failure", "UnknownError");
     };
     try {
-      const protectedAccount = await hasProtectedAccount(TENANT, USER);
+      const restored = await restoreDeviceVault(TENANT, USER);
       let deletionReported = false;
       try {
         await forgetDeviceVaults();
       } catch {
         deletionReported = true;
       }
-      return { protectedAccount, deletionReported };
+      return { restored: restored !== null, deletionReported };
     } finally {
       IDBFactory.prototype.open = original;
     }

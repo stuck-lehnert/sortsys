@@ -1477,7 +1477,12 @@ async fn standalone_startup_needs_only_duckdb_and_closes_old_plaintext_routes() 
         .await
         .unwrap();
     assert_eq!(response["result"]["data"]["json"], "pong", "{response}");
-    for path in ["users.list", "projects.list", "auth.login"] {
+    for path in [
+        "users.list",
+        "projects.list",
+        "auth.login",
+        "auth.opaque.mode",
+    ] {
         let request = if path == "auth.login" {
             client
                 .post(format!("http://{address}/{path}"))
@@ -1488,7 +1493,7 @@ async fn standalone_startup_needs_only_duckdb_and_closes_old_plaintext_routes() 
         let response: Value = request.send().await.unwrap().json().await.unwrap();
         assert_eq!(
             response["error"]["json"]["data"]["code"], "NOT_FOUND",
-            "The native runtime must never dispatch {path} to a plaintext procedure"
+            "The native runtime must not expose the retired procedure {path}"
         );
     }
 }

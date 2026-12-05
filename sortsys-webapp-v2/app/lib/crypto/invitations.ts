@@ -11,7 +11,6 @@ import {
   compilePolicy,
   createDomain,
   createInvitation,
-  DELIVERY_NOTES_ROLE,
   encodeInvitationFragment,
   frame,
   invitationApprovalFrame,
@@ -40,11 +39,7 @@ import {
 } from "./session";
 import { publishVerifiedPolicy, readVerifiedPolicy } from "./policy";
 import { personnelCollection, personnelDomain } from "../data/personnelData";
-import {
-  administratorContext as admin,
-  administratorPolicyContext,
-} from "./administration";
-import { ensureDeliveryProjectLabels } from "./deliveryLabelUpgrade";
+import { administratorContext as admin } from "./administration";
 import { readMemberPages } from "./memberDirectory";
 import { privateLlmCollection } from "../data/privateLlm";
 import { preferenceCollection } from "../data/preferenceData";
@@ -377,10 +372,6 @@ export async function approveMemberInvitation(
       signed,
       saved.link.secret,
     );
-  if (saved.access.roles?.includes(DELIVERY_NOTES_ROLE)) {
-    const access = await administratorPolicyContext(client, signal);
-    await ensureDeliveryProjectLabels(client, access, signal);
-  }
 
   context.live();
   const claimHash = await invitationClaimHash(claim, signed);

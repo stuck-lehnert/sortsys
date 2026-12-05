@@ -70,7 +70,6 @@ export { finishAccessChanges };
 import { canUseAssistant } from "../data/assistantArea";
 import { provisionMemberKeyAuthorities } from "./keyAuthorities";
 import { changeDelegatedAreaActions } from "./delegatedAccess";
-import { ensureDeliveryProjectLabels } from "./deliveryLabelUpgrade";
 import {
   editOrganizationRoles,
   memberOrganizationRoles,
@@ -748,15 +747,11 @@ export async function changeMemberAccess(
     ...Object.values(MASTER_DATA_AREAS).map((area) => area.domain),
     privateLlmCollection(user).domain,
   ];
-  let context = await administrator(client, signal, relevantDomains);
+  const context = await administrator(client, signal, relevantDomains);
   if (roles?.[DELIVERY_NOTES_ROLE]) {
     const owner = `user:${context.session.user.id}`;
     if (user === owner || !(await certifiedMember(client, user, context)))
       throw new InvalidProtectedData();
-
-    if (await ensureDeliveryProjectLabels(client, context, signal)) {
-      context = await administrator(client, signal);
-    }
   }
 
   const previous = compileManagedAccess(context.permissions, user);

@@ -224,18 +224,6 @@ struct LoginFinishOutput {
     vault: AccountVault,
 }
 
-#[derive(Deserialize, TS)]
-#[serde(deny_unknown_fields)]
-struct ModeInput {
-    tenant: String,
-    username: String,
-}
-
-#[derive(Serialize, TS)]
-struct ModeOutput {
-    opaque: bool,
-}
-
 #[derive(Serialize, TS)]
 struct VaultOutput {
     revision: String,
@@ -273,10 +261,6 @@ pub(crate) fn register_account_auth(
                 async move { update_vault(&service, &ctx, input).await }
             },
         )
-        .query("auth.opaque.mode", move |_, input: ModeInput| async move {
-            normalize(&input.tenant, &input.username)?;
-            Ok(ModeOutput { opaque: true })
-        })
         .mutation(
             "auth.opaque.enrollStart",
             move |ctx, input: EnrollmentStartInput| {
@@ -320,7 +304,6 @@ pub(super) fn register_contract(builder: ProcedureRegistryBuilder) -> ProcedureR
         .mutation_stub::<InvitationFinishInput, LoginFinishOutput>("auth.opaque.invitationFinish")
         .query_stub::<(), VaultOutput>("auth.opaque.vault")
         .mutation_stub::<VaultUpdateInput, Success>("auth.opaque.vaultUpdate")
-        .query_stub::<ModeInput, ModeOutput>("auth.opaque.mode")
         .mutation_stub::<EnrollmentStartInput, EnrollmentStartOutput>("auth.opaque.enrollStart")
         .mutation_stub::<EnrollmentFinishInput, Success>("auth.opaque.enrollFinish")
         .mutation_stub::<LoginStartInput, LoginStartOutput>("auth.opaque.loginStart")

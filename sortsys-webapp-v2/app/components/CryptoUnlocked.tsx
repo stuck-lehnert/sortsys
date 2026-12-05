@@ -9,6 +9,7 @@ import {
   cryptoSignInPending,
   listenCryptoSession,
   restoreCryptoSession,
+  signIn,
   unlockedAccount,
 } from "~/lib/crypto/session";
 import { uiText } from "~/lib/i18n";
@@ -193,7 +194,7 @@ export function CryptoUnlocked({ children }: { children: ReactNode }) {
       {error && <MyCallout color="red">{error}</MyCallout>}
       <MyForm
         onSubmit={async (context) => {
-          await client.login({
+          await signIn(client, {
             tenant: status.tenant,
             username: session.user.username,
             password: context.getValues().password,

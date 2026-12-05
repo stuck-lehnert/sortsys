@@ -1,7 +1,7 @@
 import { createClient, type Client } from "@sortsys/v2-client";
 import { browserApiEndpoint } from "./apiEndpoint";
 import { BUILD_REVISION } from "./buildInfo";
-import { lockCryptoSession, signIn } from "./crypto/session";
+import { lockCryptoSession } from "./crypto/session";
 import {
   technicalErrorReport,
   type TechnicalErrorContext,
@@ -18,7 +18,6 @@ const transport = createClient(API_ENDPOINT, "webapp", {
 // Public routes and the business facade share the same token and transport.
 export const authClient: Client = {
   ...transport,
-  login: (input) => signIn(transport, input),
   async logout() {
     try {
       await lockCryptoSession(true);

@@ -111,12 +111,6 @@ pub const FULL_CONTRACT: &[RawContractSpec] = &[
         output_ts: "{ success: true; }",
     },
     RawContractSpec {
-        path: "auth.login",
-        kind: ProcedureKind::Mutation,
-        input_ts: "{ tenant: string; username: string; password: string; }",
-        output_ts: "{ token: string; }",
-    },
-    RawContractSpec {
         path: "auth.logout",
         kind: ProcedureKind::Mutation,
         input_ts: "void",

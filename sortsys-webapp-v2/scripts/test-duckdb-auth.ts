@@ -58,6 +58,11 @@ if (mode === "prepare") {
         "/auth.login",
         "a clear-password fallback must never be called",
       );
+      assert.notEqual(
+        url.pathname,
+        "/auth.opaque.mode",
+        "sign-in must not negotiate an older authentication mode",
+      );
       calls.push(url.pathname);
       if (url.pathname === "/auth.opaque.loginFinish" && !replay) {
         replay = new Request(input, argumentsList[1]);
@@ -75,6 +80,10 @@ if (mode === "prepare") {
   };
   try {
     await signIn(first, credentials);
+    assert.deepEqual(calls.slice(0, 2), [
+      "/auth.opaque.loginStart",
+      "/auth.opaque.loginFinish",
+    ]);
     const left = await required(
       first.query("auth.sessionInfo", undefined, { strategy: "network-only" }),
     );
@@ -177,7 +186,6 @@ if (mode === "prepare") {
       second.query("auth.sessionInfo", undefined, { strategy: "network-only" }),
     );
     assert.equal(stillCurrent.user.id, left.user.id);
-    assert.ok(calls.includes("/auth.opaque.loginStart"));
     assert.ok(calls.includes("/auth.opaque.enrollFinish"));
     await writeFile(
       outputPath,

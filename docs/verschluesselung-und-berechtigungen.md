@@ -151,15 +151,11 @@ einrichten.
 Der Draft verwendet AES-256-GCM über Web Crypto für Datenblöcke und AES-KW für
 deren Datenschlüssel. HPKE schützt Schlüsselpakete mit ML-KEM-1024,
 HKDF-SHA-384 und AES-256-GCM. Identitäten, Freigaben und verschlüsselte
-Anwendungsdaten werden mit ML-DSA-87 signiert. Browser und API akzeptieren
-weder das frühere X25519-Paketformat noch klassische Anwendungssignaturen.
-Passwortanmeldung, WebAuthn und Transportverschlüsselung werden durch diese
-Änderung nicht auf Post-Quanten-Kryptografie umgestellt.
-
-Jede unveränderliche Blockversion erhält einen frischen Datenschlüssel;
-Nonces dürfen unter demselben Schlüssel nie wiederverwendet werden. Mandant,
-Objekt, Inhaltsbereich, Version und Schlüsselgeneration werden authentifiziert
-eingebunden.
+Anwendungsdaten werden mit ML-DSA-87 signiert. Jede unveränderliche Blockversion
+erhält einen frischen Datenschlüssel; Nonces dürfen unter demselben Schlüssel
+nie wiederverwendet werden. Mandant, Objekt, Inhaltsbereich, Version und
+Schlüsselgeneration werden authentifiziert eingebunden. Das allein macht
+Passwortanmeldung, WebAuthn und Transportverschlüsselung nicht postquantenfest.
 
 Nachrichtenformate und Größenlimits stehen im
 [gemeinsamen Framework](../sortsys-zerotrust/README.md). Dessen allgemeiner
@@ -171,21 +167,47 @@ kryptografische Prüfung ersetzen sie nicht. HPKE ist in
 [RFC 9180](https://www.rfc-editor.org/rfc/rfc9180.html) beschrieben, ML-DSA in
 [FIPS 204](https://doi.org/10.6028/NIST.FIPS.204).
 
+## Erststart und spätere Verfahrenswechsel
+
+Zero Trust startet mit genau einem unterstützten Kryptostand. Vorabstände des
+Drafts werden weder eingelesen noch umgeschrieben. Die
+[Übernahme der PostgreSQL-Sicherung](bestandsumstellung.md) importiert
+Fachdaten und Anhänge aus `master` in einen neuen Mandanten; sie übernimmt
+keine alten Anmeldeverfahren, Schlüssel oder Freigaben.
+
+Nach der ersten Auslieferung soll sich jedes Verfahren im laufenden Betrieb
+ablösen lassen. Nachrichten, Schlüsselpakete, Kontospeicher und Sicherungen
+brauchen dafür eindeutige Formatversionen. Die Version legt das Verfahren
+und seine Parameter fest und wird in die Signatur oder die authentifizierten
+Zusatzdaten einbezogen. Schlüsselgrößen und Kodierung sind Eigenschaften
+des Formats, keine Fachregeln. Eine fehlgeschlagene Prüfung darf keinen
+zweiten Versuch mit einem anderen Verfahren auslösen.
+
+Für einen späteren geplanten Wechsel müssen Browser und API das Zielformat
+prüfen können, bevor neue Daten damit geschrieben werden. Bestehende Daten
+können dann im Rahmen der vorhandenen Rechte schrittweise neu verpackt oder
+verschlüsselt werden. Ein freigegebener Mindeststand verhindert nach der
+Umstellung den Rückfall. Wann das alte Verfahren abgeschaltet werden kann,
+hängt auch von der Wiederherstellung ab: Eine noch benötigte Sicherung muss
+vorher ersetzt oder ausdrücklich für die befristete Wiederherstellung
+vorgehalten werden. Ist ein Verfahren bereits gebrochen, kann dessen Signatur
+allein den Wechsel nicht autorisieren. Diese Regeln sind Vorgaben für spätere
+Auslieferungen, keine parallelen Lese- oder Schreibpfade für den Draft.
+
 ## Anmeldung, Geräte und Wiederherstellung
 
 Der Draft verwendet [OPAQUE](https://www.rfc-editor.org/rfc/rfc9807.html) für
 die Passwortanmeldung. Der Browser schützt einen zufälligen Kontoschlüssel mit
 dem lokalen Export-Schlüssel von OPAQUE. Der Kontoschlüssel schützt die privaten
 Identitäts- und Wiederherstellungsdaten. Die API erhält weder das Passwort noch
-den Export-Schlüssel. MFA, gemeinsame Versuchslimits und Sitzungswiderruf
-gelten weiterhin. Die eingesetzte OPAQUE-Suite mit Ristretto255 ist nicht
+den Export-Schlüssel, auch nicht bei Registrierung, Passwortänderung oder
+Wiederherstellung. MFA, gemeinsame Versuchslimits und Sitzungswiderruf gelten
+weiterhin. Die eingesetzte OPAQUE-Suite mit Ristretto255 ist nicht
 postquantenfest. Auch ein kompromittierter Authentifizierungsserver kann
 weiterhin Passwortangriffe ermöglichen.
 
-Auch bei Registrierung, Passwortänderung und Wiederherstellung darf das Passwort
-nicht an die API übermittelt werden. Ein Bcrypt-Hash aus dem PostgreSQL-Import
-lässt sich nicht in einen OPAQUE-Eintrag umwandeln; das Passwort muss neu
-eingerichtet werden.
+Ein Bcrypt-Hash aus PostgreSQL lässt sich nicht in einen OPAQUE-Eintrag
+umwandeln. Ein Passwort für Zero Trust muss neu eingerichtet werden.
 
 Ein neues Gerät öffnet nach OPAQUE-Anmeldung und den geltenden MFA-Prüfungen den
 verschlüsselten Kontospeicher. Mit der dort bestätigten Benutzeridentität wird

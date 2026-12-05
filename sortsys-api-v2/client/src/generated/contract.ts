@@ -309,7 +309,6 @@ export type QueryInputs = {
   "admin.users.list": { tenant: string; search?: undefined | null | string; includeArchived?: undefined | false | true; };
   "auth.check": void;
   "auth.opaque.invitation": { tenant: string, id: string, };
-  "auth.opaque.mode": { tenant: string, username: string, };
   "auth.opaque.vault": void;
   "auth.passkeys.list": void;
   "auth.sessionInfo": void;
@@ -469,7 +468,6 @@ export type QueryOutputs = {
   "admin.users.list": { id: string; username: string; firstName: string; lastName: null | string; email: null | string; deactivatedAt: null | Date; archivedAt: null | Date; isAdmin: boolean; }[];
   "auth.check": { success: true; };
   "auth.opaque.invitation": { invitation: Invitation, history: TrustHistory, enrolled: boolean, };
-  "auth.opaque.mode": { opaque: boolean, };
   "auth.opaque.vault": { revision: string, vault: AccountVault, };
   "auth.passkeys.list": Array<{ credentialId: string, identityProof: string, id: Id, label: string, createdAt: Date, lastUsedAt: Date | null, opensData: boolean, }>;
   "auth.sessionInfo": { user: { id: string; username: string; locale: "de" | "en"; }; session: { id: string; inetAddr: null | string; userAgent: null | string; createdAt: Date; expiresAt: Date; }; roles: (":admin" | ":llm" | "view:users" | "manage:users" | "delete:users" | "view:projects" | "manage:projects" | "delete:projects" | "view:projectDeployments" | "manage:projectDeployments" | "delete:projectDeployments" | "view:userVacations" | "manage:userVacations" | "delete:userVacations" | "view:tools" | "manage:tools" | "delete:tools" | "view:toolTrackings" | "manage:toolTrackings" | "delete:toolTrackings" | "view:toolInventories" | "manage:toolInventories" | "delete:toolInventories" | "view:products" | "manage:products" | "delete:products" | "view:deliveryNotes" | "manage:deliveryNotes" | "delete:deliveryNotes" | "view:productVendors" | "manage:productVendors" | "delete:productVendors" | "view:productPriceRecords" | "manage:productPriceRecords" | "delete:productPriceRecords" | "view:customers" | "manage:customers" | "delete:customers" | "view:contacts" | "manage:contacts" | "delete:contacts" | "view:dailyProjectReports" | "manage:dailyProjectReports" | "delete:dailyProjectReports" | "view:regieReports" | "manage:regieReports" | "delete:regieReports" | "view:clientScripts" | "manage:clientScripts" | "delete:clientScripts")[]; tenant: { companyName: null | string; objectStorageEnabled: boolean; }; };
@@ -634,7 +632,6 @@ export type MutationInputs = {
   "admin.users.create": { tenant: string; username: string; firstName: string; lastName?: undefined | null | string; email?: undefined | null | string; phone?: undefined | null | string; salutation?: undefined | null | string; contractType?: undefined | null | "internal" | "external" | "subcontractor"; password?: undefined | null | string; };
   "admin.users.resetPassword": { tenant: string; userId: string; password?: undefined | null | string; };
   "admin.users.setAdmin": { tenant: string; userId: string; admin: boolean; };
-  "auth.login": { tenant: string; username: string; password: string; };
   "auth.logout": void;
   "auth.opaque.enrollFinish": { exchange: string, registrationRecord: string, vault: AccountVault, previousIdentityProof: string | null, replacement?: IdentityReplacement, };
   "auth.opaque.enrollStart": { registrationRequest: string, };
@@ -852,7 +849,6 @@ export type MutationOutputs = {
   "admin.users.create": { userId: string; password: string; };
   "admin.users.resetPassword": { password: string; };
   "admin.users.setAdmin": { success: true; };
-  "auth.login": { token: string; };
   "auth.logout": { success: true; };
   "auth.opaque.enrollFinish": { success: true, };
   "auth.opaque.enrollStart": { subject: string, exchange: string, registrationResponse: string, tenant: string, username: string, };
@@ -1065,7 +1061,6 @@ const queryProcedures = new Set<string>([
   "admin.users.list",
   "auth.check",
   "auth.opaque.invitation",
-  "auth.opaque.mode",
   "auth.opaque.vault",
   "auth.passkeys.list",
   "auth.sessionInfo",
@@ -1230,7 +1225,6 @@ const mutationProcedures = new Set<string>([
   "admin.users.create",
   "admin.users.resetPassword",
   "admin.users.setAdmin",
-  "auth.login",
   "auth.logout",
   "auth.opaque.enrollFinish",
   "auth.opaque.enrollStart",

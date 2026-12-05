@@ -3926,10 +3926,6 @@ test("encrypted device keys survive refresh, reject tampering and are erased on 
       await page.evaluate(() => window.cryptoFixture.restore()),
       null,
     );
-    assert.equal(
-      await page.evaluate(() => window.cryptoFixture.protectedAccount()),
-      true,
-    );
     await page.evaluate(() => window.cryptoFixture.remember());
     await page.evaluate(() => window.cryptoFixture.forget());
     assert.equal(
@@ -3940,13 +3936,9 @@ test("encrypted device keys survive refresh, reject tampering and are erased on 
       await page.evaluate(() => window.cryptoFixture.restore()),
       null,
     );
-    assert.equal(
-      await page.evaluate(() => window.cryptoFixture.protectedAccount()),
-      true,
-    );
     assert.deepEqual(
       await page.evaluate(() => window.cryptoFixture.storageFailure()),
-      { protectedAccount: true, deletionReported: true },
+      { restored: false, deletionReported: true },
     );
     assert.deepEqual(external, []);
   } finally {

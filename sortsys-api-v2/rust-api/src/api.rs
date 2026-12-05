@@ -134,4 +134,13 @@ mod tests {
         assert!(contract.contains("\"admin.storage.snapshots.create\""));
         assert!(!contract.contains("\"admin.databases."));
     }
+
+    #[test]
+    fn client_contract_exposes_opaque_sign_in_without_mode_negotiation() {
+        let contract = super::contract_registry().typescript_contract();
+        assert!(contract.contains("\"auth.opaque.loginStart\""));
+        assert!(contract.contains("\"auth.opaque.loginFinish\""));
+        assert!(!contract.contains("\"auth.opaque.mode\""));
+        assert!(!contract.contains("\"auth.login\""));
+    }
 }

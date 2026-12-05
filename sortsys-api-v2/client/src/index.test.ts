@@ -209,7 +209,6 @@ test("an excluded path cannot fall back to a response cached by an earlier clien
 });
 
 for (const path of [
-  "auth.login",
   "auth.passkeys.login",
   "auth.opaque.loginFinish",
   "auth.logout",
@@ -333,8 +332,8 @@ test("a login cancelled while queued is never sent and leaves its peer intact", 
   );
   const controller = new AbortController();
   const login = client.mutate(
-    "auth.login",
-    { tenant: "test", username: "owner", password: "synthetic" },
+    "auth.opaque.loginFinish",
+    { exchange: "test-exchange", finishLoginRequest: "test-proof" },
     { signal: controller.signal },
   );
   controller.abort();
@@ -363,8 +362,8 @@ test("cancelled login results cannot replace auth state or cancel a peer in the 
   });
   const controller = new AbortController();
   const login = client.mutate(
-    "auth.login",
-    { tenant: "test", username: "owner", password: "synthetic" },
+    "auth.opaque.loginFinish",
+    { exchange: "test-exchange", finishLoginRequest: "test-proof" },
     { signal: controller.signal },
   );
   const peer = client.mutateDynamic("test.peer", {});
@@ -910,79 +909,64 @@ test("stream queries accept bigint input in cache keys and on the wire", async (
   expect(wireInput).toEqual({ query: "Brandschutz", limit: 50n });
 });
 
-for (const method of ["password", "opaque"] as const) {
-  test(`${method} login isolates pending anonymous queries and authenticates sessionInfo`, async () => {
-    let finishAnonymousRequest: (() => void) | undefined;
-    const requests: Array<{ path: string; authorization: string | null }> = [];
+test("OPAQUE login isolates pending anonymous queries and authenticates sessionInfo", async () => {
+  let finishAnonymousRequest: (() => void) | undefined;
+  const requests: Array<{ path: string; authorization: string | null }> = [];
 
-    const fetch = async (input: string | URL | Request, init?: RequestInit) => {
-      const url = new URL(String(input));
-      const authorization = new Headers(init?.headers).get("authorization");
-      requests.push({ path: url.pathname, authorization });
+  const fetch = async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(String(input));
+    const authorization = new Headers(init?.headers).get("authorization");
+    requests.push({ path: url.pathname, authorization });
 
-      if (
-        url.pathname ===
-        (method === "password" ? "/auth.login" : "/auth.opaque.loginFinish")
-      ) {
-        return success({ token: "new-session-token" });
-      }
-
-      if (url.pathname === "/auth.sessionInfo" && authorization) {
-        return success({ user: { id: "user-1" }, roles: [] });
-      }
-
-      await new Promise<void>((resolve) => {
-        finishAnonymousRequest = resolve;
-      });
-      return unauthorized("auth.sessionInfo");
-    };
-
-    const client = createClient("https://api.example.test", "test", {
-      fetch: fetch as typeof globalThis.fetch,
-    });
-
-    const anonymousRequest = client.query("auth.sessionInfo", undefined, {
-      strategy: "network-only",
-    });
-    await Promise.resolve();
-    await Promise.resolve();
-
-    if (method === "password")
-      await client.login({
-        username: "john.doe",
-        tenant: "test",
-        password: "123456",
-      });
-    else {
-      const [, error] = await client.mutate("auth.opaque.loginFinish", {
-        exchange: "test-exchange",
-        finishLoginRequest: "test-proof",
-      });
-      expect(error).toBeNull();
+    if (url.pathname === "/auth.opaque.loginFinish") {
+      return success({ token: "new-session-token" });
     }
 
-    const [sessionInfo, sessionError] = await client.query(
-      "auth.sessionInfo",
-      undefined,
-      {
-        strategy: "network-only",
-      },
-    );
+    if (url.pathname === "/auth.sessionInfo" && authorization) {
+      return success({ user: { id: "user-1" }, roles: [] });
+    }
 
-    expect(sessionError).toBeNull();
-    expect(sessionInfo?.user.id).toBe("user-1");
-    expect(requests.at(-1)).toEqual({
-      path: "/auth.sessionInfo",
-      authorization: "Bearer new-session-token",
+    await new Promise<void>((resolve) => {
+      finishAnonymousRequest = resolve;
     });
+    return unauthorized("auth.sessionInfo");
+  };
 
-    finishAnonymousRequest?.();
-    await anonymousRequest;
-    await Promise.resolve();
-
-    expect(client.loggedIn()).toBe(true);
+  const client = createClient("https://api.example.test", "test", {
+    fetch: fetch as typeof globalThis.fetch,
   });
-}
+
+  const anonymousRequest = client.query("auth.sessionInfo", undefined, {
+    strategy: "network-only",
+  });
+  await Promise.resolve();
+  await Promise.resolve();
+
+  const [, error] = await client.mutate("auth.opaque.loginFinish", {
+    exchange: "test-exchange",
+    finishLoginRequest: "test-proof",
+  });
+  expect(error).toBeNull();
+
+  const [sessionInfo, sessionError] = await client.query(
+    "auth.sessionInfo",
+    undefined,
+    { strategy: "network-only" },
+  );
+
+  expect(sessionError).toBeNull();
+  expect(sessionInfo?.user.id).toBe("user-1");
+  expect(requests.at(-1)).toEqual({
+    path: "/auth.sessionInfo",
+    authorization: "Bearer new-session-token",
+  });
+
+  finishAnonymousRequest?.();
+  await anonymousRequest;
+  await Promise.resolve();
+
+  expect(client.loggedIn()).toBe(true);
+});
 
 test("realms keep cache entries separate in a shared cache", async () => {
   const { cache, values } = memoryCache();

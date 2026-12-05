@@ -144,7 +144,6 @@ const AUTH_QUERIES = new Set([
   "llm.admin.usage",
   "auth.check",
   "auth.sessionInfo",
-  "auth.opaque.mode",
   "auth.opaque.invitation",
   "auth.opaque.vault",
   "auth.passkeys.list",

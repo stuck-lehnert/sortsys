@@ -11,20 +11,13 @@ type StoredDevice = {
   nonce: Uint8Array<ArrayBuffer>;
   ciphertext: ArrayBuffer;
 };
-const DATABASE = "sortsys-device-vault-v1";
+const DATABASE = "sortsys-pq-device-vault";
 
 function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DATABASE, 2);
+    const request = indexedDB.open(DATABASE, 1);
     request.onupgradeneeded = () => {
-      if (!request.result.objectStoreNames.contains("accounts")) {
-        request.result.createObjectStore("accounts", { keyPath: "id" });
-      }
-      if (!request.result.objectStoreNames.contains("protected-accounts")) {
-        request.result.createObjectStore("protected-accounts", {
-          keyPath: "id",
-        });
-      }
+      request.result.createObjectStore("accounts", { keyPath: "id" });
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () =>
@@ -63,46 +56,6 @@ async function get(
   }
 }
 
-export async function hasDeviceVault(
-  tenant: string,
-  subject: string,
-): Promise<boolean> {
-  try {
-    return Boolean(await get(tenant, subject));
-  } catch {
-    return false;
-  }
-}
-
-/** This public marker survives logout. Removing private cached keys must never
- * make a protected account eligible for automatic plaintext legacy sign-in. */
-export async function hasProtectedAccount(
-  tenant: string,
-  subject: string,
-): Promise<boolean> {
-  let db: IDBDatabase | undefined;
-  try {
-    db = await open();
-    return await new Promise((resolve, reject) => {
-      const tx = db!.transaction(
-        ["accounts", "protected-accounts"],
-        "readonly",
-      );
-      const first = tx.objectStore("accounts").get(id(tenant, subject));
-      const second = tx
-        .objectStore("protected-accounts")
-        .get(id(tenant, subject));
-      tx.oncomplete = () => resolve(Boolean(first.result || second.result));
-      tx.onabort = () => reject(new Error());
-    });
-  } catch {
-    return true;
-  } finally {
-    // Storage failure cannot authorize a downgrade.
-    db?.close();
-  }
-}
-
 export async function rememberDeviceVault(
   dataKey: CryptoKey,
   input: AccountVault,
@@ -129,10 +82,7 @@ export async function rememberDeviceVault(
     const db = await open();
     try {
       await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(
-          ["accounts", "protected-accounts"],
-          "readwrite",
-        );
+        const tx = db.transaction("accounts", "readwrite");
         tx.objectStore("accounts").put({
           id: id(vault.tenant, vault.subject),
           tenant: vault.tenant,
@@ -142,9 +92,6 @@ export async function rememberDeviceVault(
           nonce,
           ciphertext,
         } satisfies StoredDevice);
-        tx.objectStore("protected-accounts").put({
-          id: id(vault.tenant, vault.subject),
-        });
         tx.oncomplete = () => resolve();
         tx.onabort = () => reject(new Error());
       });
@@ -154,7 +101,7 @@ export async function rememberDeviceVault(
     return true;
   } catch {
     // Private browsing may deny storage. The current session still works;
-    // the next page load requires the password instead of plaintext fallback.
+    // the next page load requires unlocking the account again.
     return false;
   } finally {
     raw?.fill(0);
