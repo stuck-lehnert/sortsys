@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::Arc};
 use ts_rs::TS;
 
+const CHECKPOINT_FORMAT: &str = "sortsys-live-checkpoint-v5";
+
 #[derive(Clone, Deserialize, Serialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct LiveCheckpoint {
@@ -48,6 +50,10 @@ fn checked_id(value: &str) -> RpcResult<()> {
 }
 impl LiveCheckpoint {
     fn frame(&self) -> RpcResult<Vec<u8>> {
+        if self.format != CHECKPOINT_FORMAT {
+            return Err(invalid());
+        }
+
         identifier(&self.tenant)?;
         identifier(&self.author)?;
         let owner = self
@@ -70,6 +76,10 @@ impl LiveCheckpoint {
         revision(&self.generation)?;
         revision(&self.policy_version)?;
         sized::<32>(&self.target)?;
+        if let Some(content) = &self.content {
+            sized::<32>(content)?;
+        }
+
         let mut fields: Vec<&str> = vec![
             &self.tenant,
             &self.scope,
@@ -81,34 +91,19 @@ impl LiveCheckpoint {
             &self.generation,
             &self.policy_version,
             &self.author,
+            self.content.as_deref().unwrap_or(""),
         ];
-        let part_key_count = self.replay.as_ref().map(|part| part.keys.len().to_string());
-        let protocol = match (self.format.as_str(), self.content.as_deref(), &self.replay) {
-            ("sortsys-live-checkpoint-v2", None, None) => "sortsys/live-checkpoint/v2",
-            ("sortsys-live-checkpoint-v3", Some(content), None) => {
-                sized::<32>(content)?;
-                fields.push(content);
-                "sortsys/live-checkpoint/v3"
+        let part_key_count;
+        if let Some(part) = &self.replay {
+            if part.facet != self.facet || self.sequence == "0" || self.covered != self.sequence {
+                return Err(invalid());
             }
-            ("sortsys-live-checkpoint-v4", content, Some(part)) => {
-                if part.facet != self.facet || self.sequence == "0" || self.covered != self.sequence
-                {
-                    return Err(invalid());
-                }
-                if let Some(content) = content {
-                    sized::<32>(content)?;
-                }
-                fields.push(content.unwrap_or(""));
-                fields.extend(part.fields(
-                    &self.scope,
-                    &self.document,
-                    part_key_count.as_deref().ok_or_else(invalid)?,
-                )?);
-                "sortsys/live-checkpoint/v4"
-            }
-            _ => return Err(invalid()),
-        };
-        Ok(frame(protocol, &fields))
+
+            part_key_count = part.keys.len().to_string();
+            fields.extend(part.fields(&self.scope, &self.document, &part_key_count)?);
+        }
+
+        Ok(frame("sortsys/live-checkpoint/v5", &fields))
     }
 }
 
@@ -237,7 +232,9 @@ mod tests {
         .unwrap();
         let checkpoint: LiveCheckpoint =
             serde_json::from_value(fixture["checkpoint"].clone()).unwrap();
-        let key = sortsys_zerotrust::crypto::signing_public_key(fixture["publicKey"].as_str().unwrap()).unwrap();
+        let key =
+            sortsys_zerotrust::crypto::signing_public_key(fixture["publicKey"].as_str().unwrap())
+                .unwrap();
         assert_eq!(encode(&checkpoint.frame().unwrap()), fixture["frame"]);
         verify(&key, &checkpoint.signature, &checkpoint.frame().unwrap()).unwrap();
         let mut other_channel = checkpoint.clone();
@@ -250,6 +247,12 @@ mod tests {
             )
             .is_err()
         );
+
+        for version in [2, 3, 4] {
+            let mut obsolete = checkpoint.clone();
+            obsolete.format = format!("sortsys-live-checkpoint-v{version}");
+            assert!(obsolete.frame().is_err());
+        }
     }
 
     #[test]
@@ -261,13 +264,19 @@ mod tests {
         let vector = &fixture["replayVector"];
         let mut checkpoint: LiveCheckpoint =
             serde_json::from_value(vector["checkpoint"].clone()).unwrap();
-        let key = sortsys_zerotrust::crypto::signing_public_key(vector["publicKey"].as_str().unwrap()).unwrap();
+        let key =
+            sortsys_zerotrust::crypto::signing_public_key(vector["publicKey"].as_str().unwrap())
+                .unwrap();
         assert_eq!(encode(&checkpoint.frame().unwrap()), vector["frame"]);
         verify(&key, &checkpoint.signature, &checkpoint.frame().unwrap()).unwrap();
 
         let mut modified = checkpoint.clone();
         modified.replay.as_mut().unwrap().keys[0].generation = "7".into();
         assert!(verify(&key, &modified.signature, &modified.frame().unwrap()).is_err());
+
+        modified.replay = None;
+        assert!(verify(&key, &modified.signature, &modified.frame().unwrap()).is_err());
+
         checkpoint.covered = "1".into();
         assert!(checkpoint.frame().is_err());
     }

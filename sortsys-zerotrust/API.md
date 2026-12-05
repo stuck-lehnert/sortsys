@@ -464,7 +464,7 @@ getrennte Anmeldemetadaten und ist kein Feld des `AccountVault`.
 den Kontotresor für diese Kennung. Zum Öffnen müssen Mandant und Kennung erneut
 angegeben werden. Auch der lokale Gerätespeicher sucht über `tenant` und
 `subject`; ein geänderter Anmeldename erfordert deshalb keine neue lokale
-Schlüsselkopie. Die Formate `sortsys-account-v2` und
+Schlüsselkopie. Die Formate `sortsys-account-v3` und
 `sortsys-passkey-vault-v3` binden diese Felder kryptografisch. Beim Passkey
 bindet die Schlüsselableitung einen Hash des vollständig gerahmten Kontexts,
 damit auch die größeren öffentlichen ML-KEM-Schlüssel hineinpassen.

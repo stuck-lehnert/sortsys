@@ -16,11 +16,10 @@ import {
 } from "./documents";
 import { documentChannel, type DocumentChannel } from "./documentChannels";
 
+const CHECKPOINT_FORMAT = "sortsys-live-checkpoint-v5";
+
 export type LiveCheckpoint = {
-  format:
-    | "sortsys-live-checkpoint-v2"
-    | "sortsys-live-checkpoint-v3"
-    | "sortsys-live-checkpoint-v4";
+  format: typeof CHECKPOINT_FORMAT;
   tenant: string;
   scope: string;
   document: string;
@@ -35,13 +34,6 @@ export type LiveCheckpoint = {
   replay?: DocumentPart;
   signature: string;
 };
-
-function checkpointFormat(replay: unknown, content: unknown) {
-  if (replay !== undefined) return "sortsys-live-checkpoint-v4";
-  return content === undefined
-    ? "sortsys-live-checkpoint-v2"
-    : "sortsys-live-checkpoint-v3";
-}
 
 export function liveSequence(value: unknown): asserts value is string {
   if (value !== "0") {
@@ -92,14 +84,16 @@ export function liveCheckpoint(input: unknown): LiveCheckpoint {
     fields.push("replay");
   }
   const value = record(input, fields);
+
+  if (value.format !== CHECKPOINT_FORMAT) {
+    throw new InvalidProtectedData();
+  }
+
   if (value.content !== undefined) {
     if (typeof value.content !== "string") throw new InvalidProtectedData();
     sized(value.content, 32);
   }
-  const format = checkpointFormat(value.replay, value.content);
-  if (value.format !== format) {
-    throw new InvalidProtectedData();
-  }
+
   identifier(value.tenant);
   identifier(value.author);
   documentChannel({
@@ -155,24 +149,23 @@ export function liveCheckpointFrame(
     value.generation,
     value.policyVersion,
     value.author,
+    value.content ?? "",
   ];
   if (value.replay !== undefined) {
-    fields.push(value.content ?? "", ...documentPartFields(value.replay));
-    return frame("sortsys/live-checkpoint/v4", fields);
+    fields.push(...documentPartFields(value.replay));
   }
-  if (value.content !== undefined) {
-    fields.push(value.content);
-    return frame("sortsys/live-checkpoint/v3", fields);
-  }
-  return frame("sortsys/live-checkpoint/v2", fields);
+  return frame("sortsys/live-checkpoint/v5", fields);
 }
 
 export async function signLiveCheckpoint(
   input: Omit<LiveCheckpoint, "format" | "signature">,
   key: SigningPrivateKey,
 ): Promise<LiveCheckpoint> {
-  const format = checkpointFormat(input.replay, input.content);
-  const value: Omit<LiveCheckpoint, "signature"> = { ...input, format };
+  const value: Omit<LiveCheckpoint, "signature"> = {
+    ...input,
+    format: CHECKPOINT_FORMAT,
+  };
+
   return liveCheckpoint({
     ...value,
     signature: await sign(key, liveCheckpointFrame(value)),

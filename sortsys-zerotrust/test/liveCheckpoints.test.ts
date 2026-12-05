@@ -105,6 +105,13 @@ test("checkpoint parsing rejects ambiguous positions, unsupported fields and imp
   }
 });
 
+test("pre-release checkpoint formats are not accepted", () => {
+  for (const version of [2, 3, 4]) {
+    const format = `sortsys-live-checkpoint-v${version}`;
+    expect(() => liveCheckpoint({ ...native.checkpoint, format })).toThrow();
+  }
+});
+
 test("an empty room can confirm its native target without inventing a text edit", async () => {
   const { signer, room, checkpoint } = await signedCheckpoint();
   const empty = await signLiveCheckpoint(
@@ -176,7 +183,7 @@ test("a replay manifest is bound to a fully covered native cursor and the exact 
   expect(base64(liveCheckpointFrame(verified))).toBe(frame);
   const invalid = [
     { covered: "1" },
-    { format: "sortsys-live-checkpoint-v3" },
+    { replay: undefined },
     { replay: { ...checkpoint.replay, facet: "offer-prices" } },
     { replay: { ...checkpoint.replay, hash: await digest(bytes("new hash")) } },
     { replay: { ...checkpoint.replay, keys: [{ facet: "scope", generation: "5" }] } },
