@@ -90,16 +90,22 @@ export async function readAssistantAccess(
 export type AssistantAccess = Awaited<ReturnType<typeof readAssistantAccess>>;
 export type AssistantAccessReader = (signal: AbortSignal) => Promise<AssistantAccess>;
 
-/** Read against one set of verified grants. Never forward an answer assembled
- * under an access snapshot that changed before the read completed. */
+/** Forward an answer only while both the original unlock and the verified
+ * grants are still current. */
 export async function readForAssistant<T>(
   currentAccess: AssistantAccessReader,
   signal: AbortSignal,
   read: (access: AssistantAccess) => Promise<T>,
 ): Promise<T> {
   const access = await currentAccess(signal);
+  access.live();
+
   const value = await read(access);
+  access.live();
+
   const latest = await currentAccess(signal);
+  access.live();
   if (access.snapshot !== latest.snapshot) throw new InvalidProtectedData();
+
   return value;
 }

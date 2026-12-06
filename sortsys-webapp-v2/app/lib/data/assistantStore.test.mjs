@@ -1,8 +1,12 @@
 import { afterEach, expect, test } from "bun:test";
 import { signPolicy } from "@sortsys/zerotrust/sortsys";
-import { lockCryptoSession } from "../crypto/session";
+import {
+  acceptVaultWithKey,
+  lockCryptoSession,
+  unlockedAccount,
+} from "../crypto/session";
 import { privateLlmCollection } from "./assistantArea";
-import { readAssistantAccess } from "./assistantStore";
+import { readAssistantAccess, readForAssistant } from "./assistantStore";
 import { createBusinessClient } from "./businessClient";
 import { createProtectedChats } from "./chats";
 import {
@@ -21,6 +25,41 @@ import { accessSnapshotFixture } from "./testing/accessSnapshot.mjs";
 afterEach(() => lockCryptoSession());
 const signal = () => new AbortController().signal;
 const area = privateLlmCollection("user:1");
+
+test("an assistant answer belongs to its original unlock even if the grants are unchanged", async () => {
+  const { client } = await protectedTenant([area]);
+  const account = unlockedAccount();
+  const cancellation = signal();
+  const access = (signal) => readAssistantAccess(client, signal);
+  const answer = "Freigegebene Antwort";
+  const read = async () => answer;
+
+  expect(await readForAssistant(access, cancellation, read)).toBe(answer);
+
+  let initial;
+  let reopened;
+  const accessAfterUnlock = async (signal) => {
+    if (!initial) {
+      initial = await access(signal);
+      return initial;
+    }
+
+    await acceptVaultWithKey(
+      account.dataKey,
+      account.vault,
+      account.username,
+      false,
+    );
+    reopened = await access(signal);
+    return reopened;
+  };
+
+  await expect(
+    readForAssistant(accessAfterUnlock, cancellation, read),
+  ).rejects.toThrow();
+  expect(reopened.snapshot).toBe(initial.snapshot);
+  expect(reopened.account).not.toBe(initial.account);
+});
 
 test("project chat reads require the current signed module grants and exclude attached photos", async () => {
   const permitted = [
@@ -274,6 +313,94 @@ test("catalogue denial prevents import preparation but does not revoke the perso
   expect((await readAssistantAccess(fixture.client, signal())).subject).toBe(
     "user:1",
   );
+});
+
+test("document import drops a pending catalogue answer after the signed read grant is revoked", async () => {
+  const fixture = await protectedTenant([area, PRODUCT_COLLECTION]);
+  const [initialPolicy] = await fixture.client.query("zerotrust.policy.get");
+  const { signature, ...previous } = initialPolicy;
+  const revokedPolicy = await signPolicy(
+    {
+      ...previous,
+      version: (BigInt(previous.version) + 1n).toString(),
+      rules: previous.rules.filter(
+        ({ scope, facet }) =>
+          scope !== PRODUCT_COLLECTION.scope ||
+          facet !== PRODUCT_COLLECTION.facet,
+      ),
+    },
+    fixture.authorityKey.privateKey,
+  );
+  const product = {
+    id: "sample-product",
+    customId: 4711,
+    name: "Ansetzbinder",
+    brand: null,
+    description: null,
+    regieReportName: null,
+    baseUnit: "kg",
+    otherUnits: { Sack: 30 },
+  };
+
+  let policy = initialPolicy;
+  let reads = 0;
+  const client = {
+    ...fixture.client,
+    async query(path, input, options) {
+      if (path === "zerotrust.policy.get") return [policy, null];
+      if (path === "zerotrust.access.snapshot" && !input?.pages)
+        return accessSnapshotFixture(client, input);
+
+      if (path === "products.list") {
+        reads += 1;
+        if (reads === 2) policy = revokedPolicy;
+        return [[product], null];
+      }
+
+      return fixture.client.query(path, input, options);
+    },
+  };
+
+  const document = new File(["Musterlieferschein"], "Lieferschein.txt");
+  await expect(
+    readSelectedDocuments(client, "", [document], signal(), () => {}, {
+      async prepare(files) {
+        return {
+          kind: "document_import",
+          files: [],
+          fileNames: files.map((file) => file.name),
+          text: "Musterlieferschein",
+        };
+      },
+      async live(_client, _endpoint, _request, tools, cancellation) {
+        expect(tools.queries).toEqual(["products.list"]);
+        expect(tools.mutations).toEqual([]);
+
+        const search = () =>
+          tools.execute(
+            "sortsys_search_products",
+            { query: "Ansetzbinder" },
+            cancellation,
+          );
+        const first = await search();
+        expect(first.records).toMatchObject([
+          { id: product.id, name: product.name },
+        ]);
+
+        await expect(search()).rejects.toThrow();
+        expect(reads).toBe(2);
+
+        await expect(search()).rejects.toThrow();
+        expect(reads).toBe(2);
+
+        throw new Error("Document import tool fixture completed");
+      },
+    }),
+  ).rejects.toThrow("Document import tool fixture completed");
+
+  expect(await importHistory(client, signal())).toMatchObject([
+    { state: "failed", fileNames: [document.name] },
+  ]);
 });
 
 test("an aborted assistant operation cannot open a personal collection", async () => {

@@ -6,7 +6,7 @@ import { uiText } from "../i18n";
 import { openPrivateLlm, newAssistantId, assistantId } from "./privateLlm";
 import { required } from "./protectedObjects";
 import { createProductMatcher, PRODUCT_COLLECTION } from "./products";
-import { readAssistantAccess } from "./assistantStore";
+import { readAssistantAccess, readForAssistant } from "./assistantStore";
 import {
   normalizeScanResult,
   parseRawScan,
@@ -142,36 +142,55 @@ export async function readSelectedDocuments(
     live?: typeof runLiveLlm;
   } = {},
 ): Promise<string> {
-  const access = await readAssistantAccess(client, signal, [
-    PRODUCT_COLLECTION.domain,
-  ]);
-  if (!access.allows(PRODUCT_COLLECTION.scope, "master-data", "read"))
-    throw new InvalidProtectedData();
-  signal.throwIfAborted();
+  async function catalogueAccess(cancellation: AbortSignal) {
+    const access = await readAssistantAccess(client, cancellation, [
+      PRODUCT_COLLECTION.domain,
+    ]);
+    if (!access.canRead(PRODUCT_COLLECTION)) throw new InvalidProtectedData();
+    return access;
+  }
+
+  const { live } = await catalogueAccess(signal);
   const admitted = await openPrivateLlm(client, signal);
   admitted.close();
-  const id = newAssistantId(),
-    createdAt = new Date().toISOString();
+  live();
+
+  function readCatalogue(cancellation: AbortSignal) {
+    return readForAssistant(
+      async (toolSignal) => {
+        live();
+        const access = await catalogueAccess(toolSignal);
+        live();
+        return access;
+      },
+      cancellation,
+      () =>
+        required(client.query("products.list", {}, { strategy: "network-only" })),
+    );
+  }
+
+  const id = newAssistantId();
+  const createdAt = new Date().toISOString();
+
   const persist = async (value: ScanEntry) => {
     // A long model request must not retain an obsolete policy or area key.
+    live();
     const current = await openPrivateLlm(client, signal);
     try {
+      live();
       await current.save("scan", id, value);
     } finally {
       current.close();
     }
   };
+
   try {
     progress(uiText("Dateien werden vorbereitet …", "Preparing files…"));
     const request = await (options.prepare ?? prepareImportFiles)(
       files,
       signal,
     );
-    signal.throwIfAborted();
-    const catalogue = await required(
-      client.query("products.list", {}, { strategy: "network-only" }),
-    );
-    signal.throwIfAborted();
+    live();
     progress(
       uiText(
         "Dokumente werden gelesen und Produkte zugeordnet …",
@@ -186,15 +205,18 @@ export async function readSelectedDocuments(
         queries: ["products.list"],
         mutations: [],
         execute: async (name, input, cancellation) => {
-          cancellation.throwIfAborted();
           if (name !== "sortsys_search_products")
             throw new InvalidProtectedData();
+
+          const catalogue = await readCatalogue(cancellation);
+          live();
+          cancellation.throwIfAborted();
           return scanProductSearch(catalogue, input);
         },
       },
       signal,
     );
-    signal.throwIfAborted();
+    live();
     progress(
       uiText(
         "Ergebnis wird geprüft und gespeichert …",
@@ -202,11 +224,8 @@ export async function readSelectedDocuments(
       ),
     );
     await client.invalidate("products.list");
-    signal.throwIfAborted();
-    const currentCatalogue = await required(
-      client.query("products.list", {}, { strategy: "network-only" }),
-    );
-    signal.throwIfAborted();
+    const currentCatalogue = await readCatalogue(signal);
+    live();
     const result = validateScanResult(
       normalizeScanResult(parseRawScan(output.content), currentCatalogue),
     );
@@ -219,9 +238,10 @@ export async function readSelectedDocuments(
       error: null,
     });
     await persist(value);
-    signal.throwIfAborted();
+    live();
     await client.invalidate("deliveryNotes.scan.list");
     await client.invalidate("llm.status");
+    live();
     return id;
   } catch (error) {
     // A provider error can quote source contents. Keep only a fixed message in
