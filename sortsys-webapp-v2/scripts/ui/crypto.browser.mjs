@@ -59,6 +59,31 @@ async function revealField(page, field) {
   );
 }
 
+async function chooseAccessOption(page, field, query, name) {
+  await revealField(page, field);
+  await field.fill(query);
+
+  const option = page.getByRole("option", { name, exact: true });
+  await option.waitFor();
+  const label = await option.innerText();
+
+  // The field has already been revealed. Do not let the locator scroll a
+  // portalled option into view again: ancestor scroll dismisses the list.
+  const point = await option.evaluate((element) => {
+    const bounds = element.getBoundingClientRect();
+    const x = bounds.x + bounds.width / 2;
+    const y = bounds.y + bounds.height / 2;
+    const hit = element.ownerDocument.elementFromPoint(x, y);
+
+    return element.contains(hit) ? { x, y } : null;
+  });
+
+  assert.ok(point, "The visible access option must receive pointer events");
+  await page.mouse.click(point.x, point.y);
+  await waitForClosedListboxes(page);
+  assert.equal(await field.inputValue(), label.trim());
+}
+
 test("backup history selection requires an explicit source organization and clears invalid or removed files", async () => {
   const { context, page, external } = await open();
   const errors = [];
@@ -2843,12 +2868,7 @@ test("project value and subcontract grants remain independent in the actual acce
       exact: true,
     });
     await waitForClosedListboxes(page);
-    await revealField(page, project);
-    await project.fill("Fenster");
-    await page
-      .getByRole("option", { name: "Fenstersanierung", exact: true })
-      .click();
-    await waitForClosedListboxes(page);
+    await chooseAccessOption(page, project, "Fenster", "Fenstersanierung");
     const values = page.getByRole("button", { name: /Auftragswerte/ }),
       awards = page.getByRole("button", { name: /Weitervergaben/ }),
       master = page.getByRole("button", { name: /Projektgrunddaten/ });
@@ -2910,12 +2930,7 @@ for (const discard of [false, true])
         exact: true,
       });
       await waitForClosedListboxes(page);
-      await revealField(page, project);
-      await project.fill("Fenster");
-      await page
-        .getByRole("option", { name: "Fenstersanierung", exact: true })
-        .click();
-      await waitForClosedListboxes(page);
+      await chooseAccessOption(page, project, "Fenster", "Fenstersanierung");
       await page.getByRole("button", { name: /Projektgrunddaten/ }).click();
       await page
         .getByRole("option", { name: "Individuell", exact: true })
@@ -3008,12 +3023,7 @@ test("two project areas save as one policy while newer untouched actions remain 
       exact: true,
     });
     await waitForClosedListboxes(page);
-    await revealField(page, project);
-    await project.fill("Fenster");
-    await page
-      .getByRole("option", { name: "Fenstersanierung", exact: true })
-      .click();
-    await waitForClosedListboxes(page);
+    await chooseAccessOption(page, project, "Fenster", "Fenstersanierung");
     await page.getByRole("button", { name: /Projektgrunddaten/ }).click();
     await page
       .getByRole("option", { name: "Individuell", exact: true })
@@ -3134,12 +3144,7 @@ for (const discard of [false, true])
         exact: true,
       });
       await waitForClosedListboxes(page);
-      await revealField(page, project);
-      await project.fill("Fenster");
-      await page
-        .getByRole("option", { name: "Fenstersanierung", exact: true })
-        .click();
-      await waitForClosedListboxes(page);
+      await chooseAccessOption(page, project, "Fenster", "Fenstersanierung");
       const prices = page.getByRole("button", { name: /Lieferscheinpreise/ }),
         daily = page.getByRole("button", {
           name: /Bautagesberichte und Arbeitszeiten/,
@@ -3351,13 +3356,12 @@ for (const scenario of [
         name: scenario.picker,
         exact: true,
       });
-      await revealField(page, picker);
-      await picker.click();
-      await picker.fill("Nordflügel");
-      await page
-        .getByRole("option", { name: /73 Muster Bohrhammer Nordflügel/ })
-        .click();
-      await waitForClosedListboxes(page);
+      await chooseAccessOption(
+        page,
+        picker,
+        "Nordflügel",
+        /^73 Muster Bohrhammer Nordflügel/,
+      );
       const primary = page.getByRole("button", {
         name: new RegExp(scenario.primary),
       });
@@ -3416,13 +3420,12 @@ for (const scenario of [
           effect: "deny",
         },
       ]);
-      await revealField(page, picker);
-      await picker.click();
-      await picker.fill("Südflügel");
-      await page
-        .getByRole("option", { name: /74 Muster Rührwerk Südflügel/ })
-        .click();
-      await waitForClosedListboxes(page);
+      await chooseAccessOption(
+        page,
+        picker,
+        "Südflügel",
+        /^74 Muster Rührwerk Südflügel/,
+      );
       await primary.and(page.locator(":enabled")).waitFor();
       for (const field of [primary, costs, edited])
         assert.match(await field.innerText(), /Kein Zugriff/);
@@ -3840,12 +3843,7 @@ test("the access form distinguishes editing a certified member from inviting a n
       name: "Projekt",
       exact: true,
     });
-    await revealField(page, project);
-    await project.fill("Fenster");
-    await page
-      .getByRole("option", { name: "Fenstersanierung", exact: true })
-      .click();
-    await page.getByRole("listbox").waitFor({ state: "hidden" });
+    await chooseAccessOption(page, project, "Fenster", "Fenstersanierung");
     const projectLevel = page.getByRole("button", {
       name: /Projektgrunddaten/,
     });
