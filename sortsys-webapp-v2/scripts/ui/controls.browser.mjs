@@ -1557,10 +1557,12 @@ test("load-more tables restore the expanded view and reset for filters and sorti
   await region
     .getByRole("button", { name: "Toggle table", exact: true })
     .click();
+  await entries.first().waitFor({ state: "detached" });
   assert.equal(await entries.count(), 0);
   await region
     .getByRole("button", { name: "Toggle table", exact: true })
     .click();
+  await entries.nth(5).waitFor({ state: "attached" });
   assert.equal(await entries.count(), 6);
   await region
     .getByRole("button", { name: "Toggle filter", exact: true })
