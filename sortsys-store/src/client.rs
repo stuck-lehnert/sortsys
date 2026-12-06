@@ -593,7 +593,12 @@ impl CipherStore {
                 };
 
                 let elapsed_ms = started.elapsed().as_millis();
-                tracing::debug!(action, kind, elapsed_ms, "Metadata request failed before headers");
+                tracing::debug!(
+                    action,
+                    kind,
+                    elapsed_ms,
+                    "Metadata request failed before headers"
+                );
                 StoreError::Unavailable(kind)
             })?;
 

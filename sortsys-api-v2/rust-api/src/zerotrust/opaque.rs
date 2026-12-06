@@ -666,7 +666,9 @@ async fn enroll_finish(
     )?;
     if let Some(replacement) = &input.replacement {
         let root = super::setup::metadata_root(&mut transaction, &auth.tenant).await?;
-        let authority = sortsys_zerotrust::crypto::signing_public_key(&root.profile.authority.authority_signing_key)?;
+        let authority = sortsys_zerotrust::crypto::signing_public_key(
+            &root.profile.authority.authority_signing_key,
+        )?;
         let previous: super::wire::IdentityCertificate =
             serde_json::from_value(account.credential()?.certificate.clone())
                 .map_err(|_| forbidden())?;

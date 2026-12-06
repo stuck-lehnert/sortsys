@@ -86,7 +86,9 @@ async fn authorize(
         return Err(conflict());
     }
     verify(
-        &sortsys_zerotrust::crypto::signing_public_key(&root.profile.authority.recovery_signing_key)?,
+        &sortsys_zerotrust::crypto::signing_public_key(
+            &root.profile.authority.recovery_signing_key,
+        )?,
         &authorization.proof,
         &transition.frame()?,
     )?;

@@ -29,10 +29,7 @@ pub(super) fn register(
         )
 }
 
-async fn check_packet_signatures(
-    input: StageInput,
-    signing_key: Vec<u8>,
-) -> RpcResult<StageInput> {
+async fn check_packet_signatures(input: StageInput, signing_key: Vec<u8>) -> RpcResult<StageInput> {
     // A whole part can contain 64 signatures. Keep those checks off the
     // executor that drives metadata requests, and bound the blocking work.
     let permit = STAGING_SIGNATURE_CHECKS.acquire().await.map_err(internal)?;
@@ -259,7 +256,9 @@ mod tests {
         let input: StageInput = serde_json::from_value(input).unwrap();
         let original = serde_json::to_value(&input).unwrap();
 
-        let mut checked = check_packet_signatures(input, signer.to_vec()).await.unwrap();
+        let mut checked = check_packet_signatures(input, signer.to_vec())
+            .await
+            .unwrap();
         assert_eq!(serde_json::to_value(&checked).unwrap(), original);
 
         checked.objects[0].envelope.signature = encode(&[0; 64]);

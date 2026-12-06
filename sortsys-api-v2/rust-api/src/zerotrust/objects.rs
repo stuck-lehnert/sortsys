@@ -616,7 +616,11 @@ fn effective_readers<'a>(
     exact
         .into_iter()
         .chain(related.into_iter().flatten())
-        .flat_map(|area| area.allowed.iter().filter(|subject| !area.denied.contains(*subject)))
+        .flat_map(|area| {
+            area.allowed
+                .iter()
+                .filter(|subject| !area.denied.contains(*subject))
+        })
         .filter(move |subject| !exact.is_some_and(|area| area.denied.contains(*subject)))
 }
 
@@ -695,7 +699,8 @@ mod policy_transaction_tests {
             "../../tests/fixtures/zerotrust-policy-transactions.json"
         ))
         .unwrap();
-        let key = sortsys_zerotrust::crypto::signing_public_key(value["signer"].as_str().unwrap()).unwrap();
+        let key = sortsys_zerotrust::crypto::signing_public_key(value["signer"].as_str().unwrap())
+            .unwrap();
         let previous: SignedPolicy = serde_json::from_value(value["previous"].clone()).unwrap();
         previous.verify(&key).unwrap();
         let objects: Vec<SaveInput> = serde_json::from_value(value["objects"].clone()).unwrap();
@@ -1269,8 +1274,14 @@ mod permission_tests {
             ("project:02:delivery-notes", Facet::MasterData, false),
             ("project:2", Facet::MasterData, false),
         ] {
-            assert_eq!(effective_readers(&readers, scope, facet).any(|s| s == "user:1"), expected);
-            assert_eq!(policy.allows("user:1", scope, facet, Action::Read), expected);
+            assert_eq!(
+                effective_readers(&readers, scope, facet).any(|s| s == "user:1"),
+                expected
+            );
+            assert_eq!(
+                policy.allows("user:1", scope, facet, Action::Read),
+                expected
+            );
         }
     }
 
@@ -1297,7 +1308,10 @@ mod permission_tests {
             ("user:2", true, false),
             ("user:3", false, false),
         ] {
-            assert_eq!(effective_readers(&readership, scope, facet).any(|s| s == subject), read);
+            assert_eq!(
+                effective_readers(&readership, scope, facet).any(|s| s == subject),
+                read
+            );
             assert_eq!(policy.allows(subject, scope, facet, Action::Read), read);
             assert_eq!(policy.allows(subject, scope, facet, Action::Update), update);
             assert!(!policy.allows(subject, scope, facet, Action::Create));
@@ -1305,6 +1319,11 @@ mod permission_tests {
 
         assert!(policy.allows("user:1", scope, facet, Action::Grant));
         assert!(!policy.allows("user:2", "project:8", facet, Action::Read));
-        assert!(!policy.allows("user:1", "project:9:delivery-project-label", facet, Action::Update));
+        assert!(!policy.allows(
+            "user:1",
+            "project:9:delivery-project-label",
+            facet,
+            Action::Update
+        ));
     }
 }

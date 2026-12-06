@@ -96,7 +96,9 @@ pub(in crate::zerotrust) async fn registration_target(
     let row = stored(transaction, id).await?;
     row.live(&root.profile.authority.generation)?;
     verify(
-        &sortsys_zerotrust::crypto::signing_public_key(&root.profile.authority.authority_signing_key)?,
+        &sortsys_zerotrust::crypto::signing_public_key(
+            &root.profile.authority.authority_signing_key,
+        )?,
         &row.invitation.signature,
         &row.invitation.frame()?,
     )?;

@@ -99,7 +99,8 @@ async fn metadata_security_for_selection(
     let certificate = &stored.profile.authority;
     super::content::verify_view(transaction, &auth.tenant, certificate).await?;
     let generation = super::crypto::revision(&certificate.generation)?;
-    let authority = sortsys_zerotrust::crypto::signing_public_key(&certificate.authority_signing_key)?.to_vec();
+    let authority =
+        sortsys_zerotrust::crypto::signing_public_key(&certificate.authority_signing_key)?.to_vec();
     let mut records = vec![key("policies", &stored.policy_version)];
     if let Some(domains) = domains {
         let origins = format!("created-areas-{generation}");

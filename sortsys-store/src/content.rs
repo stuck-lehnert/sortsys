@@ -384,9 +384,11 @@ impl CopyPlan {
                 .map_err(|_| StoreError::Integrity)?;
             let target =
                 namespace_record(&sample, &self.input.number).map_err(|_| StoreError::Integrity)?;
-            let page =
-                self.source
-                    .rows(&source.collection, state.after.clone(), METADATA_PAGE_SIZE - rows)?;
+            let page = self.source.rows(
+                &source.collection,
+                state.after.clone(),
+                METADATA_PAGE_SIZE - rows,
+            )?;
 
             for row in page.records {
                 let value = row.value.ok_or(StoreError::Integrity)?;

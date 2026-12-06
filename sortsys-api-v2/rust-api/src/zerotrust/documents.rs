@@ -734,7 +734,9 @@ mod tests {
             serde_json::from_str(include_str!("../../tests/fixtures/zerotrust-document.json"))
                 .unwrap();
         let head: DocumentHead = serde_json::from_value(fixture["head"].clone()).unwrap();
-        let key = sortsys_zerotrust::crypto::signing_public_key(fixture["publicKey"].as_str().unwrap()).unwrap();
+        let key =
+            sortsys_zerotrust::crypto::signing_public_key(fixture["publicKey"].as_str().unwrap())
+                .unwrap();
         assert_eq!(encode(&head.frame().unwrap()), fixture["frame"]);
         assert_eq!(head.hash().unwrap(), fixture["hash"]);
         let transported = crate::superjson::encode(serde_json::to_value(&head).unwrap());

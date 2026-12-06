@@ -245,7 +245,9 @@ async fn policy_at(
         .await?
         .ok_or_else(not_found)?;
     let authority = authority_at(transaction, tenant, &generation).await?;
-    policy.verify(&sortsys_zerotrust::crypto::signing_public_key(&authority.authority_signing_key)?)?;
+    policy.verify(&sortsys_zerotrust::crypto::signing_public_key(
+        &authority.authority_signing_key,
+    )?)?;
     if policy.tenant != tenant || policy.version != version {
         return Err(invalid());
     }
@@ -261,7 +263,9 @@ fn readers(policy: &SignedPolicy, inherited: &[super::super::wire::Rule]) -> Rea
     sets
 }
 fn area_readers(sets: &ReaderSets, area: &DomainRecord) -> BTreeSet<String> {
-    effective_readers(sets, &area.scope, area.facet).cloned().collect()
+    effective_readers(sets, &area.scope, area.facet)
+        .cloned()
+        .collect()
 }
 pub(in crate::zerotrust) struct RotationChecks {
     current: ReaderSets,
@@ -1050,7 +1054,9 @@ pub(in crate::zerotrust) async fn definition_at(
     }
     let authority = authority_at(transaction, &guard.policy.tenant, authority_generation).await?;
     let signing_key = if let Some(origin) = &definition.creation {
-        origin.verify(&sortsys_zerotrust::crypto::signing_public_key(&authority.authority_signing_key)?)?;
+        origin.verify(&sortsys_zerotrust::crypto::signing_public_key(
+            &authority.authority_signing_key,
+        )?)?;
         sortsys_zerotrust::crypto::signing_public_key(&origin.capability.creator.signing_key)?
     } else if let Some(certificate) = &definition.key_authority {
         certificate.verify(
@@ -1770,7 +1776,8 @@ async fn put_domain_in_transaction(
         {
             return Err(forbidden());
         }
-        sortsys_zerotrust::crypto::signing_public_key(&origin.capability.creator.signing_key)?.to_vec()
+        sortsys_zerotrust::crypto::signing_public_key(&origin.capability.creator.signing_key)?
+            .to_vec()
     } else if let Some(certificate) = &input.key_authority {
         sortsys_zerotrust::crypto::signing_public_key(&certificate.holder.signing_key)?.to_vec()
     } else {
@@ -2033,7 +2040,8 @@ async fn grant_key_in_transaction(context: &mut MetadataContext, input: KeyGrant
         validate_key_authority_actor(context, certificate).await?;
         (
             certificate.author()?,
-            sortsys_zerotrust::crypto::signing_public_key(&certificate.holder.signing_key)?.to_vec(),
+            sortsys_zerotrust::crypto::signing_public_key(&certificate.holder.signing_key)?
+                .to_vec(),
         )
     } else {
         admin(&context.auth)?;

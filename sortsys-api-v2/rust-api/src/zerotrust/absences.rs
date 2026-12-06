@@ -173,7 +173,9 @@ mod tests {
         let source: Value =
             serde_json::from_str(include_str!("../../tests/fixtures/zerotrust-absences.json"))
                 .unwrap();
-        let signer = sortsys_zerotrust::crypto::signing_public_key(source["signer"].as_str().unwrap()).unwrap();
+        let signer =
+            sortsys_zerotrust::crypto::signing_public_key(source["signer"].as_str().unwrap())
+                .unwrap();
         for case in source["cases"].as_array().unwrap() {
             let envelope: EncryptedObject =
                 serde_json::from_value(case["envelope"].clone()).unwrap();

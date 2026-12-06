@@ -16,8 +16,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     }
     let mut log_filter = tracing_subscriber::EnvFilter::new("info");
     for (flag, filter) in [
-        ("SORTSYS_STORE_VALIDATE_TRACE", "sortsys_store::validation=debug"),
-        ("SORTSYS_STORE_METADATA_TRACE", "sortsys_store::metadata_timing=debug"),
+        (
+            "SORTSYS_STORE_VALIDATE_TRACE",
+            "sortsys_store::validation=debug",
+        ),
+        (
+            "SORTSYS_STORE_METADATA_TRACE",
+            "sortsys_store::metadata_timing=debug",
+        ),
     ] {
         if std::env::var(flag).as_deref() == Ok("1") {
             log_filter = log_filter.add_directive(filter.parse()?);

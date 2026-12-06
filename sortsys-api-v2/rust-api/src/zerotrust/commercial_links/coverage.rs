@@ -704,11 +704,7 @@ mod tests {
     #[tokio::test]
     #[ignore = "scripts/test-native-auth provides a disposable DuckDB store"]
     async fn large_offer_retirement_commits_all_heads_in_one_change() {
-        use crate::{
-            ids::Id,
-            quack_store::QuackConfig,
-            zerotrust::opaque::measured_store,
-        };
+        use crate::{ids::Id, quack_store::QuackConfig, zerotrust::opaque::measured_store};
         use sortsys_zerotrust::metadata::MAX_OPERATIONS;
 
         let tenant = "commercial-large-retirement";
@@ -775,7 +771,10 @@ mod tests {
             .unwrap();
         assert!(observed.is_some());
         assert!(
-            probe.take_reads().iter().any(|records| records.contains(&unrelated_head)),
+            probe
+                .take_reads()
+                .iter()
+                .any(|records| records.contains(&unrelated_head)),
             "proxy did not observe the control document read"
         );
 
@@ -796,7 +795,10 @@ mod tests {
                     .any(|record| record.collection == unrelated_head.collection)
             })
             .count();
-        assert!(head_reads <= 2, "1025 document heads took {head_reads} point-read calls");
+        assert!(
+            head_reads <= 2,
+            "1025 document heads took {head_reads} point-read calls"
+        );
 
         // More head deletions than fit in a regular batch must still produce
         // one commit. The peer sees the retired case and the unrelated head.

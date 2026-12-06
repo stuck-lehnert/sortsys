@@ -55,8 +55,8 @@ async fn forward_metadata(
         probe.scans.lock().unwrap().push(1);
     }
 
-    let validation = (path == "metadata/validate")
-        .then(|| VALIDATIONS.fetch_add(1, Ordering::Relaxed));
+    let validation =
+        (path == "metadata/validate").then(|| VALIDATIONS.fetch_add(1, Ordering::Relaxed));
     if let Some(validation) = validation {
         tracing::debug!(
             target: "sortsys_api::zerotrust_test::proxy",
