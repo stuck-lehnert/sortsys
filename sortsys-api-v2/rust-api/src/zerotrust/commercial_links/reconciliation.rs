@@ -224,6 +224,8 @@ async fn stage(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::zerotrust::commercial_links::FinancialLink;
+    use ml_dsa::{Keypair, MlDsa87, Signer, SigningKey};
 
     #[test]
     fn prepared_reviews_are_unversioned_but_bound_to_the_exact_address_and_ciphertext() {
@@ -235,11 +237,10 @@ mod tests {
         assert_ne!(review, reviewed_key("area", "other-object", "ciphertext"));
         assert_ne!(review, reviewed_key("area", "object", "other-ciphertext"));
     }
-    use crate::zerotrust::commercial_links::FinancialLink;
-    use ml_dsa::{Keypair, MlDsa87, Signer, SigningKey};
 
     #[test]
-    fn review_signature_binds_the_statement_and_ciphertext_reference() {
+    fn review_signature_binds_the_tenant_statement_and_ciphertext_reference() {
+        let tenant = "tenant";
         let domain = "project:3:billing";
         let object = "immutable:project:3:billing:financial-invoice:4";
         let address = LinkAddress::at(domain, object).unwrap();
@@ -252,15 +253,25 @@ mod tests {
                 signature: String::new(),
             }),
         };
+        let (_, statement) = proof.links.statement(&address, "original-packet").unwrap();
+        let (_, other_statement) = proof.links.statement(&address, "different-packet").unwrap();
+
         let authority = SigningKey::<MlDsa87>::from_seed(&[81; 32].into());
         let public = authority.verifying_key().encode();
-        let review = proof.frame("legacy-tenant", &statement);
+        let review = proof.frame(tenant, &statement);
         let signature = encode(&authority.try_sign(&review).unwrap().encode().as_slice());
+
         verify(&public, &signature, &review).unwrap();
         assert!(verify(&public, &signature, &statement).is_err());
 
+        let other_tenant_review = proof.frame("other-tenant", &statement);
+        assert!(verify(&public, &signature, &other_tenant_review).is_err());
+
+        let other_packet_review = proof.frame(tenant, &other_statement);
+        assert!(verify(&public, &signature, &other_packet_review).is_err());
+
         proof.reference = "32".repeat(32);
-        let changed_review = proof.frame("tenant", &statement);
-        assert!(verify(&public, &signature, &changed_review).is_err());
+        let other_reference_review = proof.frame(tenant, &statement);
+        assert!(verify(&public, &signature, &other_reference_review).is_err());
     }
 }
