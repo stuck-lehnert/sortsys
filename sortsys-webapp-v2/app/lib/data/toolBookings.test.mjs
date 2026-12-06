@@ -23,6 +23,9 @@ import { protectedTenant } from "./testing/protectedTenant.mjs";
 
 afterEach(() => lockCryptoSession());
 
+// The integration cases seed and verify real ML-DSA envelopes and run DuckDB.
+const bookingIntegrationTimeout = 45_000;
+
 test("only an existing booking receipt can acknowledge an empty publication", async () => {
   const signal = new AbortController().signal;
   const calls = [];
@@ -291,7 +294,7 @@ test("a mixed batch ends old bookings, denies transfers and creates every bookin
   } finally {
     f.store.close();
   }
-});
+}, bookingIntegrationTimeout);
 
 for (const option of ["denySecond", "denyTarget"]) {
   test(`a batch with ${option} keeps all prior bookings and the complete selection unchanged`, async () => {
@@ -310,7 +313,7 @@ for (const option of ["denySecond", "denyTarget"]) {
     } finally {
       f.store.close();
     }
-  });
+  }, bookingIntegrationTimeout);
 }
 
 test("stale selection and a competing commit cannot end an earlier booking or partially publish its peers", async () => {
@@ -333,7 +336,7 @@ test("stale selection and a competing commit cannot end an earlier booking or pa
   } finally {
     f.store.close();
   }
-});
+}, bookingIntegrationTimeout);
 
 test("a durable receipt resolves a lost reply and an exact retry after return without creating another booking", async () => {
   const f = await fixture();
@@ -371,7 +374,7 @@ test("a durable receipt resolves a lost reply and an exact retry after return wi
   } finally {
     f.store.close();
   }
-});
+}, bookingIntegrationTimeout);
 
 test("an uncommitted successful reply cannot acknowledge a batch", async () => {
   const f = await fixture();
@@ -389,7 +392,7 @@ test("an uncommitted successful reply cannot acknowledge a batch", async () => {
   } finally {
     f.store.close();
   }
-});
+}, bookingIntegrationTimeout);
 
 test("a signed receipt with the right private input fingerprint still cannot substitute different output bookings", async () => {
   const f = await fixture();
@@ -423,7 +426,7 @@ test("a signed receipt with the right private input fingerprint still cannot sub
   } finally {
     f.store.close();
   }
-});
+}, bookingIntegrationTimeout);
 
 test("invalid, duplicate and ambiguous selections are rejected before any network request", () => {
   const input = {
