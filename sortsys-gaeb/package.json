@@ -18,9 +18,9 @@
   "dependencies": {
     "@myriaddreamin/typst.ts": "0.7.0",
     "@myriaddreamin/typst-ts-web-compiler": "0.7.0",
-    "@carbon/icons-react": "11.92.0",
+    "@carbon/icons-react": "11.93.0",
     "@heroui/react": "3.2.7",
-    "@heroui/styles": "3.2.7",
+    "@heroui/styles": "3.2.8",
     "@sortsys/react-components": "file:../sortsys-react-components",
     "diff": "9.0.0",
     "libxml2-wasm": "0.7.2",
@@ -32,12 +32,12 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "4.3.4",
+    "@tailwindcss/vite": "4.3.5",
     "@types/node": "^24",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
-    "playwright": "1.64.1",
+    "playwright": "1.65.2",
     "typescript": "^5.9.2",
-    "vite": "^8.3.5"
+    "vite": "^8.4.1"
   }
 }
