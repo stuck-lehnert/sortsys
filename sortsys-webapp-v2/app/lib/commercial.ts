@@ -6,6 +6,7 @@ import {
   gaebNetAmount,
   validateGaebInBrowser,
   type DerivationOptions,
+  type GaebAccent,
   type GaebPhase,
 } from "@sortsys/gaeb";
 import { uiText, currentLocaleTag } from "./i18n";
@@ -14,6 +15,41 @@ export type CommercialCase = QueryResult<"commercial.cases.list">[number];
 export type CommercialDetail = QueryResult<"commercial.cases.get">;
 export type CommercialDocument = CommercialDetail["documents"][number];
 export type CommercialKind = CommercialCase["kind"];
+export type CommercialDerivationSource = {
+  caseId: string;
+  documentId?: string;
+  adoptedPhase?: GaebPhase;
+  fileName: string;
+};
+
+export function contractDocument(
+  documents: CommercialDocument[],
+  source?: CommercialDerivationSource,
+) {
+  if (source?.documentId)
+    return documents.find((doc) => doc.id === source.documentId);
+  if (source?.adoptedPhase)
+    return documents.find((doc) => doc.phase === source.adoptedPhase);
+  return (
+    documents.find((doc) => doc.purpose === "order") ??
+    documents.find((doc) => doc.purpose === "offer") ??
+    documents.find((doc) => doc.purpose === "confirmation") ??
+    documents.find((doc) => doc.purpose === "alternative")
+  );
+}
+export const commercialAccents: Record<CommercialKind, GaebAccent> = {
+  offer: "offer",
+  alternative: "offer",
+  variation: "offer",
+  invoice: "invoice",
+  progress_invoice: "invoice",
+  final_invoice: "invoice",
+  measurement: "measurement",
+  calculation: "calculation",
+  subcontract: "trade",
+  procurement: "trade",
+};
+
 export const kindLabel = (kind: CommercialKind) =>
   ({
     offer: uiText("Angebot", "Offer"),

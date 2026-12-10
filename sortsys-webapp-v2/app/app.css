@@ -1,3 +1,5 @@
+@import "../../sortsys-gaeb/src/accents.css";
+
 :root {
   --ss-font-sans: "Ubuntu", "Segoe UI", sans-serif;
   --ss-nested-surface: color-mix(
@@ -2047,6 +2049,7 @@ body.ss-theme-dark {
   height: auto;
   padding: 4px 12px;
   gap: 12px;
+  background-color: var(--gaeb-chrome, #435670);
 }
 .commercial-editor-modal .ss-modal-heading {
   order: 0;
@@ -2054,17 +2057,27 @@ body.ss-theme-dark {
   text-align: left;
   font-size: 14px;
   font-weight: 600;
+  color: #fff;
 }
 .commercial-editor-modal .ss-modal-label {
   order: 1;
   flex: 1;
   min-width: 0;
   text-align: left;
+  color: #fff;
 }
 .commercial-editor-modal .ss-modal-header > button {
   order: 2;
   flex: none;
   margin-inline-start: auto;
+  color: #fff;
+  background-color: rgb(255 255 255 / 12%);
+}
+.commercial-editor-modal .ss-modal-header > button:is(:hover, [data-hovered]) {
+  background-color: rgb(255 255 255 / 16%);
+}
+.commercial-editor-modal .ss-modal-header > button:focus-visible {
+  outline-color: #fff;
 }
 
 .project-files-office-editor-shell {

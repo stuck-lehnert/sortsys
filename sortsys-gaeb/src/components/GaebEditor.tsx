@@ -36,6 +36,9 @@ import { migrateRichDrafts } from "../core/richText";
 import { GaebDocument } from "../core/document";
 import { validateGaebInBrowser } from "../core/validationClient";
 import {
+  gaebPhaseAccent,
+  type GaebAccent,
+  type GaebPhase,
   phaseCanEdit,
   isTradePhase,
   MAX_GAEB_ATTACHMENT_BYTES,
@@ -71,6 +74,7 @@ export type GaebEditorProps = {
   positionLibraryScope?: string;
   xml: string;
   fileName: string;
+  accent?: GaebAccent;
   locale?: GaebLocale;
   canEdit: boolean;
   onSave: (xml: string, base: string) => Promise<string | void>;
@@ -84,6 +88,7 @@ export type GaebEditorProps = {
   documentTitle?: string;
   projectTitle?: string;
   headingLabel?: string;
+  onDocumentPhase?: (phase: GaebPhase | null) => void;
   collaborators?: Collaborator[];
   connectionStatus?: "connecting" | "online" | "offline";
   onActiveField?: (key: string | null) => void;
@@ -95,7 +100,9 @@ export type GaebEditorProps = {
   viewPreferences?: GaebViewPreferences;
   onViewPreferencesChange?: (preferences: GaebViewPreferences) => void;
   onPrint?: (xml: string, referenceXml?: string) => Promise<void>;
+  fileActions?: React.ReactNode;
   toolbarActions?: React.ReactNode;
+  derivationActions?: React.ReactNode;
   workflowNotice?: React.ReactNode;
 };
 type Drafts = Map<string, () => void>;
@@ -153,6 +160,7 @@ export function GaebEditor({
   positionLibraryScope = "local",
   xml,
   fileName,
+  accent,
   locale = "de",
   canEdit,
   onSave,
@@ -164,6 +172,7 @@ export function GaebEditor({
   documentTitle,
   projectTitle,
   headingLabel,
+  onDocumentPhase,
   collaborators = [],
   connectionStatus,
   onActiveField,
@@ -174,7 +183,9 @@ export function GaebEditor({
   viewPreferences,
   onViewPreferencesChange,
   onPrint,
+  fileActions,
   toolbarActions,
+  derivationActions,
   workflowNotice,
 }: GaebEditorProps) {
   const useLocalPositionLibrary = !searchPositions;
@@ -202,6 +213,8 @@ export function GaebEditor({
     }
   }, [referenceXml]);
   const [model, setModel] = useState(initial.model);
+  const documentPhase = model?.phase ?? null;
+  useEffect(() => onDocumentPhase?.(documentPhase), [documentPhase, onDocumentPhase]);
   const modelRef = useRef(model);
   const [selected, setSelected] = useState(
     initial.model?.outlineEntries[0]?.key ?? "",
@@ -686,11 +699,15 @@ export function GaebEditor({
     onAddItem: useEventCallback((parent?: string) => addItem(parent)),
     onClose: useEventCallback(() => {
       setOutlineOpen(false);
-      requestAnimationFrame(() =>
-        root.current
-          ?.querySelector<HTMLElement>("[data-gaeb-outline-toggle]")
-          ?.focus(),
-      );
+      requestAnimationFrame(() => {
+        const toggle = root.current?.querySelector<HTMLElement>(
+          "[data-gaeb-outline-toggle]",
+        );
+        const activeTab = root.current?.querySelector<HTMLElement>(
+          '[role="tab"][aria-selected="true"]',
+        );
+        (toggle?.getClientRects().length ? toggle : activeTab)?.focus();
+      });
     }),
   };
   const insertFromLibrary = useEventCallback(
@@ -1082,6 +1099,7 @@ export function GaebEditor({
         }
       }}
       className="gaeb-editor"
+      data-gaeb-accent={accent ?? gaebPhaseAccent(model.phase)}
       data-save-state={
         saveBlocked
           ? "invalid"
@@ -1123,11 +1141,23 @@ export function GaebEditor({
         measurementMode={model.phase === "31"}
         collapsed={view.ribbonCollapsed}
         onCollapsedChange={(value) => updateView({ ribbonCollapsed: value })}
+        file={
+          <>
+            {fileActions}
+            <EditorIconButton
+              showLabel
+              onClick={() => void printDocument()}
+              shortcut="Control+p Meta+p"
+              label={t("Drucken", "Print")}
+              icon={Printer}
+            />
+          </>
+        }
         workflow={toolbarActions}
+        derivation={derivationActions}
         history={
           <>
             <EditorIconButton
-              showLabel
               disabled={
                 !editable ||
                 (!history.past.length &&
@@ -1142,7 +1172,6 @@ export function GaebEditor({
               shortcut="Control+z"
             />
             <EditorIconButton
-              showLabel
               disabled={
                 !editable ||
                 (!history.future.length && !sharedFields?.canUndo("redo")) ||
@@ -1300,12 +1329,6 @@ export function GaebEditor({
                 setSearchOpen((value) => !value);
                 requestAnimationFrame(() => searchInput.current?.focus());
               }}
-            />
-            <EditorIconButton
-              onClick={() => void printDocument()}
-              shortcut="Control+p Meta+p"
-              label={t("Drucken", "Print")}
-              icon={Printer}
             />
           </>
         }

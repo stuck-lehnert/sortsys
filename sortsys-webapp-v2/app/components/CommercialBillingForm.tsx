@@ -15,25 +15,29 @@ import { client } from "~/lib/client";
 import { uiText } from "~/lib/i18n";
 import {
   commercialError,
+  contractDocument,
   documentAmount,
   kindLabel,
   loadCommercialDocument,
   storeCommercialDocument,
   type CommercialCase,
+  type CommercialDerivationSource,
 } from "~/lib/commercial";
 import { MyCallout } from "./MyCallout";
 
 type Kind = "invoice" | "progress_invoice" | "final_invoice";
 export function CommercialBillingForm({
   projectId,
+  source,
   onCreated,
 }: {
   projectId: string;
+  source?: CommercialDerivationSource;
   onCreated: (id: string) => void;
 }) {
   const today = new Date().toISOString().slice(0, 10);
   const [contracts, setContracts] = useState<CommercialCase[]>([]);
-  const [parentId, setParentId] = useState("");
+  const [parentId, setParentId] = useState(source?.caseId ?? "");
   const [context, setContext] =
     useState<QueryResult<"commercial.invoices.context">>();
   const [kind, setKind] = useState<Kind>("invoice");
@@ -70,7 +74,7 @@ export function CommercialBillingForm({
             c.status === "accepted",
         );
         setContracts(contracts);
-        setParentId(contracts[0]?.id ?? "");
+        if (!source) setParentId(contracts[0]?.id ?? "");
         setMeasurements(
           (rows ?? []).filter(
             (c) => c.kind === "measurement" && c.status === "approved",
@@ -80,7 +84,7 @@ export function CommercialBillingForm({
     return () => {
       active = false;
     };
-  }, [projectId]);
+  }, [projectId, source]);
   useEffect(() => {
     if (!parentId) return;
     let active = true;
@@ -120,9 +124,7 @@ export function CommercialBillingForm({
         { strategy: "network-only" },
       );
       if (failure || !parent) throw failure ?? new Error("load-failed");
-      const doc =
-        parent.documents.find((d) => d.purpose === "order") ??
-        parent.documents.find((d) => d.purpose === "offer");
+      const doc = contractDocument(parent.documents, source);
       if (!doc) throw new Error("workflow-reference-required");
       const loaded = await loadCommercialDocument(parentId, doc.id);
       const [org, orgError] = await client.query(
@@ -212,22 +214,28 @@ export function CommercialBillingForm({
           {error}
         </MyCallout>
       )}
-      <Select
-        labelText={uiText("Auftrag / Nachtrag", "Contract / variation")}
-        value={parentId}
-        disabled={busy || !!createdId}
-        onChange={(e: { target: { value: string } }) =>
-          setParentId(e.target.value)
-        }
-      >
-        {contracts.map((c) => (
-          <SelectItem
-            key={c.id}
-            value={c.id}
-            text={`${c.reference} · ${c.title}`}
-          />
-        ))}
-      </Select>
+      {source ? (
+        <p className="break-all text-sm text-muted">
+          {uiText("Grundlage", "Source document")} · {source.fileName}
+        </p>
+      ) : (
+        <Select
+          labelText={uiText("Auftrag / Nachtrag", "Contract / variation")}
+          value={parentId}
+          disabled={busy || !!createdId}
+          onChange={(e: { target: { value: string } }) =>
+            setParentId(e.target.value)
+          }
+        >
+          {contracts.map((c) => (
+            <SelectItem
+              key={c.id}
+              value={c.id}
+              text={`${c.reference} · ${c.title}`}
+            />
+          ))}
+        </Select>
+      )}
       {blocked ? (
         <p>
           {uiText(

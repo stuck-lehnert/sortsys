@@ -1,3 +1,5 @@
+@import "./accents.css";
+
 /* The document is painted exclusively by Canvas. CSS lays out editor chrome
    and invisible native input/accessibility bridges, never the document text. */
 .gaeb-editor {
@@ -62,11 +64,14 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 0 8px;
+  padding: 0 10px;
   min-height: 34px;
+  background: var(--gaeb-chrome, #435670);
+  color: #fff;
 }
 .gaeb-ribbon-tabs,
-.gaeb-ribbon-quick {
+.gaeb-ribbon-quick,
+.gaeb-ribbon-history {
   display: flex;
   align-items: center;
   gap: 2px;
@@ -74,35 +79,53 @@
 }
 .gaeb-ribbon-tabs {
   overflow-x: auto;
-  scrollbar-width: none;
+  scrollbar-width: thin;
 }
 .gaeb-ribbon-tab {
-  padding: 7px 12px 5px;
-  font-size: 12px;
+  padding: 7px 13px 5px;
+  font-size: 13px;
   white-space: nowrap;
   cursor: pointer;
   border-bottom: 2px solid transparent;
 }
 .gaeb-ribbon-tab[data-hovered] {
-  background: var(--ss-surface-muted, var(--surface-secondary, #edf0f3));
+  background: rgb(255 255 255 / 14%);
 }
 .gaeb-ribbon-tab[data-selected] {
-  color: var(--ss-accent, var(--accent, #005fcc));
+  color: var(--ss-text-primary, var(--foreground, #202024));
+  background: var(--ss-bg, var(--background, #fff));
   border-bottom-color: currentColor;
   font-weight: 600;
 }
 .gaeb-ribbon-tab[data-focus-visible] {
-  outline: 2px solid var(--ss-accent, var(--accent, #005fcc));
+  outline: 2px solid currentColor;
   outline-offset: -3px;
 }
 .gaeb-ribbon-quick {
   flex: none;
 }
+.gaeb-ribbon-quick .gaeb-icon-button {
+  --button-fg: #fff;
+  --button-bg-hover: rgb(255 255 255 / 14%);
+  --button-bg-pressed: rgb(255 255 255 / 16%);
+  color: #fff;
+}
+.gaeb-ribbon-quick .gaeb-icon-button:focus-visible {
+  outline-color: #fff;
+}
+.gaeb-ribbon-quick .gaeb-presence-person {
+  color: var(--ss-text-primary, var(--foreground, #202024));
+}
+.gaeb-ribbon-history {
+  padding-inline-end: 4px;
+  margin-inline-end: 2px;
+  border-inline-end: 1px solid rgb(255 255 255 / 32%);
+}
 .gaeb-ribbon-panel {
   display: flex;
   overflow-x: auto;
-  min-height: 64px;
-  padding: 4px 8px 10px;
+  min-height: 82px;
+  padding: 5px 10px 6px;
   border-top: 1px solid var(--ss-border, var(--border, #ddd));
   scrollbar-width: thin;
 }
@@ -111,8 +134,8 @@
   flex-direction: column;
   flex: none;
   justify-content: space-between;
-  gap: 2px;
-  padding: 0 8px;
+  gap: 3px;
+  padding: 0 10px;
   border-inline-end: 1px solid var(--ss-border, var(--border, #ddd));
 }
 .gaeb-ribbon-group:first-child {
@@ -126,24 +149,44 @@
   align-items: center;
   justify-content: center;
   gap: 2px;
-  min-height: 40px;
+  min-height: 48px;
   flex: 1;
 }
-.gaeb-ribbon-tool {
+.gaeb-ribbon-group-label {
+  color: var(--ss-text-secondary, var(--muted, #5c5c66));
+  font-size: 11px;
+  line-height: 14px;
+  padding-inline: 3px;
+  text-align: center;
+  white-space: nowrap;
+}
+.gaeb-ribbon-panel .gaeb-ribbon-tool {
   flex: none;
   flex-direction: column;
   justify-content: flex-start;
-  gap: 1px;
-  height: 56px;
-  padding: 2px 6px;
-  border-radius: 0;
+  gap: 3px;
+  min-width: 46px;
+  max-width: 12rem;
+  height: 60px;
+  padding: 3px 7px;
+}
+.gaeb-ribbon-panel .gaeb-ribbon-tool > svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
 }
 .gaeb-ribbon-tool > span {
-  min-height: 26px;
+  flex: none;
   font-size: 11px;
   line-height: 13px;
   text-align: center;
-  white-space: pre;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
 }
 .gaeb-ribbon-note {
   max-width: 320px;
@@ -357,6 +400,9 @@
   .gaeb-ribbon {
     padding: 8px 12px;
     gap: 6px;
+  }
+  .gaeb-office-ribbon {
+    padding: 0;
   }
   .gaeb-document-name {
     flex-basis: 100%;
@@ -685,6 +731,16 @@
   padding-inline-start: 8px;
 }
 @media (max-width: 640px) {
+  .gaeb-ribbon-top {
+    flex-wrap: wrap;
+    gap: 0 6px;
+  }
+  .gaeb-ribbon-tabs {
+    max-width: 100%;
+  }
+  .gaeb-ribbon-quick {
+    margin-inline-start: auto;
+  }
   .gaeb-ribbon-tab {
     padding-inline: 8px;
   }

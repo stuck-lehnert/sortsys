@@ -137,6 +137,7 @@ function CreateOfferFlow({
         ? uiText("Angebot", "Offer")
         : uiText("Angebot erstellen", "Create an offer"),
       fullscreen: !!caseId,
+      accent: "offer",
     });
   }, [caseId, frame]);
   const workspace = useRef<CommercialWorkspaceHandle>(null);

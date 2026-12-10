@@ -6,11 +6,13 @@ import {
   type ReactNode,
 } from "react";
 import { Modal } from "@sortsys/react-components";
+import type { GaebAccent } from "@sortsys/gaeb";
 import { uiText } from "~/lib/i18n";
 export type CommercialDialogPresentation = {
   heading: string;
   label?: string;
   fullscreen: boolean;
+  accent?: GaebAccent;
 };
 const Context = createContext<{
   setPresentation: (value: CommercialDialogPresentation) => void;
@@ -33,7 +35,8 @@ export function CommercialDialogFrame({
         setPresentation((previous) =>
           previous.heading === value.heading &&
           previous.label === value.label &&
-          previous.fullscreen === value.fullscreen
+          previous.fullscreen === value.fullscreen &&
+          previous.accent === value.accent
             ? previous
             : value,
         ),
@@ -52,6 +55,7 @@ export function CommercialDialogFrame({
         edgeToEdge={presentation.fullscreen}
         data-fullheight={presentation.fullscreen || undefined}
         data-fullwidth={presentation.fullscreen || undefined}
+        data-gaeb-accent={presentation.accent}
         className={
           presentation.fullscreen
             ? "project-files-office-modal commercial-editor-modal"

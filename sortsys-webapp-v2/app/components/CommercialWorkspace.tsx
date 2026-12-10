@@ -45,6 +45,7 @@ import { useSessionInfo } from "~/hooks/useSessionInfo";
 import { client } from "~/lib/client";
 import { uiText } from "~/lib/i18n";
 import {
+  commercialAccents,
   commercialError,
   deriveChecked,
   documentAmount,
@@ -252,16 +253,19 @@ export default function CommercialWorkspace({
   );
   useEffect(() => {
     if (!frame || !item) return;
+    const isOffer = ["offer", "variation", "alternative"].includes(item.kind);
+    const documentLabel = active?.fileName ?? item.title;
     frame.setPresentation({
-      heading: ["offer", "variation", "alternative"].includes(item.kind)
+      heading: isOffer
         ? kindLabel(item.kind)
         : active
           ? purposeLabel(active, item.kind)
           : kindLabel(item.kind),
-      label: active?.fileName ?? item.title,
+      label: isOffer ? `${item.reference} · ${documentLabel}` : documentLabel,
       fullscreen: true,
+      accent: commercialAccents[item.kind],
     });
-  }, [frame, item?.kind, item?.title, active?.fileName]);
+  }, [frame, item?.kind, item?.reference, item?.title, active?.fileName]);
   const suppliers = documents.filter(
     (doc) =>
       doc.purpose === (purchasing ? "supplier_offer" : "offer") &&
@@ -1198,15 +1202,6 @@ export default function CommercialWorkspace({
             onClick={() => void run(async () => setActiveId(doc.id))}
           />
         ))}
-      {active && (
-        <EditorIconButton
-          showLabel
-          icon={Download}
-          label={uiText("Herunterladen", "Download")}
-          disabled={busy}
-          onClick={() => void download(active)}
-        />
-      )}
       <EditorIconButton
         showLabel
         icon={RecentlyViewed}
@@ -1251,6 +1246,15 @@ export default function CommercialWorkspace({
             }}
             onSaved={documentSaved}
             onCaseChange={setDetail}
+            fileActions={
+              <EditorIconButton
+                showLabel
+                icon={Download}
+                label={uiText("Herunterladen", "Download")}
+                disabled={busy}
+                onClick={() => void download(active)}
+              />
+            }
             toolbarActions={toolbar}
             workflowNotice={notice}
           />

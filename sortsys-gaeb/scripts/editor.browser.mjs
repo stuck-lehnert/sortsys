@@ -269,7 +269,11 @@ test(
       "%PDF-",
     );
     assert.equal(await page.evaluate(() => window.__nativePrints), 0);
-    assert.equal(await page.locator(".gaeb-ribbon-group-label").count(), 0);
+    assert.deepEqual(await page.locator(".gaeb-ribbon-group-label").allTextContents(), [
+      "Schrift",
+      "Absatz",
+      "Positionen",
+    ]);
     assert.equal(await page.locator(".gaeb-status").count(), 0);
     const button = page.getByRole("button", {
       name: "Position hinzufügen",
@@ -278,6 +282,7 @@ test(
     await button.hover();
     await page.waitForTimeout(600);
     assert.equal(await page.getByRole("tooltip").count(), 0);
+    assert.ok((await button.locator("span").boundingBox()).height >= 26);
     const gap = await button
       .locator("span")
       .evaluate(
@@ -400,6 +405,11 @@ test("ribbon tabs group real commands, retain text selection and support keyboar
   await page
     .getByRole("button", { name: "Neue Angebotsaufforderung", exact: true })
     .click();
+  assert.equal(await page.locator(".gaeb-editor").getAttribute("data-gaeb-accent"), "document");
+  assert.equal(
+    await page.locator(".gaeb-ribbon-top").evaluate((panel) => getComputedStyle(panel).backgroundColor),
+    "rgb(67, 86, 112)",
+  );
   await page
     .getByRole("button", { name: "Position hinzufügen", exact: true })
     .click();
@@ -440,6 +450,8 @@ test("ribbon tabs group real commands, retain text selection and support keyboar
     .getByRole("button", { name: "Menüband einklappen", exact: true })
     .click();
   assert.equal(await page.getByRole("tabpanel").count(), 0);
+  await page.getByRole("group", { name: "Schnellzugriff", exact: true })
+    .getByRole("button", { name: "Rückgängig", exact: true }).waitFor();
   assert.equal(
     await page.getByRole("tab", { name: "Prüfen", exact: true }).count(),
     0,
@@ -447,6 +459,9 @@ test("ribbon tabs group real commands, retain text selection and support keyboar
   await page.getByRole("tab", { name: "Ansicht", exact: true }).click();
   await page.getByRole("tabpanel", { name: "Ansicht", exact: true }).waitFor();
   await page.getByRole("tab", { name: "Ansicht", exact: true }).press("Home");
+  await page.getByRole("tabpanel", { name: "Datei", exact: true })
+    .getByRole("button", { name: "Drucken", exact: true }).waitFor();
+  await page.getByRole("tab", { name: "Datei", exact: true }).press("ArrowRight");
   await page.getByRole("tabpanel", { name: "Start", exact: true }).waitFor();
   if (process.env.SORTSYS_UI_SCREENSHOTS)
     await page.screenshot({

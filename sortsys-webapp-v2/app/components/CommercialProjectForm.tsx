@@ -12,10 +12,12 @@ import { uiText } from "~/lib/i18n";
 import { useSessionInfo } from "~/hooks/useSessionInfo";
 import {
   commercialError,
+  contractDocument,
   deriveChecked,
   loadCommercialDocument,
   storeCommercialDocument,
   type CommercialCase,
+  type CommercialDerivationSource,
   type CommercialDocument,
 } from "~/lib/commercial";
 import { MyCallout } from "~/components/MyCallout";
@@ -24,17 +26,19 @@ export function CommercialProjectForm({
   projectId,
   projectTitle,
   kind,
+  documentSource,
   onCreated,
 }: {
   projectId: string;
   projectTitle?: string;
   kind: "subcontract" | "measurement" | "procurement" | "calculation";
+  documentSource?: CommercialDerivationSource;
   onCreated: (id: string) => void;
 }) {
   const session = useSessionInfo();
   const [title, setTitle] = useState("");
   const [contracts, setContracts] = useState<CommercialCase[]>([]);
-  const [parentId, setParentId] = useState("");
+  const [parentId, setParentId] = useState(documentSource?.caseId ?? "");
   const [source, setSource] = useState<{
     doc: CommercialDocument;
     xml: string;
@@ -66,7 +70,7 @@ export function CommercialProjectForm({
             item.status === "accepted",
         );
         setContracts(contracts);
-        setParentId(contracts[0]?.id ?? "");
+        if (!documentSource) setParentId(contracts[0]?.id ?? "");
         setOccupied(
           new Set(
             (values ?? [])
@@ -88,7 +92,7 @@ export function CommercialProjectForm({
     return () => {
       active = false;
     };
-  }, [projectId]);
+  }, [projectId, documentSource]);
   useEffect(() => {
     if (!parentId) return;
     let active = true;
@@ -102,9 +106,7 @@ export function CommercialProjectForm({
         { strategy: "network-only" },
       );
       if (error || !value) throw error ?? new Error("load-failed");
-      const doc =
-        value.documents.find((doc) => doc.purpose === "order") ??
-        value.documents.find((doc) => doc.purpose === "offer");
+      const doc = contractDocument(value.documents, documentSource);
       if (!doc) throw new Error("workflow-reference-required");
       const loaded = await loadCommercialDocument(parentId, doc.id);
       const model = new GaebDocument(loaded.xml, doc.fileName);
@@ -135,7 +137,7 @@ export function CommercialProjectForm({
     return () => {
       active = false;
     };
-  }, [parentId, kind]);
+  }, [parentId, kind, documentSource]);
   const create = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!source) return;
@@ -227,26 +229,32 @@ export function CommercialProjectForm({
         }
         disabled={busy || !!createdId}
       />
-      <Select
-        labelText={uiText(
-          "Zugehöriger Auftrag / Nachtrag",
-          "Related contract / variation",
-        )}
-        value={parentId}
-        disabled={busy || !!createdId}
-        onChange={(event: { target: { value: string } }) =>
-          setParentId(event.target.value)
-        }
-      >
-        {contracts.map((item) => (
-          <SelectItem
-            key={item.id}
-            value={item.id}
-            text={`${item.reference} · ${item.title}`}
-          />
-        ))}
-      </Select>
-      {!contracts.length && !busy && (
+      {documentSource ? (
+        <p className="break-all text-sm text-muted">
+          {uiText("Grundlage", "Source document")} · {documentSource.fileName}
+        </p>
+      ) : (
+        <Select
+          labelText={uiText(
+            "Zugehöriger Auftrag / Nachtrag",
+            "Related contract / variation",
+          )}
+          value={parentId}
+          disabled={busy || !!createdId}
+          onChange={(event: { target: { value: string } }) =>
+            setParentId(event.target.value)
+          }
+        >
+          {contracts.map((item) => (
+            <SelectItem
+              key={item.id}
+              value={item.id}
+              text={`${item.reference} · ${item.title}`}
+            />
+          ))}
+        </Select>
+      )}
+      {!documentSource && !contracts.length && !busy && (
         <p className="text-sm">
           {uiText(
             "Es wird zuerst ein angenommenes Angebot oder ein angenommener Nachtrag in diesem Projekt benötigt.",

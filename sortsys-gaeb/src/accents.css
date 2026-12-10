@@ -1,0 +1,27 @@
+[data-gaeb-accent="document"] {
+  --gaeb-chrome: #435670;
+}
+
+[data-gaeb-accent="offer"] {
+  --gaeb-chrome: #25568f;
+}
+
+[data-gaeb-accent="invoice"] {
+  --gaeb-chrome: #1b6147;
+}
+
+[data-gaeb-accent="order"] {
+  --gaeb-chrome: #145c6b;
+}
+
+[data-gaeb-accent="measurement"] {
+  --gaeb-chrome: #604283;
+}
+
+[data-gaeb-accent="calculation"] {
+  --gaeb-chrome: #88481f;
+}
+
+[data-gaeb-accent="trade"] {
+  --gaeb-chrome: #754064;
+}

@@ -1,5 +1,14 @@
 import { useGaebViewPreferences } from "~/hooks/useGaebViewPreferences";
+import { useSessionInfo } from "~/hooks/useSessionInfo";
 import { MyCallout } from "./MyCallout";
+import { MyDropdown } from "./MyDropdown";
+import { Icons } from "~/lib/icons";
+import {
+  CommercialDerivationDialog,
+  derivationLabel,
+  type Derivation,
+  type DerivationKind,
+} from "./CommercialDerivationDialog";
 import {
   useCallback,
   useEffect,
@@ -11,6 +20,9 @@ import { Button, Loading, Modal } from "@sortsys/react-components";
 import {
   GaebEditor,
   GaebDocument,
+  gaebDocumentName,
+  gaebFilePhase,
+  gaebPhaseAccent,
   gaebNetAmount,
   mergeGaebDocuments,
   validateGaebInBrowser,
@@ -18,13 +30,20 @@ import {
   SharedFields,
   type Collaborator,
   type ConnectionStatus,
+  type GaebPhase,
 } from "@sortsys/gaeb";
 import "@sortsys/gaeb/styles.css";
 import { useCommercialDialogFrame } from "./CommercialDialogFrame";
 import { client, API_ENDPOINT, reportClientError } from "~/lib/client";
 import { uiText, useI18n } from "~/lib/i18n";
 import type { QueryResult } from "@sortsys/v2-client";
-import type { CommercialDetail } from "~/lib/commercial";
+import {
+  commercialAccents,
+  commercialError,
+  type CommercialCase,
+  type CommercialDetail,
+  type CommercialKind,
+} from "~/lib/commercial";
 
 export type GaebSavedRevision = {
   id: string;
@@ -47,13 +66,16 @@ type Props = (
   fileName: string;
   onClose?: () => void;
   dialogTitle?: string;
+  dialogLabel?: string;
   documentTitle?: string;
   projectTitle?: string;
-  documentKind?: string;
+  documentKind?: CommercialKind;
+  derivationContract?: Pick<CommercialCase, "projectId" | "projectTitle" | "status">;
   editable?: boolean;
   workspaceRef?: React.Ref<GaebWorkspaceHandle>;
   onSaved?: (revision: GaebSavedRevision) => void;
   onCaseChange?: (detail: CommercialDetail) => void;
+  fileActions?: React.ReactNode;
   toolbarActions?: React.ReactNode;
   workflowNotice?: React.ReactNode;
 };
@@ -65,20 +87,33 @@ export default function GaebFileModal({
   fileName,
   onClose,
   dialogTitle,
+  dialogLabel,
   documentTitle,
   projectTitle,
   documentKind,
+  derivationContract,
   editable,
   workspaceRef,
   onSaved,
   onCaseChange,
+  fileActions,
   toolbarActions,
   workflowNotice,
 }: Props) {
   const { locale } = useI18n();
+  const editorLocale = locale === "en" ? "en" : "de";
   const frame = useCommercialDialogFrame();
+  const permissions = useSessionInfo();
   const [session, setSession] = useState<Session | null>(null);
+  const [documentPhase, setDocumentPhase] = useState<GaebPhase | null>(null);
+  const phase = documentPhase ?? gaebFilePhase(session?.fileName ?? fileName);
+  const accent = documentKind
+    ? commercialAccents[documentKind]
+    : gaebPhaseAccent(phase);
   const [failure, setFailure] = useState("");
+  const [derivation, setDerivation] = useState<Derivation>();
+  const [deriving, setDeriving] = useState(false);
+  const [derivationError, setDerivationError] = useState("");
   const [retry, setRetry] = useState(0);
   const view = useGaebViewPreferences(retry);
   const [dirty, setDirty] = useState(false);
@@ -121,6 +156,7 @@ export default function GaebFileModal({
   useEffect(() => {
     let active = true;
     setSession(null);
+    setDocumentPhase(null);
     setFailure("");
     setRemoteXml(undefined);
     setDirty(false);
@@ -272,6 +308,60 @@ export default function GaebFileModal({
     if (!dirty || (await editor.current?.save())) close();
     else setDiscard(true);
   };
+  const contractProjectId = derivationContract?.status === "accepted"
+    ? derivationContract.projectId
+    : undefined;
+  const pricedScope = phase === "84" || phase === "85" || phase === "86" || phase === "87";
+  const derivationKinds: DerivationKind[] = [];
+  if (session && permissions.canDo("manage:projects") && (phase === "83" || pricedScope)) {
+    derivationKinds.push("offer");
+    if (pricedScope && (contractProjectId || projectId)) derivationKinds.push("invoice");
+    if (pricedScope && contractProjectId) {
+      derivationKinds.push("measurement", "calculation", "procurement", "subcontract");
+    }
+  }
+  const startDerivation = async (kind: DerivationKind) => {
+    if (deriving) return;
+    setDeriving(true);
+    setDerivationError("");
+    try {
+      await view.flush();
+      if (!(await editor.current?.save())) throw new Error("save-failed");
+      if (kind !== "offer" && caseId && documentId && contractProjectId) {
+        setDerivation({
+          kind,
+          projectId: contractProjectId,
+          projectTitle: derivationContract?.projectTitle ?? undefined,
+          source: { caseId, documentId, fileName: session?.fileName ?? fileName },
+        });
+        return;
+      }
+      const current = await loadCurrent();
+      if (kind === "offer") {
+        setDerivation({ kind, source: current });
+      } else if (projectId && kind === "invoice") {
+        const source = new GaebDocument(current.xml, current.fileName);
+        const sourcePhase = source.phase;
+        if (sourcePhase !== "84" && sourcePhase !== "85" && sourcePhase !== "86" && sourcePhase !== "87") {
+          throw new Error("workflow-reference-required");
+        }
+        setDerivation({
+          kind: "adopt",
+          projectId,
+          source: {
+            xml: current.xml,
+            name: current.fileName.replace(/\.[dp](84|85|86|87)$/i, ".x$1"),
+            phase: sourcePhase,
+            referenceXml: current.referenceXml ?? undefined,
+          },
+        });
+      }
+    } catch (error) {
+      setDerivationError(commercialError(error));
+    } finally {
+      setDeriving(false);
+    }
+  };
   const content = failure ? (
     <div className="gaeb-empty" role="alert">
       <p>{failure}</p>
@@ -305,10 +395,28 @@ export default function GaebFileModal({
           { projectTitle, documentKind },
         );
       }}
+      fileActions={fileActions}
       toolbarActions={toolbarActions}
+      derivationActions={derivationKinds.length ? (
+        <MyDropdown
+          size="sm"
+          icon={Icons.DocumentAdd}
+          label={uiText("Ableiten", "Derive")}
+          items={derivationKinds.map((kind) => ({
+            label: derivationLabel(kind),
+            disabled: deriving,
+            onClick: () => void startDerivation(kind),
+          }))}
+        />
+      ) : undefined}
       workflowNotice={
         <>
           {workflowNotice}
+          {derivationError && (
+            <MyCallout kind="error" title={uiText("Ableiten fehlgeschlagen", "Derivation failed")}>
+              {derivationError}
+            </MyCallout>
+          )}
           {view.error && (
             <MyCallout
               kind="warning"
@@ -333,16 +441,15 @@ export default function GaebFileModal({
       documentTitle={documentTitle}
       projectTitle={projectTitle}
       headingLabel={
-        documentKind === "variation" &&
-        ["83", "84"].includes(
-          new GaebDocument(session.xml, session.fileName).phase,
-        )
+        documentKind === "variation" && (phase === "83" || phase === "84")
           ? uiText("Nachtragsangebot", "Variation offer")
           : undefined
       }
+      onDocumentPhase={setDocumentPhase}
       fileName={session.fileName}
+      accent={accent}
       canEdit={canEdit && editable !== false}
-      locale={locale === "en" ? "en" : "de"}
+      locale={editorLocale}
       onSave={save}
       onSaveError={(error, stage) => {
         void reportClientError({
@@ -393,20 +500,22 @@ export default function GaebFileModal({
           passiveModal
           modalHeading={
             dialogTitle ??
-            (!canEdit
-              ? uiText("GAEB ansehen", "View GAEB")
-              : uiText("GAEB bearbeiten", "Edit GAEB"))
+            (phase ? gaebDocumentName(phase, editorLocale) : uiText("GAEB-Dokument", "GAEB document"))
           }
-          modalLabel={fileName}
+          modalLabel={dialogLabel ?? fileName}
           closeButtonLabel={uiText("Schließen", "Close")}
           onRequestClose={() => void requestClose()}
           edgeToEdge
           data-fullheight="true"
           data-fullwidth="true"
+          data-gaeb-accent={accent}
           className="project-files-office-modal commercial-editor-modal"
         >
           {content}
         </Modal>
+      )}
+      {derivation && (
+        <CommercialDerivationDialog derivation={derivation} onClose={() => setDerivation(undefined)} />
       )}
       <Modal
         open={discard}

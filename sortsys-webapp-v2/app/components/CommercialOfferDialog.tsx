@@ -138,9 +138,6 @@ export function CommercialOfferDialog({
   );
   const toolbar = (
     <>
-      <span className="min-w-0 break-all text-sm">
-        {uiText("Angebotsnummer", "Offer number")}: <code>{current.reference}</code>
-      </span>
       {canManage &&
         current.kind !== "alternative" &&
         (offer || inquiry) &&
@@ -279,15 +276,6 @@ export function CommercialOfferDialog({
             onClick={() => actions.openDocument(doc.id)}
           />
         ))}
-      {active && (
-        <EditorIconButton
-          showLabel
-          icon={Download}
-          label={uiText("Herunterladen", "Download")}
-          disabled={busy}
-          onClick={() => actions.download(active)}
-        />
-      )}
       {order && offer && (
         <EditorIconButton
           showLabel
@@ -384,6 +372,7 @@ export function CommercialOfferDialog({
             caseId={current.id}
             documentId={active.id}
             fileName={active.fileName}
+            dialogLabel={`${current.reference} · ${active.fileName}`}
             dialogTitle={
               current.kind === "alternative"
                 ? uiText("Nebenangebot", "Alternative offer")
@@ -402,7 +391,17 @@ export function CommercialOfferDialog({
             documentTitle={current.title}
             projectTitle={current.projectTitle ?? undefined}
             documentKind={current.kind}
+            derivationContract={current}
             onCaseChange={onCaseChange}
+            fileActions={
+              <EditorIconButton
+                showLabel
+                icon={Download}
+                label={uiText("Herunterladen", "Download")}
+                disabled={busy}
+                onClick={() => actions.download(active)}
+              />
+            }
             toolbarActions={toolbar}
             workflowNotice={notice}
           />
@@ -445,7 +444,7 @@ export function CommercialOfferDialog({
           data-fullheight="true"
           data-fullwidth="true"
           modalHeading={uiText("Angebot", "Offer")}
-          modalLabel={current.title}
+          modalLabel={`${current.reference} · ${current.title}`}
           onRequestClose={onClose}
           closeButtonLabel={uiText("Schließen", "Close")}
         >

@@ -22,6 +22,20 @@ let page;
 let api;
 let errors;
 
+async function openWorkflowTab(scope = page) {
+  await scope.getByRole("tab", { name: /^(Vorgang|Workflow)$/ }).click();
+}
+
+async function assertEditorAccent(dialog, accent, color) {
+  assert.equal(await dialog.locator(".gaeb-editor").getAttribute("data-gaeb-accent"), accent);
+  for (const selector of [".ss-modal-header", ".gaeb-ribbon-top"]) {
+    assert.equal(
+      await dialog.locator(selector).evaluate((element) => getComputedStyle(element).backgroundColor),
+      color,
+    );
+  }
+}
+
 const existingContact = {
   id: "1dag4dqo8npse",
   salutation: null,
@@ -2107,6 +2121,7 @@ for (const canEdit of [true, false]) {
   test(`actual GAEB files open in their native editor and respect canEdit=${canEdit}`, async () => {
     populateAttachments();
     const date = new Date("2026-10-27T08:00:00Z");
+    const fileName = canEdit ? "Angebot.x84" : "Angebot.xml";
     const xml =
       '<?xml version="1.0" encoding="UTF-8"?><GAEB xmlns="http://www.gaeb.de/GAEB_DA_XML/DA84/3.3"><GAEBInfo><Version>3.3</Version><VersDate>2021-05</VersDate><Date>2026-11-04</Date></GAEBInfo><Award><DP>84</DP><CTR><Address><Name1>Fixture</Name1><Street>Teststraße 1</Street><PCode>10115</PCode><City>Berlin</City></Address><CntryType>EEA</CntryType></CTR><BoQ ID="boq"><BoQInfo><Name>Fixture bid</Name><BoQBkdn><Type>Item</Type><Length>4</Length><Num>Yes</Num></BoQBkdn></BoQInfo><BoQBody><Itemlist><Item ID="item1" RNoPart="0001"><Qty>2.000</Qty><UP>10.000</UP><IT>20.00</IT></Item></Itemlist></BoQBody></BoQ></Award></GAEB>';
     api.respond("projects.files.list", [
@@ -2114,8 +2129,8 @@ for (const canEdit of [true, false]) {
         id: "gaeb-file",
         projectId: "project-fixture",
         folderId: null,
-        fileName: "Angebot.x84",
-        mimeType: "application/xml",
+        fileName,
+        mimeType: "application/vnd.gaeb+xml",
         kind: "file",
         status: "uploaded",
         sizeBytes: xml.length,
@@ -2128,20 +2143,20 @@ for (const canEdit of [true, false]) {
     api.respond("projects.files.folders.list", []);
     api.respond("projects.files.xmlContent", {
       xml,
-      fileName: "Angebot.x84",
+      fileName,
       version: 1n,
       canEdit,
     });
     api.respond("projects.files.xmlSave", { version: 2n, savedAt: date });
     await page.setViewportSize({ width: canEdit ? 1400 : 390, height: 900 });
     await openApplication("/projects/project-fixture/files", "en");
-    await page.getByRole("button", { name: /Angebot.x84/ }).click();
+    await page.getByRole("button", { name: fileName, exact: true }).click();
     assert.equal(
       new URL(page.url()).pathname,
       "/projects/project-fixture/files/gaeb-file",
     );
     const dialog = page.getByRole("dialog", {
-      name: canEdit ? "Edit GAEB" : "View GAEB",
+      name: "Bid",
       exact: true,
     });
     const quantityTarget = dialog.getByRole("button", {
@@ -2356,11 +2371,11 @@ test("two GAEB editors autosave parallel changes and reconnect without overwriti
     await openApplication("/projects/project-fixture/files", "en");
     await page.getByRole("button", { name: /Angebot.x84/ }).click();
     const firstEditor = originalPage.getByRole("dialog", {
-      name: "Edit GAEB",
+      name: "Bid",
       exact: true,
     });
     const secondEditor = second.getByRole("dialog", {
-      name: "Edit GAEB",
+      name: "Bid",
       exact: true,
     });
     await firstEditor.getByLabel("Ben Schneider", { exact: true }).waitFor();
@@ -3723,6 +3738,7 @@ for (const [locale, theme, width] of [
         .count(),
       0,
     );
+    await openWorkflowTab(editorDialog);
     const fileChooser = page.waitForEvent("filechooser");
     await editorDialog
       .getByRole("button", {
@@ -3738,13 +3754,14 @@ for (const [locale, theme, width] of [
       mimeType: "application/xml",
       buffer: Buffer.from(inquiryXml),
     });
-    await editorDialog.getByText("School.x83", { exact: true }).waitFor();
+    await editorDialog.locator(".ss-modal-label").filter({ hasText: "School.x83" }).waitFor();
     assert.equal(
       [...state.documents.values()].filter((doc) => doc.purpose === "offer")
         .length,
       0,
       "Reading an inquiry must not start pricing implicitly",
     );
+    await openWorkflowTab(editorDialog);
     await editorDialog
       .getByRole("button", {
         name: locale === "de" ? "Kalkulation beginnen" : "Start pricing",
@@ -3866,6 +3883,7 @@ for (const [locale, theme, width] of [
         .getAttribute("data-fixture-path"),
       "/offers",
     );
+    await openWorkflowTab(editorDialog);
     await page
       .getByRole("button", {
         name: locale === "de" ? "Abgabe erfassen" : "Record submission",
@@ -4059,6 +4077,7 @@ for (const [locale, theme, width] of [
         .count(),
       0,
     );
+    await openWorkflowTab(measuredEditor);
     await measuredEditor
       .getByRole("button", {
         name: locale === "de" ? "Einreichung erfassen" : "Record submission",
@@ -4232,6 +4251,7 @@ test("contractor subcontract package selects contract work, compares purchase bi
       .count(),
     0,
   );
+  await openWorkflowTab(editor);
   await editor
     .getByRole("button", { name: "Record inquiry", exact: true })
     .click();
@@ -4266,6 +4286,7 @@ test("contractor subcontract package selects contract work, compares purchase bi
     1,
     "The editor stays open without a workflow overview",
   );
+  await openWorkflowTab(editor);
   await editor
     .getByRole("button", { name: "Compare purchase offers", exact: true })
     .click();
@@ -4889,6 +4910,7 @@ test("offer scope autosaves before pricing and changed quantities reuse the exis
   await input.fill("Install the new insulation");
   await input.press("Tab");
   await input.fill("4.500");
+  await openWorkflowTab(dialog);
   await dialog
     .getByRole("button", { name: "Start pricing", exact: true })
     .click();
@@ -4919,7 +4941,9 @@ test("offer scope autosaves before pricing and changed quantities reuse the exis
       .count(),
     0,
   );
+  await dialog.getByRole("tab", { name: "File", exact: true }).click();
   await dialog.getByRole("button", { name: "Download", exact: true }).waitFor();
+  await openWorkflowTab(dialog);
   await dialog
     .getByRole("button", { name: "Workflow history", exact: true })
     .click();
@@ -4936,6 +4960,7 @@ test("offer scope autosaves before pricing and changed quantities reuse the exis
   await dialog
     .locator('xpath=descendant-or-self::*[@data-save-state="saved"]')
     .waitFor();
+  await openWorkflowTab(dialog);
   await dialog
     .getByRole("button", { name: "Edit scope of work", exact: true })
     .click();
@@ -4949,6 +4974,7 @@ test("offer scope autosaves before pricing and changed quantities reuse the exis
   await dialog
     .locator('xpath=descendant-or-self::*[@data-save-state="saved"]')
     .waitFor();
+  await openWorkflowTab(dialog);
   await dialog
     .getByRole("button", { name: "Update pricing", exact: true })
     .click();
@@ -5254,6 +5280,8 @@ test("live offer text and cursors synchronize before autosave and workflow updat
     );
     state.cases.get("overlay-0").case.status = "sent";
     broadcast({ type: "case", detail: caseDetail() });
+    await openWorkflowTab(firstEditor);
+    await openWorkflowTab(secondEditor);
     await firstEditor
       .getByRole("button", { name: "Revise offer", exact: true })
       .waitFor();
@@ -5435,13 +5463,43 @@ test("previous-position autocomplete searches descriptions and reuses the comple
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
 });
 
-test("offer ribbon groups workflow and editing commands with a compact title bar on desktop and mobile", async () => {
-  seedOverlayOffers(1, true);
+test("alternative offer ribbon groups commands and keeps the reference in the title bar on desktop and mobile", async () => {
+  const { cases, documents } = seedOverlayOffers(1, true);
+  Object.assign(cases.get("overlay-0").case, {
+    kind: "alternative",
+    reference: "NEB-2026-000002",
+    status: "sent",
+  });
+  Object.assign(documents.get("scope-0"), {
+    purpose: "alternative",
+    phase: "85",
+    fileName: "ANG-2026-000001-Nebenangebot.x85",
+    xml: await readFile(new URL("../../../sortsys-gaeb/scripts/fixtures/native-seed/demo.x85", import.meta.url), "utf8"),
+  });
   await openApplication("/offers", "en");
   await page.getByText("Offer 0", { exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Offer", exact: true });
+  const dialog = page.getByRole("dialog", { name: "Alternative offer", exact: true });
   await dialog.locator(".gaeb-editor").waitFor();
   await dialog.getByRole("tabpanel", { name: "Home", exact: true }).waitFor();
+  await assertEditorAccent(dialog, "offer", "rgb(37, 86, 143)");
+  assert.equal(
+    await dialog.locator(".ss-modal-label").innerText(),
+    "NEB-2026-000002 · ANG-2026-000001-Nebenangebot.x85",
+  );
+  const ribbon = dialog.getByRole("tablist", { name: "Ribbon", exact: true });
+  assert.deepEqual(await ribbon.getByRole("tab").allTextContents(), ["File", "Home", "Insert", "View", "Workflow"]);
+  assert.equal(await dialog.locator(".gaeb-office-ribbon").getByText("NEB-2026-000002", { exact: false }).count(), 0);
+  const home = dialog.getByRole("tabpanel", { name: "Home", exact: true });
+  assert.deepEqual(await home.locator(".gaeb-ribbon-group-label").allTextContents(), ["Font", "Paragraph", "Items"]);
+  assert.equal(await home.getByRole("button", { name: "Workflow history", exact: true }).count(), 0);
+  await dialog.getByRole("tab", { name: "File", exact: true }).click();
+  await dialog.getByRole("tabpanel", { name: "File", exact: true })
+    .getByRole("button", { name: "Download", exact: true }).waitFor();
+  await openWorkflowTab(dialog);
+  const workflow = dialog.getByRole("tabpanel", { name: "Workflow", exact: true });
+  await workflow.getByRole("button", { name: "Workflow history", exact: true }).waitFor();
+  await workflow.getByRole("button", { name: "Open customer order", exact: true }).waitFor();
+  await dialog.getByRole("tab", { name: "Home", exact: true }).click();
   const heading = await dialog.locator(".ss-modal-heading").boundingBox();
   const label = await dialog.locator(".ss-modal-label").boundingBox();
   assert.ok(
@@ -5471,13 +5529,14 @@ for (const locale of ["de", "en"]) {
   test(`offer header shows scope and pricing clearly with compact labels in ${locale}`, async () => {
     seedOverlayOffers(1, true);
     await page.setViewportSize({ width: 1400, height: 900 });
-    await openApplication("/offers", locale);
+    await openApplication("/offers", locale, locale === "de" ? "dark" : "light");
     await page.getByText("Offer 0", { exact: true }).click();
     const dialog = page.getByRole("dialog", {
       name: locale === "de" ? "Angebot" : "Offer",
       exact: true,
     });
     await dialog.locator(".gaeb-editor").waitFor();
+    await openWorkflowTab(dialog);
     const header = async (name) => {
       if (!process.env.SORTSYS_UI_SCREENSHOTS) return;
       await page.mouse.move(5, 5);
@@ -5520,6 +5579,7 @@ for (const locale of ["de", "en"]) {
       })
       .and(page.locator(":enabled"))
       .waitFor();
+    await openWorkflowTab(dialog);
     assert.equal(
       await dialog
         .getByRole("button", {
@@ -5559,6 +5619,7 @@ for (const locale of ["de", "en"]) {
       })
       .and(page.locator(":enabled"))
       .waitFor();
+    await openWorkflowTab(dialog);
     const calculation = dialog.getByRole("button", {
       name: locale === "de" ? "Kalkulation öffnen" : "Open pricing",
       exact: true,
@@ -5755,6 +5816,7 @@ test("offer hierarchy edits stay inside the fullscreen focus scope and flow into
   );
   assert.match(scope.xml, /<Qty>4.000<\/Qty>/);
   assert.equal((scope.xml.match(/<Type>BoQLevel<\/Type>/g) ?? []).length, 2);
+  await openWorkflowTab(dialog);
   await dialog
     .getByRole("button", { name: "Start pricing", exact: true })
     .click();
@@ -5792,6 +5854,7 @@ test("offer rows drag inside fullscreen, retain prices by ID and cancel keyboard
   await dialog
     .locator('xpath=descendant-or-self::*[@data-save-state="saved"]')
     .waitFor();
+  await openWorkflowTab(dialog);
   await dialog
     .getByRole("button", { name: "Start pricing", exact: true })
     .click();
@@ -5822,6 +5885,7 @@ test("offer rows drag inside fullscreen, retain prices by ID and cancel keyboard
     }, xml);
   const originalPrices = await pricesById(bid.xml);
   assert.deepEqual(Object.values(originalPrices), ["11.000", "22.000"]);
+  await openWorkflowTab(dialog);
   await dialog
     .getByRole("button", { name: "Edit scope of work", exact: true })
     .click();
@@ -5851,6 +5915,7 @@ test("offer rows drag inside fullscreen, retain prices by ID and cancel keyboard
     (doc) => doc.purpose === "inquiry",
   );
   assert.ok(scope.xml.indexOf("Beta") < scope.xml.indexOf("Alpha"));
+  await openWorkflowTab(dialog);
   await dialog
     .getByRole("button", { name: "Update pricing", exact: true })
     .click();
@@ -5872,6 +5937,7 @@ test("offer inquiry button rejects the wrong phase inside the dialog without rep
   const dialog = page.getByRole("dialog", { name: "Offer", exact: true });
   const before = [...state.documents.values()][0].xml;
   const chooser = page.waitForEvent("filechooser");
+  await openWorkflowTab(dialog);
   await dialog
     .getByRole("button", { name: "Read work inquiry", exact: true })
     .click();
@@ -5937,6 +6003,7 @@ test("read-only offers open directly in fullscreen without mutation actions or a
   await page.getByText("Read-only offer", { exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Offer", exact: true });
   await dialog.locator(".gaeb-editor").waitFor();
+  await openWorkflowTab(dialog);
   assert.equal(await dialog.locator('[draggable="true"]').count(), 0);
   assert.equal(
     await dialog.getByRole("button", { name: /Move entry/ }).count(),
@@ -6465,7 +6532,9 @@ for (const format of ["x", "d", "p"]) {
       await form.getByRole("button", { name: "Adopt existing contract", exact: true }).click();
       const editor = page.getByRole("dialog").filter({ has: page.locator(".gaeb-editor") });
       await editor.locator("canvas").first().waitFor();
-      await editor.getByText(`Bestand.x${phase}`, { exact: true }).waitFor();
+      await editor.locator(".ss-modal-header")
+        .getByText(new RegExp(`Bestand\\.x${phase}$`))
+        .waitFor();
       const request = api.requests.find(({ path }) => path === "commercial.cases.adoptContract");
       assert.equal(request.input.sourcePhase, phase);
       assert.equal(request.input.sourceFileName, `Bestand.x${phase}`);
@@ -6586,6 +6655,11 @@ async function seedExtendedContract() {
     sourceDocumentId: null,
     sourceVersion: null,
   });
+  seedBillingContext();
+  return state;
+}
+
+function seedBillingContext() {
   api.respond("commercial.invoices.context", {
     progressInvoices: [],
     hasInvoice: false,
@@ -6599,8 +6673,134 @@ async function seedExtendedContract() {
     phoneNumbers: [],
     emailAddresses: [],
   });
+}
+
+async function openConfirmationDerivation() {
+  const state = await seedExtendedContract();
+  const xml = await readFile(
+    new URL("../../../sortsys-gaeb/scripts/fixtures/native-seed/demo.x87", import.meta.url),
+    "utf8",
+  );
+  state.documents.set("extended-confirmation", {
+    id: "extended-confirmation",
+    caseId: "extended-contract",
+    purpose: "confirmation",
+    phase: "87",
+    fileName: "Auftragsbestätigung.x87",
+    xml,
+    version: 3n,
+    readOnly: true,
+    sourceDocumentId: "extended-order",
+    sourceVersion: 1n,
+  });
+  await openApplication("/gaeb/extended-contract", "en");
+  const editor = page.getByRole("dialog", { name: "Offer", exact: true });
+  await openWorkflowTab(editor);
+  await editor.getByRole("button", { name: "Open order confirmation", exact: true }).click();
+  await editor.getByText(/Auftragsbestätigung\.x87/).first().waitFor();
+  await editor.getByRole("tab", { name: "Home", exact: true }).click();
+  const derive = editor.getByRole("button", { name: "Derive", exact: true });
+  await derive.focus();
+  await derive.press("Enter");
   return state;
 }
+
+test("ribbon derives a draft invoice from the opened X87 rather than the X86", async () => {
+  const state = await openConfirmationDerivation();
+  const menu = page.getByRole("menu", { name: "Derive", exact: true });
+  for (const name of [
+    "Create a new offer", "Create measurement", "Create calculation",
+    "Create price inquiry", "Create subcontract package",
+  ]) {
+    await menu.getByRole("menuitem", { name, exact: true }).waitFor();
+  }
+  await menu.getByRole("menuitem", { name: "Create invoice", exact: true }).click();
+  const form = page.getByRole("dialog", { name: "Create invoice", exact: true });
+  await form.getByText(/Source document.*Auftragsbestätigung\.x87/).waitFor();
+  await form.getByRole("textbox", { name: /^Your tax number \/ VAT ID/ }).fill("DEMO-123");
+  await form.getByRole("button", { name: "Edit invoice", exact: true }).click();
+  const invoiceEditor = page.getByRole("dialog", { name: "Invoice", exact: true });
+  await invoiceEditor.locator("canvas").first().waitFor();
+  const invoice = [...state.documents.values()].find((doc) => doc.purpose === "invoice");
+  assert.equal(invoice.phase, "89");
+  assert.equal(invoice.sourceDocumentId, "extended-confirmation");
+  assert.equal(invoice.sourceVersion, 3n);
+  assert.equal(state.cases.get(invoice.caseId).case.parentCaseId, "extended-contract");
+  assert.equal(state.cases.get(invoice.caseId).case.status, "draft");
+  assert.equal(await invoiceEditor.getByRole("button", { name: "Derive", exact: true }).count(), 0);
+  await page.goBack();
+  await page.waitForURL((url) => url.pathname === "/gaeb/extended-contract");
+  await page.getByRole("dialog", { name: "Offer", exact: true })
+    .getByText(/Auftragsbestätigung\.x87/).first().waitFor();
+});
+
+test("ribbon derives an independent offer with scope and prices from X87", async () => {
+  const state = await openConfirmationDerivation();
+  await page.getByRole("menuitem", { name: "Create a new offer", exact: true }).click();
+  const form = page.getByRole("dialog", { name: "Create a new offer", exact: true });
+  await form.getByRole("textbox", { name: /^Title/ }).fill("Follow-up offer");
+  await form.getByRole("combobox", { name: /^Customer/ }).fill("Fixture");
+  await page.getByRole("option", { name: "Fixture Customer", exact: true }).click();
+  await form.getByRole("button", { name: "Create an offer", exact: true }).click();
+  await page.getByRole("dialog", { name: "Offer", exact: true })
+    .getByText(/Follow-up offer\.x84/).first().waitFor();
+  const { case: offer } = [...state.cases.values()].find(({ case: entry }) => entry.title === "Follow-up offer");
+  assert.equal(offer.projectId, null);
+  assert.equal(offer.parentCaseId, null);
+  assert.equal(offer.status, "draft");
+  assert.equal(state.cases.get("extended-contract").case.status, "accepted");
+  const documents = [...state.documents.values()].filter((doc) => doc.caseId === offer.id);
+  const scope = documents.find((doc) => doc.phase === "83");
+  const prices = documents.find((doc) => doc.phase === "84");
+  assert.match(scope.xml, /Innenwandanstrich/);
+  assert.match(prices.xml, /<UP>72\.717<\/UP>/);
+  assert.equal(prices.sourceDocumentId, scope.id);
+  assert.equal(prices.sourceVersion, scope.version);
+});
+
+test("ribbon adopts a project X87 before drafting its invoice", async () => {
+  populateAttachments();
+  const state = seedAdoption();
+  seedBillingContext();
+  const xml = await readFile(
+    new URL("../../../sortsys-gaeb/scripts/fixtures/native-seed/demo.x87", import.meta.url),
+    "utf8",
+  );
+  const date = new Date();
+  const fileName = "Bestand.x87";
+  api.respond("projects.files.list", [{
+    id: "gaeb-file",
+    projectId: "project-fixture",
+    folderId: null,
+    fileName,
+    mimeType: "application/vnd.gaeb+xml",
+    kind: "file",
+    status: "uploaded",
+    sizeBytes: xml.length,
+    textExtractionStatus: "none",
+    createdAt: date,
+    modifiedAt: date,
+    uploadedAt: date,
+  }]);
+  api.respond("projects.files.folders.list", []);
+  api.respond("projects.files.xmlContent", { xml, fileName, version: 1n, canEdit: false });
+  await page.setViewportSize({ width: 390, height: 900 });
+  await openApplication("/projects/project-fixture/files", "de", "dark");
+  await page.getByRole("button", { name: fileName, exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "Auftragsbestätigung", exact: true });
+  await editor.getByRole("button", { name: "Ableiten", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Rechnung erstellen", exact: true }).click();
+  const adoption = page.getByRole("dialog", { name: "Vertragsgrundlage übernehmen", exact: true });
+  await adoption.getByText(fileName, { exact: true }).waitFor();
+  await adoption.getByRole("button", { name: /übernehmen/i }).click();
+  const form = page.getByRole("dialog", { name: "Rechnung erstellen", exact: true });
+  await form.getByRole("textbox", { name: /^Eigene Steuernummer/ }).fill("DEMO-123");
+  await form.getByRole("button", { name: "Rechnung bearbeiten", exact: true }).click();
+  await page.getByRole("dialog", { name: "Rechnung", exact: true }).locator("canvas").first().waitFor();
+  const invoice = [...state.documents.values()].find((doc) => doc.purpose === "invoice");
+  assert.equal(invoice.sourceDocumentId, "adopted-confirmation");
+  assert.equal(state.cases.get(invoice.caseId).case.parentCaseId, "adopted-contract");
+});
 
 test("project creates a native X89 invoice and keeps it inside its fullscreen editor", async () => {
   const state = await seedExtendedContract();
@@ -6620,6 +6820,7 @@ test("project creates a native X89 invoice and keeps it inside its fullscreen ed
   const editor = page.getByRole("dialog", { name: "Invoice", exact: true });
   await editor.waitFor();
   await editor.locator("canvas").first().waitFor();
+  await assertEditorAccent(editor, "invoice", "rgb(27, 97, 71)");
   const invoice = [...state.documents.values()].find(
     (d) => d.purpose === "invoice",
   );
@@ -6631,9 +6832,16 @@ test("project creates a native X89 invoice and keeps it inside its fullscreen ed
     state.cases.get(invoice.caseId).case.parentCaseId,
     "extended-contract",
   );
+  await openWorkflowTab(editor);
   await editor
     .getByRole("button", { name: "Issue invoice", exact: true })
     .waitFor();
+  const { violations } = await new AxeBuilder({ page })
+    .include(".commercial-editor-modal .ss-modal-header")
+    .include(".gaeb-ribbon-top")
+    .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
+    .analyze();
+  assert.deepEqual(violations, []);
 });
 
 for (const type of ["procurement", "calculation"]) {
@@ -6671,6 +6879,8 @@ for (const type of ["procurement", "calculation"]) {
     });
     await editor.waitFor();
     await editor.locator("canvas").first().waitFor();
+    if (type === "procurement") await assertEditorAccent(editor, "trade", "rgb(117, 64, 100)");
+    else await assertEditorAccent(editor, "calculation", "rgb(136, 72, 31)");
     const doc = [...state.documents.values()].find(
       (d) =>
         d.purpose ===
@@ -6887,6 +7097,7 @@ for (const extension of ["d83", "p83"])
     const state = await createOfferInEditor(`Legacy ${extension}`);
     const dialog = page.getByRole("dialog", { name: "Offer", exact: true });
     const chooser = page.waitForEvent("filechooser");
+    await openWorkflowTab(dialog);
     await dialog
       .getByRole("button", { name: "Read work inquiry", exact: true })
       .click();
@@ -6898,7 +7109,8 @@ for (const extension of ["d83", "p83"])
         import.meta.url,
       ).pathname,
     );
-    await dialog.getByText("anfrage.x83", { exact: true }).waitFor();
+    await dialog.locator(".ss-modal-label").filter({ hasText: "anfrage.x83" }).waitFor();
+    await openWorkflowTab(dialog);
     await dialog
       .getByRole("button", { name: "Start pricing", exact: true })
       .click();
@@ -6966,6 +7178,7 @@ test("offer deletion requires explicit confirmation and refreshes the overview",
     return { success: true };
   });
   const editor = page.getByRole("dialog", { name: "Offer", exact: true });
+  await openWorkflowTab(editor);
   await editor.getByRole("button", { name: "Delete offer", exact: true }).click();
   let confirmation = page.getByRole("dialog", { name: "Delete offer?", exact: true });
   await confirmation.getByRole("button", { name: "Cancel", exact: true }).click();

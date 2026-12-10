@@ -38,7 +38,7 @@ async fn invoices_issue_with_unique_numbers_settle_progress_and_record_payments(
         .await;
     let main=rpc.mutation("commercial.cases.create",json!({"kind":"offer","title":"Contract","customerId":customer["id"],"scopeItemIds":[]}),Some(token)).await;
     let inquiry=rpc.mutation("commercial.documents.create",json!({"caseId":main["id"],"purpose":"inquiry","fileName":"Tender.x83","xml":"<GAEB/>","readOnly":true}),Some(token)).await;
-    rpc.mutation("commercial.documents.create",json!({"caseId":main["id"],"purpose":"offer","fileName":"Offer.x84","xml":"<GAEB/>","readOnly":false,"netAmount":"1000.00","sourceDocumentId":inquiry["id"],"sourceVersion":1}),Some(token)).await;
+    let offer=rpc.mutation("commercial.documents.create",json!({"caseId":main["id"],"purpose":"offer","fileName":"Offer.x84","xml":"<GAEB/>","readOnly":false,"netAmount":"1000.00","sourceDocumentId":inquiry["id"],"sourceVersion":1}),Some(token)).await;
     for (from, to) in [("draft", "sent"), ("sent", "accepted")] {
         rpc.mutation(
             "commercial.cases.transition",
@@ -54,6 +54,8 @@ async fn invoices_issue_with_unique_numbers_settle_progress_and_record_payments(
             Some(token),
         )
         .await;
+    let order=rpc.mutation("commercial.documents.create",json!({"caseId":main["id"],"purpose":"order","fileName":"Order.x86","xml":"<GAEB/>","readOnly":true,"sourceDocumentId":offer["id"],"sourceVersion":1}),Some(token)).await;
+    let confirmation=rpc.mutation("commercial.documents.create",json!({"caseId":main["id"],"purpose":"confirmation","fileName":"Confirmation.x87","xml":"<GAEB/>","readOnly":true,"sourceDocumentId":order["id"],"sourceVersion":1}),Some(token)).await;
     let create = |kind: &str| json!({"kind":kind,"title":kind,"projectId":project["id"],"parentCaseId":main["id"],"scopeItemIds":[],"vatRate":"19.00"});
     rpc.expect_error(
         "commercial.cases.create",
@@ -74,7 +76,7 @@ async fn invoices_issue_with_unique_numbers_settle_progress_and_record_payments(
         "<GAEBInfo>",
         "<v:InvoiceNo xmlns:v=\"urn:vendor\">KEEP</v:InvoiceNo><GAEBInfo>",
     );
-    let document=rpc.mutation("commercial.documents.create",json!({"caseId":progress["id"],"purpose":"invoice","fileName":"Abschlag.x89","xml":xml,"readOnly":false,"netAmount":"100.00"}),Some(token)).await;
+    let document=rpc.mutation("commercial.documents.create",json!({"caseId":progress["id"],"purpose":"invoice","fileName":"Abschlag.x89","xml":xml,"readOnly":false,"netAmount":"100.00","sourceDocumentId":confirmation["id"],"sourceVersion":1}),Some(token)).await;
     rpc.expect_error("commercial.documents.save",Method::POST,json!({"caseId":progress["id"],"id":document["id"],"version":1,"xml":xml.replace("<BillQty>1.000", "<BillQty>2.000"),"netAmount":"100.00"}),Some(token),"BAD_REQUEST").await;
     rpc.mutation(
         "commercial.invoices.issue",

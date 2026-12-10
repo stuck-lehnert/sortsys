@@ -16,6 +16,37 @@ export const GAEB_PHASES = [
   "97",
 ] as const;
 export type GaebPhase = (typeof GAEB_PHASES)[number];
+export type GaebAccent =
+  | "document"
+  | "offer"
+  | "invoice"
+  | "order"
+  | "measurement"
+  | "calculation"
+  | "trade";
+
+const phaseAccents: Record<GaebPhase, GaebAccent> = {
+  "80": "document",
+  "81": "document",
+  "82": "document",
+  "83": "document",
+  "84": "offer",
+  "85": "offer",
+  "86": "order",
+  "87": "order",
+  "31": "measurement",
+  "52": "calculation",
+  "89": "invoice",
+  "93": "trade",
+  "94": "trade",
+  "96": "trade",
+  "97": "trade",
+};
+
+export function gaebPhaseAccent(phase: GaebPhase | null): GaebAccent {
+  return phase ? phaseAccents[phase] : "document";
+}
+
 export const isTradePhase = (phase: GaebPhase) =>
   ["93", "94", "96", "97"].includes(phase);
 export const phaseHasPrices = (phase: GaebPhase) =>

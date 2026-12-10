@@ -45,9 +45,10 @@ export function EditorIconButton({
       kind="ghost"
       className={`gaeb-icon-button${showLabel ? " gaeb-ribbon-tool" : ""}`}
       aria-label={label}
+      title={showLabel ? undefined : label}
       aria-keyshortcuts={shortcut}
     >
-      <Icon size={18} aria-hidden />
+      <Icon size={showLabel ? 20 : 18} aria-hidden />
       {showLabel && <span>{ribbonCaption(label)}</span>}
     </Button>
   );

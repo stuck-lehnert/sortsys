@@ -11,24 +11,28 @@ import {
 } from "~/lib/commercial";
 import { MyCallout } from "./MyCallout";
 
+export type ExistingContractSource = {
+  xml: string;
+  name: string;
+  phase: "84" | "85" | "86" | "87";
+  referenceXml?: string;
+  referenceName?: string;
+};
+
 /** Give a legacy project a native contract without recreating its bookkeeping. */
 export function CommercialAdoptForm({
   projectId,
   title: initialTitle,
+  initialSource,
   onCreated,
 }: {
   projectId: string;
   title: string;
+  initialSource?: ExistingContractSource;
   onCreated: (id: string) => void;
 }) {
   const [title, setTitle] = useState(initialTitle);
-  const [source, setSource] = useState<{
-    xml: string;
-    name: string;
-    phase: "84" | "85" | "86" | "87";
-    referenceXml?: string;
-    referenceName?: string;
-  }>();
+  const [source, setSource] = useState(initialSource);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
@@ -111,13 +115,15 @@ export function CommercialAdoptForm({
         }
       />
       <div className="flex flex-wrap items-center gap-3">
-        <Button
-          kind="secondary"
-          disabled={busy}
-          onClick={() => fileInput.current?.click()}
-        >
-          {uiText("GAEB-Datei wählen", "Choose GAEB file")}
-        </Button>
+        {!initialSource && (
+          <Button
+            kind="secondary"
+            disabled={busy}
+            onClick={() => fileInput.current?.click()}
+          >
+            {uiText("GAEB-Datei wählen", "Choose GAEB file")}
+          </Button>
+        )}
         <span className="min-w-0 break-all text-sm text-muted">
           {source?.name ??
             uiText(

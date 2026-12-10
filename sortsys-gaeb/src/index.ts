@@ -5,9 +5,11 @@ export { createGaebXml } from "./core/templates";
 export {
   isGaebFile,
   gaebFilePhase,
+  gaebPhaseAccent,
   GAEB_PHASES,
   MAX_GAEB_BYTES,
   type GaebPhase,
+  type GaebAccent,
 } from "./core/types";
 export { validateGaebInBrowser } from "./core/validationClient";
 export { type GaebLocale } from "./messages";

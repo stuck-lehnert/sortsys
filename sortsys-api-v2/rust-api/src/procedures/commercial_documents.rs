@@ -300,14 +300,25 @@ async fn create_document(
         {
             return Err(not_found());
         }
+        if source.phase == "87" && case.parent_case_id != Some(source.case_id) {
+            return Err(bad_request(
+                "The order confirmation must belong to the selected contract",
+            ));
+        }
         let source_ok = match input.purpose.as_str() {
             "offer" => source.phase == "83",
             "order" => matches!(source.phase.as_str(), "84" | "85"),
             "confirmation" => source.phase == "86",
             "inquiry" | "measurement" | "price_inquiry" => {
-                matches!(source.phase.as_str(), "84" | "85" | "86")
+                matches!(source.phase.as_str(), "84" | "85" | "86" | "87")
             }
-            "alternative" | "calculation" | "invoice" => {
+            "calculation" | "invoice" => {
+                matches!(
+                    source.phase.as_str(),
+                    "83" | "84" | "85" | "86" | "87" | "31"
+                )
+            }
+            "alternative" => {
                 matches!(source.phase.as_str(), "83" | "84" | "85" | "86" | "31")
             }
             "supplier_offer" => source.phase == "93",

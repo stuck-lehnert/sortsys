@@ -12,6 +12,9 @@ import { SmallCustomerTile } from "~/lib/tiles";
 import type { Customer } from "~/type-helpers";
 import {
   commercialError,
+  deriveChecked,
+  documentAmount,
+  loadCommercialDocument,
   storeCommercialDocument,
   type CommercialKind,
 } from "~/lib/commercial";
@@ -21,12 +24,14 @@ export function CommercialCreateForm({
   kind = "offer",
   projectId,
   projectTitle,
+  source,
   onCreated,
   hideHeading = false,
 }: {
   kind?: CommercialKind;
   projectId?: string;
   projectTitle?: string;
+  source?: { xml: string; fileName: string; referenceXml?: string | null };
   onCreated: (id: string) => void;
   hideHeading?: boolean;
 }) {
@@ -44,6 +49,29 @@ export function CommercialCreateForm({
     let id = createdId;
     try {
       if (!session.canDo("manage:projects")) throw new Error("forbidden");
+      const documentTitle = title.trim();
+      const fileStem = documentTitle.replace(/[\\/]/g, "_");
+      const derivedScope = source
+        ? await deriveChecked(source.xml, "83", {
+            referenceXml: source.referenceXml ?? undefined,
+            documentKind: kind,
+            title: documentTitle,
+          })
+        : undefined;
+      const pricedSource = source &&
+        new GaebDocument(source.xml, source.fileName).phase !== "83"
+        ? source.xml
+        : undefined;
+      const derivePrices = (scope: string, pricesXml: string) =>
+        deriveChecked(scope, "84", {
+          documentKind: kind,
+          pricesXml,
+          ownCompany: session.tenant.companyName ?? undefined,
+          title: documentTitle,
+        });
+      const prices = derivedScope && pricedSource
+        ? await derivePrices(derivedScope, pricedSource)
+        : undefined;
       if (!id) {
         const [value, error] = await client.mutate("commercial.cases.create", {
           kind,
@@ -62,9 +90,10 @@ export function CommercialCreateForm({
         { strategy: "network-only" },
       );
       if (failure || !existing) throw failure ?? new Error("load-failed");
-      if (!existing.documents.some((doc) => doc.purpose === "inquiry")) {
+      let scopeId = existing.documents.find((doc) => doc.purpose === "inquiry")?.id;
+      if (!scopeId) {
         let model = new GaebDocument(
-          createGaebXml("83", title.trim()),
+          derivedScope ?? createGaebXml("83", documentTitle),
           "scope.x83",
         );
         model = new GaebDocument(model.setDocumentKind(kind), model.fileName);
@@ -73,12 +102,26 @@ export function CommercialCreateForm({
             model.setProjectName(projectTitle),
             model.fileName,
           );
-        await storeCommercialDocument({
+        scopeId = (await storeCommercialDocument({
           caseId: id,
           purpose: "inquiry",
-          fileName: `${title.trim().replace(/[\\/]/g, "_")}.x83`,
+          fileName: `${fileStem}.x83`,
           xml: model.source,
           readOnly: false,
+        })).id;
+      }
+      if (pricedSource && prices && !existing.documents.some((doc) => doc.purpose === "offer")) {
+        const scope = await loadCommercialDocument(id, scopeId);
+        const xml = scope.xml === derivedScope ? prices : await derivePrices(scope.xml, pricedSource);
+        await storeCommercialDocument({
+          caseId: id,
+          purpose: "offer",
+          fileName: `${fileStem}.x84`,
+          xml,
+          readOnly: false,
+          netAmount: documentAmount(xml),
+          sourceDocumentId: scopeId,
+          sourceVersion: scope.version,
         });
       }
       onCreated(id);
@@ -107,6 +150,11 @@ export function CommercialCreateForm({
         >
           {error}
         </MyCallout>
+      )}
+      {source && (
+        <p className="break-all text-sm text-muted">
+          {uiText("Grundlage", "Source document")} · {source.fileName}
+        </p>
       )}
       <MyForm.Input
         name="title"
