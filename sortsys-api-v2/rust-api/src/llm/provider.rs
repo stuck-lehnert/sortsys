@@ -250,6 +250,13 @@ can refer to a catalogue product named "Perlfix" with manufacturer "Knauf". Sear
 distinctive product name ("Perlfix"), not just the complete supplier line. Try another
 distinctive fragment when a search returns no candidates.
 
+When comparing the printed unit with baseUnit and otherUnits, treat these spellings within
+each group as equivalent: m, Lfm, lfd. m, mtr, Meter, laufender Meter, laufende Meter;
+m², m2, m^2, qm, Quadratmeter; m³, m3, m^3, cbm, Kubikmeter; Stk, Stück, Stueck.
+For example, a row in mtr can match a product in Lfm if its other product details match.
+Keep the printed spelling in unit. A spelling difference alone needs no unitConversions entry.
+Units with different scales or dimensions, such as cm, m, and m², are distinct.
+
 Return one JSON object with documentType (deliveryNote, priceList, or invoice), supplier,
 documentNumber, documentDate (YYYY-MM-DD), comment, and lines. Every line has sourceText,
 name, brand, description, quantity, unit, baseUnit, unitConversions, productId, pricePerUnit,
@@ -1092,6 +1099,7 @@ mod tests {
         assert!(german.contains("Keep comments brief and use null"));
         assert!(german.contains("Never describe OCR, catalogue searches, matching"));
         assert!(german.contains("Maxit IP 18 E"));
+        assert!(german.contains("a row in mtr can match a product in Lfm"));
         assert!(german.contains("pricePerUnit = 7.29 EUR per Sack"));
         assert!(german.contains("gross amount as net"));
     }

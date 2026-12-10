@@ -2812,6 +2812,16 @@ fn find_unambiguous_product_match(
 }
 
 fn normalized_unit(unit: &str) -> String {
+    let normalized = normalized_catalogue_unit(unit);
+    match normalized.as_str() {
+        "lfm" | "lfdm" | "mtr" | "meter" | "laufendermeter" | "laufendemeter" => "m".to_owned(),
+        "m2" | "qm" | "quadratmeter" => "m²".to_owned(),
+        "m3" | "cbm" | "kubikmeter" => "m³".to_owned(),
+        _ => normalized,
+    }
+}
+
+fn normalized_catalogue_unit(unit: &str) -> String {
     let normalized = normalize_match_text(unit);
     match normalized.as_str() {
         "pal" | "palette" | "paletten" => "palette".to_owned(),
@@ -2930,9 +2940,18 @@ fn proposed_unit_factors(line: &RawScanLine) -> Option<(String, HashMap<String, 
 }
 
 fn product_unit_factor(product: &ScanProduct, scanned_unit: &str) -> Option<(String, f64)> {
-    let scanned_unit = scanned_unit.trim();
+    // Keep an explicitly configured conversion when the spelling already matches.
+    matching_product_unit(product, scanned_unit, normalized_catalogue_unit)
+        .or_else(|| matching_product_unit(product, scanned_unit, normalized_unit))
+}
 
-    if normalized_unit(scanned_unit) == normalized_unit(&product.base_unit) {
+fn matching_product_unit(
+    product: &ScanProduct,
+    scanned_unit: &str,
+    normalize: fn(&str) -> String,
+) -> Option<(String, f64)> {
+    let scanned_unit = normalize(scanned_unit);
+    if scanned_unit == normalize(&product.base_unit) {
         return Some((product.base_unit.clone(), 1.0));
     }
 
@@ -2941,7 +2960,7 @@ fn product_unit_factor(product: &ScanProduct, scanned_unit: &str) -> Option<(Str
         .0
         .as_object()?
         .iter()
-        .find(|(unit, _)| normalized_unit(unit) == normalized_unit(scanned_unit))
+        .find(|(unit, _)| normalize(unit) == scanned_unit)
         .and_then(|(unit, factor)| {
             factor
                 .as_f64()
@@ -3138,6 +3157,61 @@ mod tests {
             Some(("kg".to_owned(), 1.0))
         );
         assert_eq!(product_unit_factor(&product, "Palette"), None);
+    }
+
+    #[test]
+    fn scan_matching_accepts_unit_synonyms_and_returns_catalogue_units() {
+        let mut product = ScanProduct {
+            id: 1,
+            custom_id: 42,
+            name: "Dachlatte".to_owned(),
+            brand: None,
+            base_unit: "Lfm".to_owned(),
+            other_units: Json(json!({ "Bund": 12 })),
+        };
+        let raw = parse_raw_scan_result(
+            r#"{"documentType":"priceList","lines":[{
+                "name":"Dachlatte","sourceText":"Dachlatte 5 mtr","quantity":5,
+                "unit":"mtr","pricePerUnit":2.50,"confidence":1
+            }]}"#,
+        )
+        .unwrap();
+        let line = &raw.lines[0];
+
+        assert_eq!(
+            find_unambiguous_product_match(std::slice::from_ref(&product), line)
+                .map(|matched| matched.id),
+            Some(product.id)
+        );
+        for unit in ["mtr", "m", "lfd. m", " Laufender Meter "] {
+            assert_eq!(
+                product_unit_factor(&product, unit),
+                Some(("Lfm".into(), 1.0))
+            );
+        }
+        for unit in ["cm", "m²", "m³", "Stk"] {
+            assert_eq!(product_unit_factor(&product, unit), None);
+        }
+
+        product.base_unit = "Stk".into();
+        product.other_units = Json(json!({ "Lfm": 0.25, "m": 0.5 }));
+        assert_eq!(product_unit_factor(&product, "m"), Some(("m".into(), 0.5)));
+        product.other_units = Json(json!({ "Lfm": 0.25 }));
+        assert_eq!(
+            product_unit_factor(&product, "mtr"),
+            Some(("Lfm".into(), 0.25))
+        );
+
+        for (base_unit, spellings) in [("m²", ["m2", "m^2", "qm"]), ("m³", ["m3", "m^3", "cbm"])]
+        {
+            product.base_unit = base_unit.into();
+            for unit in spellings {
+                assert_eq!(
+                    product_unit_factor(&product, unit),
+                    Some((base_unit.into(), 1.0))
+                );
+            }
+        }
     }
 
     #[test]
