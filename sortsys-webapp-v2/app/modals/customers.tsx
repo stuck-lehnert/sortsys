@@ -22,6 +22,7 @@ export function showCreateCustomerModal(modals: MyModalsInterface, options: Crea
       return <>
       <MyForm.Input name="salutation" labelText={uiText("Anrede")} />
       <MyForm.Input required name="name" labelText={uiText("Name")} />
+      <MyForm.Input name="leitwegId" labelText={uiText("Leitweg-ID", "Leitweg ID")} />
       {!!options.initialQuery && <NotifyLoaded onLoad={() => context.field('name')?.setValue(options.initialQuery)} />}
 
       <MyDivider />
@@ -55,6 +56,7 @@ export function showCreateCustomerModal(modals: MyModalsInterface, options: Crea
       const [data, err] = await client.mutate('customers.create', {
         name: values.name,
         salutation: values.salutation,
+        leitwegId: values.leitwegId,
         address: values.address,
         emailAddresses,
         phoneNumbers,
@@ -94,6 +96,7 @@ export function showModifyCustomerModal(modals: MyModalsInterface, customer: Cus
       return <>
       <MyForm.Input name="salutation" labelText={uiText("Anrede")} />
       <MyForm.Input required name="name" labelText={uiText("Name")} />
+      <MyForm.Input name="leitwegId" labelText={uiText("Leitweg-ID", "Leitweg ID")} />
 
       <MyDivider />
 
@@ -132,13 +135,15 @@ export function showModifyCustomerModal(modals: MyModalsInterface, customer: Cus
       const values = context.getValues();
       processFormAddress(values);
       const { emailAddresses, phoneNumbers } = processContactChannels(values);
-      
+      const leitwegId = values.leitwegId ?? null;
+
       const [[data, err]] = await Promise.all([
         client.mutate('customers.update', {
           id: customer.id,
           data: {
             name: values.name,
             salutation: values.salutation,
+            ...(leitwegId !== (customer.leitwegId ?? null) ? { leitwegId } : {}),
             address: values.address,
             emailAddresses,
             phoneNumbers,

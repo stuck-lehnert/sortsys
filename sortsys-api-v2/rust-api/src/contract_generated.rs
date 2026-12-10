@@ -294,7 +294,7 @@ pub const FULL_CONTRACT: &[RawContractSpec] = &[
         path: "contacts.customers.list",
         kind: ProcedureKind::Query,
         input_ts: "{ contactId: string; }",
-        output_ts: "{ id: string; salutation: null | string; name: string; address: null | { city: string; streetAddress: string; country?: undefined | null | string; zip?: undefined | null | string; }; phoneNumbers: { number: string; name?: undefined | null | string; }[]; emailAddresses: { email: string; name?: undefined | null | string; }[]; createdByUserId: null | string; createdAt: Date; modifiedAt: Date; }[]",
+        output_ts: "{ id: string; salutation: null | string; name: string; leitwegId: null | string; address: null | { city: string; streetAddress: string; country?: undefined | null | string; zip?: undefined | null | string; }; phoneNumbers: { number: string; name?: undefined | null | string; }[]; emailAddresses: { email: string; name?: undefined | null | string; }[]; createdByUserId: null | string; createdAt: Date; modifiedAt: Date; }[]",
     },
     RawContractSpec {
         path: "contacts.delete",
@@ -353,7 +353,7 @@ pub const FULL_CONTRACT: &[RawContractSpec] = &[
     RawContractSpec {
         path: "customers.create",
         kind: ProcedureKind::Mutation,
-        input_ts: "{ name: string; salutation?: undefined | null | string; address?: undefined | null | { city: string; streetAddress: string; country?: undefined | null | string; zip?: undefined | null | string; }; phoneNumbers?: undefined | { number: string; name?: undefined | null | string; }[]; emailAddresses?: undefined | { email: string; name?: undefined | null | string; }[]; }",
+        input_ts: "{ name: string; salutation?: undefined | null | string; leitwegId?: undefined | null | string; address?: undefined | null | { city: string; streetAddress: string; country?: undefined | null | string; zip?: undefined | null | string; }; phoneNumbers?: undefined | { number: string; name?: undefined | null | string; }[]; emailAddresses?: undefined | { email: string; name?: undefined | null | string; }[]; }",
         output_ts: "{ id: string; }",
     },
     RawContractSpec {
@@ -366,18 +366,18 @@ pub const FULL_CONTRACT: &[RawContractSpec] = &[
         path: "customers.get",
         kind: ProcedureKind::Query,
         input_ts: "{ id: string; }",
-        output_ts: "{ id: string; salutation: null | string; name: string; address: null | { city: string; streetAddress: string; country?: undefined | null | string; zip?: undefined | null | string; }; phoneNumbers: { number: string; name?: undefined | null | string; }[]; emailAddresses: { email: string; name?: undefined | null | string; }[]; createdByUserId: null | string; createdAt: Date; modifiedAt: Date; }",
+        output_ts: "{ id: string; salutation: null | string; name: string; leitwegId: null | string; address: null | { city: string; streetAddress: string; country?: undefined | null | string; zip?: undefined | null | string; }; phoneNumbers: { number: string; name?: undefined | null | string; }[]; emailAddresses: { email: string; name?: undefined | null | string; }[]; createdByUserId: null | string; createdAt: Date; modifiedAt: Date; }",
     },
     RawContractSpec {
         path: "customers.list",
         kind: ProcedureKind::Query,
         input_ts: "{ search?: undefined | null | string; }",
-        output_ts: "{ id: string; salutation: null | string; name: string; address: null | { city: string; streetAddress: string; country?: undefined | null | string; zip?: undefined | null | string; }; phoneNumbers: { number: string; name?: undefined | null | string; }[]; emailAddresses: { email: string; name?: undefined | null | string; }[]; createdByUserId: null | string; createdAt: Date; modifiedAt: Date; }[]",
+        output_ts: "{ id: string; salutation: null | string; name: string; leitwegId: null | string; address: null | { city: string; streetAddress: string; country?: undefined | null | string; zip?: undefined | null | string; }; phoneNumbers: { number: string; name?: undefined | null | string; }[]; emailAddresses: { email: string; name?: undefined | null | string; }[]; createdByUserId: null | string; createdAt: Date; modifiedAt: Date; }[]",
     },
     RawContractSpec {
         path: "customers.update",
         kind: ProcedureKind::Mutation,
-        input_ts: "{ id: string; data: { salutation?: undefined | null | string; name?: undefined | string; address?: undefined | null | { city: string; streetAddress: string; country?: undefined | null | string; zip?: undefined | null | string; }; phoneNumbers?: undefined | { number: string; name?: undefined | null | string; }[]; emailAddresses?: undefined | { email: string; name?: undefined | null | string; }[]; }; }",
+        input_ts: "{ id: string; data: { salutation?: undefined | null | string; name?: undefined | string; leitwegId?: undefined | null | string; address?: undefined | null | { city: string; streetAddress: string; country?: undefined | null | string; zip?: undefined | null | string; }; phoneNumbers?: undefined | { number: string; name?: undefined | null | string; }[]; emailAddresses?: undefined | { email: string; name?: undefined | null | string; }[]; }; }",
         output_ts: "{ success: true; }",
     },
     RawContractSpec {

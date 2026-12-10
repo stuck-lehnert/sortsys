@@ -221,4 +221,8 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
         "261111160000_commercial_offer_numbering",
         include_str!("../migrations/261111160000_commercial_offer_numbering.sql"),
     ),
+    (
+        "261210193300_customer_leitweg_id",
+        include_str!("../migrations/261210193300_customer_leitweg_id.sql"),
+    ),
 ];

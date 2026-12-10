@@ -70,6 +70,7 @@ export default function CustomerDetailPage() {
     <AttrList>
       {!!customer.salutation && <AttrList.Attr name={uiText("Anrede", "Salutation")} value={customer.salutation} />}
       <AttrList.Attr name={uiText("Name")} value={customer.name} />
+      {!!customer.leitwegId && <AttrList.Attr name={uiText("Leitweg-ID", "Leitweg ID")} value={customer.leitwegId} />}
       {!!customer.address && <AttrList.Attr name={uiText("Anschrift", "Address")} value={
         <MyLink to={addressUrl(customer.address)} target="_blank">{formatAddress(customer.address)}</MyLink>
       } />}

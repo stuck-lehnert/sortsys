@@ -7799,6 +7799,7 @@ async fn customer_scenarios(rpc: &RpcClient, token: &str) -> String {
             "customers.create",
             json!({
                 "name": "Scenario Customer",
+                "leitwegId": " 01234567-ABC-01 ",
                 "address": {
                     "streetAddress": "Rustweg 1",
                     "zip": "12345",
@@ -7821,6 +7822,7 @@ async fn customer_scenarios(rpc: &RpcClient, token: &str) -> String {
         )
         .await;
     assert_eq!(listed.as_array().unwrap().len(), 1);
+    assert_eq!(listed[0]["leitwegId"], "01234567-ABC-01");
 
     rpc.mutation(
         "customers.update",
@@ -7835,6 +7837,20 @@ async fn customer_scenarios(rpc: &RpcClient, token: &str) -> String {
         .query("customers.get", json!({ "id": id }), Some(token))
         .await;
     assert_eq!(fetched["salutation"], "Firma");
+    assert_eq!(fetched["leitwegId"], "01234567-ABC-01");
+
+    for leitweg_id in [json!("00123456-DEF-02"), Value::Null] {
+        rpc.mutation(
+            "customers.update",
+            json!({ "id": id, "data": { "leitwegId": leitweg_id } }),
+            Some(token),
+        )
+        .await;
+        let fetched = rpc
+            .query("customers.get", json!({ "id": id }), Some(token))
+            .await;
+        assert_eq!(fetched["leitwegId"], leitweg_id);
+    }
 
     let deletable = rpc
         .mutation(

@@ -22,6 +22,8 @@ use crate::{
     rpc::{ProcedureRegistryBuilder, RequestContext},
 };
 
+const MAX_LEITWEG_ID_LENGTH: usize = 127;
+
 pub fn register(
     mut builder: ProcedureRegistryBuilder,
     state: Arc<AppState>,
@@ -143,17 +145,19 @@ async fn create_customer(
         INSERT INTO customers (
             salutation,
             name,
+            leitweg_id,
             address,
             phone_numbers,
             email_addresses,
             created_by_user_id
         )
-        VALUES ($1, $2, $3, $4, $5, $6)
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
         RETURNING id
         "#,
     )
     .bind(input.salutation)
     .bind(input.name)
+    .bind(input.leitweg_id)
     .bind(input.address.map(Json))
     .bind(Json(input.phone_numbers.unwrap_or_default()))
     .bind(Json(input.email_addresses.unwrap_or_default()))
@@ -290,7 +294,7 @@ pub(crate) async fn list_customers(
 ) -> RpcResult<Vec<Customer>> {
     let search = search.map(str::trim).filter(|value| !value.is_empty());
     let rows = sqlx::query_as::<_, CustomerRow>(
-        "SELECT cu.id, cu.salutation, cu.name, cu.address, cu.phone_numbers, cu.email_addresses, \
+        "SELECT cu.id, cu.salutation, cu.name, cu.leitweg_id, cu.address, cu.phone_numbers, cu.email_addresses, \
                 cu.created_by_user_id, cu.created_at, cu.modified_at FROM customers cu \
          WHERE ($1::TEXT IS NULL OR cu._search @@ create_query($1)) \
            AND ($2::BIGINT IS NULL OR EXISTS (SELECT 1 FROM customer_contacts cc \
@@ -306,7 +310,7 @@ pub(crate) async fn list_customers(
 
 async fn get_customer(pool: &PgPool, id: Id) -> RpcResult<Customer> {
     sqlx::query_as::<_, CustomerRow>(
-        "SELECT id, salutation, name, address, phone_numbers, email_addresses, created_by_user_id, \
+        "SELECT id, salutation, name, leitweg_id, address, phone_numbers, email_addresses, created_by_user_id, \
                 created_at, modified_at FROM customers WHERE id=$1",
     )
     .bind(id.0)
@@ -328,6 +332,8 @@ async fn update_customer(pool: &PgPool, mut input: CustomerUpdateInput) -> RpcRe
 
     let mut salutation = input.data.salutation.apply(existing.salutation);
     let mut name = input.data.name.take().unwrap_or(existing.name);
+    let update_leitweg_id = !input.data.leitweg_id.is_missing();
+    let mut leitweg_id = input.data.leitweg_id.apply(None);
     let mut address = input.data.address.apply(existing.address.map(|v| v.0));
     let mut phones = input
         .data
@@ -341,13 +347,16 @@ async fn update_customer(pool: &PgPool, mut input: CustomerUpdateInput) -> RpcRe
         .unwrap_or(existing.email_addresses.0);
     trim_nullable(&mut salutation, "salutation", usize::MAX)?;
     trim_required(&mut name, "name", 127)?;
+    trim_nullable(&mut leitweg_id, "leitwegId", MAX_LEITWEG_ID_LENGTH)?;
     validate_address(&mut address)?;
     validate_channels(&mut phones, &mut emails)?;
     sqlx::query(
-        "UPDATE customers SET salutation=$2,name=$3,address=$4,phone_numbers=$5,email_addresses=$6 WHERE id=$1",
+        "UPDATE customers SET salutation=$2,name=$3,address=$4,phone_numbers=$5,email_addresses=$6, \
+            leitweg_id=CASE WHEN $7 THEN $8 ELSE leitweg_id END WHERE id=$1",
     )
     .bind(input.id.0).bind(salutation).bind(name).bind(address.map(Json))
-    .bind(Json(phones)).bind(Json(emails)).execute(pool).await.map_err(internal)?;
+    .bind(Json(phones)).bind(Json(emails)).bind(update_leitweg_id).bind(leitweg_id)
+    .execute(pool).await.map_err(internal)?;
     Ok(Success { success: true })
 }
 
@@ -421,6 +430,9 @@ struct CustomerCreateInput {
     name: String,
     #[serde(default)]
     #[ts(optional = nullable)]
+    leitweg_id: Option<String>,
+    #[serde(default)]
+    #[ts(optional = nullable)]
     address: Option<Address>,
     #[serde(default)]
     #[ts(optional)]
@@ -434,6 +446,7 @@ impl CustomerCreateInput {
     fn normalize(&mut self) -> RpcResult<()> {
         trim_nullable(&mut self.salutation, "salutation", usize::MAX)?;
         trim_required(&mut self.name, "name", 127)?;
+        trim_nullable(&mut self.leitweg_id, "leitwegId", MAX_LEITWEG_ID_LENGTH)?;
         validate_address(&mut self.address)?;
         validate_channels(
             self.phone_numbers.get_or_insert_default(),
@@ -459,6 +472,9 @@ struct CustomerPatch {
     #[ts(optional)]
     name: Option<String>,
     #[serde(default)]
+    #[ts(optional, type = "string | null")]
+    leitweg_id: Patch<String>,
+    #[serde(default)]
     #[ts(optional, type = "Address | null")]
     address: Patch<Address>,
     #[serde(default)]
@@ -473,6 +489,7 @@ impl CustomerPatch {
     fn is_empty(&self) -> bool {
         self.salutation.is_missing()
             && self.name.is_none()
+            && self.leitweg_id.is_missing()
             && self.address.is_missing()
             && self.phone_numbers.is_none()
             && self.email_addresses.is_none()
@@ -490,6 +507,7 @@ pub(crate) struct Customer {
     id: Id,
     salutation: Option<String>,
     name: String,
+    leitweg_id: Option<String>,
     address: Option<Address>,
     phone_numbers: Vec<PhoneEntry>,
     email_addresses: Vec<EmailEntry>,
@@ -505,6 +523,7 @@ struct CustomerRow {
     id: i64,
     salutation: Option<String>,
     name: String,
+    leitweg_id: Option<String>,
     address: Option<Json<Address>>,
     phone_numbers: Json<Vec<PhoneEntry>>,
     email_addresses: Json<Vec<EmailEntry>>,
@@ -519,6 +538,7 @@ impl From<CustomerRow> for Customer {
             id: Id(row.id),
             salutation: row.salutation,
             name: row.name,
+            leitweg_id: row.leitweg_id,
             address: row.address.map(|v| v.0),
             phone_numbers: row.phone_numbers.0,
             email_addresses: row.email_addresses.0,
