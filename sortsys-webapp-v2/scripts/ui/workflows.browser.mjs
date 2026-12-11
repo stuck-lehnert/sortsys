@@ -5490,7 +5490,11 @@ test("alternative offer ribbon groups commands and keeps the reference in the ti
   assert.deepEqual(await ribbon.getByRole("tab").allTextContents(), ["File", "Home", "Insert", "View", "Workflow"]);
   assert.equal(await dialog.locator(".gaeb-office-ribbon").getByText("NEB-2026-000002", { exact: false }).count(), 0);
   const home = dialog.getByRole("tabpanel", { name: "Home", exact: true });
-  assert.deepEqual(await home.locator(".gaeb-ribbon-group-label").allTextContents(), ["Font", "Paragraph", "Items"]);
+  assert.deepEqual(
+    await home.locator(".gaeb-ribbon-group-label").allTextContents(),
+    ["Font", "Paragraph", "Items", "Follow-on documents"],
+  );
+  await home.getByRole("button", { name: "Derive", exact: true }).waitFor();
   assert.equal(await home.getByRole("button", { name: "Workflow history", exact: true }).count(), 0);
   await dialog.getByRole("tab", { name: "File", exact: true }).click();
   await dialog.getByRole("tabpanel", { name: "File", exact: true })
