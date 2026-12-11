@@ -653,31 +653,30 @@ test("mobile navigation traps focus, closes after routing and restores its trigg
   await assertNoPageOverflow();
 });
 
-for (const locale of ["de", "en"]) {
-  for (const theme of ["light", "dark"]) {
-    for (const [layout, width, height] of [
-      ["desktop", 1400, 1000],
-      ["mobile", 390, 844],
-    ]) {
-      test(`${locale} ${theme} ${layout}: real production CSS, reflow and WCAG checks`, async () => {
-        await page.setViewportSize({ width, height });
-        await openFixture({ locale, theme });
-        await assertNoPageOverflow();
-        const results = await new AxeBuilder({ page })
-          .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
-          .analyze();
-        assert.deepEqual(results.violations, []);
-        await page.screenshot({
-          path: join(
-            fixtureDirectory,
-            "screenshots",
-            `${locale}-${theme}-${layout}.png`,
-          ),
-          fullPage: true,
-        });
-      });
-    }
-  }
+// Cover each pair of locale, theme and viewport without testing their full product.
+for (const [locale, theme, layout, width, height] of [
+  ["de", "light", "desktop", 1400, 1000],
+  ["de", "dark", "mobile", 390, 844],
+  ["en", "dark", "desktop", 1400, 1000],
+  ["en", "light", "mobile", 390, 844],
+]) {
+  test(`${locale} ${theme} ${layout}: real production CSS, reflow and WCAG checks`, async () => {
+    await page.setViewportSize({ width, height });
+    await openFixture({ locale, theme });
+    await assertNoPageOverflow();
+    const results = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    assert.deepEqual(results.violations, []);
+    await page.screenshot({
+      path: join(
+        fixtureDirectory,
+        "screenshots",
+        `${locale}-${theme}-${layout}.png`,
+      ),
+      fullPage: true,
+    });
+  });
 }
 
 test("200% text sizing reflows and reduced motion disables the product loading animation", async () => {

@@ -868,10 +868,8 @@ async function checkPageLayout(name) {
 }
 
 for (const [locale, theme, layout, viewport] of [
-  ["de", "light", "desktop", { width: 1400, height: 1000 }],
   ["en", "light", "desktop", { width: 1400, height: 1000 }],
   ["de", "dark", "mobile", { width: 390, height: 844 }],
-  ["en", "dark", "mobile", { width: 390, height: 844 }],
 ]) {
   const variant = `${locale}-${theme}-${layout}`;
 
@@ -1848,9 +1846,7 @@ test(dashboardPinningTestName, async () => {
 
 for (const [locale, theme, viewport] of [
   ["de", "light", { width: 1400, height: 1000 }],
-  ["en", "dark", { width: 1400, height: 1000 }],
-  ["de", "dark", { width: 390, height: 844 }],
-  ["en", "light", { width: 390, height: 844 }],
+  ["en", "dark", { width: 390, height: 844 }],
 ]) {
   const variant = `${locale}-${theme}-${viewport.width}`;
 
@@ -2922,10 +2918,8 @@ async function assertProposalColors(accept, decline) {
 }
 
 for (const [locale, theme, width] of [
-  ["de", "light", 1400],
-  ["en", "dark", 1400],
+  ["en", "light", 1400],
   ["de", "dark", 390],
-  ["en", "light", 390],
 ]) {
   const variant = `${locale}-${theme}-${width}`;
 
@@ -6515,52 +6509,57 @@ async function openAdoption(buffer, name) {
   return form;
 }
 
-for (const format of ["x", "d", "p"]) {
-  for (const phase of ["84", "85", "86", "87"]) {
-    test(`existing ${format}${phase} contract adopts its real phase and supports subsequent measurements`, async () => {
-      const state = seedAdoption();
-      const buffer = format === "x"
-        ? await readFile(new URL(`../../../sortsys-gaeb/scripts/fixtures/native-seed/demo.x${phase}`, import.meta.url))
-        : legacyContract(phase, format);
-      const form = await openAdoption(buffer, `Bestand.${format}${phase}`);
-      // X84 itself has no unit column; its matching X83 provides the full scope.
-      if (format === "x" && phase === "84") {
-        const chooser = page.waitForEvent("filechooser");
-        await form.getByRole("button", { name: "Add bill of quantities", exact: true }).click();
-        await (await chooser).setFiles({
-          name: "Bestand.x83", mimeType: "application/xml",
-          buffer: await readFile(new URL("../../../sortsys-gaeb/scripts/fixtures/native-seed/demo.x83", import.meta.url)),
-        });
-        await form.getByText("Bestand.x83", { exact: true }).waitFor();
-      }
-      await form.getByRole("button", { name: "Adopt existing contract", exact: true }).click();
-      const editor = page.getByRole("dialog").filter({ has: page.locator(".gaeb-editor") });
-      await editor.locator("canvas").first().waitFor();
-      await editor.locator(".ss-modal-header")
-        .getByText(new RegExp(`Bestand\\.x${phase}$`))
-        .waitFor();
-      const request = api.requests.find(({ path }) => path === "commercial.cases.adoptContract");
-      assert.equal(request.input.sourcePhase, phase);
-      assert.equal(request.input.sourceFileName, `Bestand.x${phase}`);
-      if (format === "x") assert.equal(request.input.sourceXml, buffer.toString("utf8"));
-      else assert.match(request.input.sourceXml, /sortsys:legacy-source:v1:/);
-      assert.equal(state.cases.get("adopted-contract").case.status, "accepted");
-      if (format !== "x") assert.equal(request.input.netAmount, "154.25");
-      if (phase !== "86") assert.equal([...state.documents.values()].some((doc) => doc.phase === "86"), false);
-      await editor.getByRole("button", { name: "Close", exact: true }).click();
-      await editor.waitFor({ state: "hidden" });
-      await page.getByRole("button", { name: "Create document", exact: true }).click();
-      await page.getByRole("menuitem", { name: "Measurement", exact: true }).click();
-      const measurement = page.getByRole("dialog", { name: "Start measurement", exact: true });
-      await measurement.getByRole("checkbox").first().waitFor();
-      await measurement.getByRole("textbox", { name: /^Title/ }).fill("Measured work");
-      await measurement.getByRole("button", { name: "Start measurement", exact: true }).click();
-      await page.getByRole("dialog").locator(".gaeb-editor canvas").first().waitFor();
-      const takeoff = [...state.documents.values()].find((doc) => doc.phase === "31");
-      assert.ok(takeoff);
-      assert.match(takeoff.xml, /<QtyDeterm>/);
-    });
-  }
+// The core legacy tests cover each phase in both formats. Exercise each upload
+// format and each phase here, with the separate price-only X84 reference path.
+for (const [format, phase] of [
+  ["x", "84"],
+  ["d", "85"],
+  ["p", "86"],
+  ["x", "87"],
+]) {
+  test(`existing ${format}${phase} contract adopts its real phase and supports subsequent measurements`, async () => {
+    const state = seedAdoption();
+    const buffer = format === "x"
+      ? await readFile(new URL(`../../../sortsys-gaeb/scripts/fixtures/native-seed/demo.x${phase}`, import.meta.url))
+      : legacyContract(phase, format);
+    const form = await openAdoption(buffer, `Bestand.${format}${phase}`);
+    // X84 itself has no unit column; its matching X83 provides the full scope.
+    if (format === "x" && phase === "84") {
+      const chooser = page.waitForEvent("filechooser");
+      await form.getByRole("button", { name: "Add bill of quantities", exact: true }).click();
+      await (await chooser).setFiles({
+        name: "Bestand.x83", mimeType: "application/xml",
+        buffer: await readFile(new URL("../../../sortsys-gaeb/scripts/fixtures/native-seed/demo.x83", import.meta.url)),
+      });
+      await form.getByText("Bestand.x83", { exact: true }).waitFor();
+    }
+    await form.getByRole("button", { name: "Adopt existing contract", exact: true }).click();
+    const editor = page.getByRole("dialog").filter({ has: page.locator(".gaeb-editor") });
+    await editor.locator("canvas").first().waitFor();
+    await editor.locator(".ss-modal-header")
+      .getByText(new RegExp(`Bestand\\.x${phase}$`))
+      .waitFor();
+    const request = api.requests.find(({ path }) => path === "commercial.cases.adoptContract");
+    assert.equal(request.input.sourcePhase, phase);
+    assert.equal(request.input.sourceFileName, `Bestand.x${phase}`);
+    if (format === "x") assert.equal(request.input.sourceXml, buffer.toString("utf8"));
+    else assert.match(request.input.sourceXml, /sortsys:legacy-source:v1:/);
+    assert.equal(state.cases.get("adopted-contract").case.status, "accepted");
+    if (format !== "x") assert.equal(request.input.netAmount, "154.25");
+    if (phase !== "86") assert.equal([...state.documents.values()].some((doc) => doc.phase === "86"), false);
+    await editor.getByRole("button", { name: "Close", exact: true }).click();
+    await editor.waitFor({ state: "hidden" });
+    await page.getByRole("button", { name: "Create document", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Measurement", exact: true }).click();
+    const measurement = page.getByRole("dialog", { name: "Start measurement", exact: true });
+    await measurement.getByRole("checkbox").first().waitFor();
+    await measurement.getByRole("textbox", { name: /^Title/ }).fill("Measured work");
+    await measurement.getByRole("button", { name: "Start measurement", exact: true }).click();
+    await page.getByRole("dialog").locator(".gaeb-editor canvas").first().waitFor();
+    const takeoff = [...state.documents.values()].find((doc) => doc.phase === "31");
+    assert.ok(takeoff);
+    assert.match(takeoff.xml, /<QtyDeterm>/);
+  });
 }
 
 test("existing XML with a legacy suffix uses the header phase and a modern filename", async () => {

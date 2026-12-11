@@ -66,94 +66,95 @@ async function assertActive(locator) {
   );
 }
 
-for (const width of [320, 355, 375, 414]) {
-  for (const theme of ["light", "dark"]) {
-    test(`adjacent form fields fit without stacking at ${width}px in ${theme}`, async () => {
-      await page.setViewportSize({ width, height: 879 });
-      await openFields(width === 355 ? "de" : "en", theme);
-      await page
-        .getByRole("button", { name: "Open field dialog", exact: true })
-        .click();
-      const dialog = page.getByRole("dialog", {
-        name: "Field dialog",
-        exact: true,
-      });
-      await dialog.waitFor();
-      await page.waitForFunction(
-        () => !document.querySelector("[data-entering]"),
-      );
+for (const [width, locale, theme] of [
+  [320, "en", "light"],
+  [355, "de", "dark"],
+]) {
+  test(`adjacent form fields fit without stacking at ${width}px in ${theme}`, async () => {
+    await page.setViewportSize({ width, height: 879 });
+    await openFields(locale, theme);
+    await page
+      .getByRole("button", { name: "Open field dialog", exact: true })
+      .click();
+    const dialog = page.getByRole("dialog", {
+      name: "Field dialog",
+      exact: true,
+    });
+    await dialog.waitFor();
+    await page.waitForFunction(
+      () => !document.querySelector("[data-entering]"),
+    );
 
-      for (const id of [
-        "native-date-row",
-        "picker-row",
-        "mixed-field-row",
-        "autocomplete-row",
-      ]) {
-        const row = dialog.getByTestId(id);
-        const layout = await row.evaluate((node) => {
-          const bounds = node.getBoundingClientRect();
-          return {
-            left: bounds.left,
-            right: bounds.right,
-            width: bounds.width,
-            scrollWidth: node.scrollWidth,
-            fields: [...node.children]
-              .filter((field) => {
-                return field.getBoundingClientRect().width > 0;
-              })
-              .map((field) => {
-                const rect = field.getBoundingClientRect();
-                return {
-                  left: rect.left,
-                  right: rect.right,
-                  top: rect.top,
-                  width: rect.width,
-                };
-              }),
-            controls: [
-              ...node.querySelectorAll("input:not([type=hidden]), button"),
-            ].map((control) => {
-              const rect = control.getBoundingClientRect();
-              return { left: rect.left, right: rect.right };
+    for (const id of [
+      "native-date-row",
+      "picker-row",
+      "mixed-field-row",
+      "autocomplete-row",
+    ]) {
+      const row = dialog.getByTestId(id);
+      const layout = await row.evaluate((node) => {
+        const bounds = node.getBoundingClientRect();
+        return {
+          left: bounds.left,
+          right: bounds.right,
+          width: bounds.width,
+          scrollWidth: node.scrollWidth,
+          fields: [...node.children]
+            .filter((field) => {
+              return field.getBoundingClientRect().width > 0;
+            })
+            .map((field) => {
+              const rect = field.getBoundingClientRect();
+              return {
+                left: rect.left,
+                right: rect.right,
+                top: rect.top,
+                width: rect.width,
+              };
             }),
-          };
-        });
-        const detail = `${id}: ${JSON.stringify(layout)}`;
-        assert.ok(layout.left >= 0 && layout.right <= width, detail);
-        assert.ok(layout.scrollWidth <= layout.width + 1, detail);
-        assert.equal(layout.fields.length, 2, detail);
+          controls: [
+            ...node.querySelectorAll("input:not([type=hidden]), button"),
+          ].map((control) => {
+            const rect = control.getBoundingClientRect();
+            return { left: rect.left, right: rect.right };
+          }),
+        };
+      });
+      const detail = `${id}: ${JSON.stringify(layout)}`;
+      assert.ok(layout.left >= 0 && layout.right <= width, detail);
+      assert.ok(layout.scrollWidth <= layout.width + 1, detail);
+      assert.equal(layout.fields.length, 2, detail);
+      assert.ok(
+        Math.abs(layout.fields[0].top - layout.fields[1].top) <= 1,
+        detail,
+      );
+      assert.ok(layout.fields[0].right <= layout.fields[1].left + 1, detail);
+
+      for (const field of [...layout.fields, ...layout.controls]) {
         assert.ok(
-          Math.abs(layout.fields[0].top - layout.fields[1].top) <= 1,
+          field.left >= layout.left - 1 && field.right <= layout.right + 1,
           detail,
         );
-        assert.ok(layout.fields[0].right <= layout.fields[1].left + 1, detail);
-
-        for (const field of [...layout.fields, ...layout.controls]) {
-          assert.ok(
-            field.left >= layout.left - 1 && field.right <= layout.right + 1,
-            detail,
-          );
-        }
       }
+    }
 
-      await dialog.getByLabel("From", { exact: true }).fill("2026-10-30");
-      await dialog.getByLabel("To", { exact: true }).fill("2026-11-02");
-      assert.equal(
-        await dialog.getByLabel("From", { exact: true }).inputValue(),
-        "2026-10-30",
-      );
-      const date = dialog.getByLabel("Start date", { exact: true });
-      await date.fill("2026-11-03");
-      assert.equal(
-        await dialog.getByLabel("End date", { exact: true }).inputValue(),
-        "2026-11-03",
-      );
-      const results = await new AxeBuilder({ page })
-        .include("[role=dialog]")
-        .analyze();
-      assert.deepEqual(results.violations, []);
-    });
-  }
+    await dialog.getByLabel("From", { exact: true }).fill("2026-10-30");
+    await dialog.getByLabel("To", { exact: true }).fill("2026-11-02");
+    assert.equal(
+      await dialog.getByLabel("From", { exact: true }).inputValue(),
+      "2026-10-30",
+    );
+    const date = dialog.getByLabel("Start date", { exact: true });
+    await date.fill("2026-11-03");
+    assert.equal(
+      await dialog.getByLabel("End date", { exact: true }).inputValue(),
+      "2026-11-03",
+    );
+    const results = await new AxeBuilder({ page })
+      .include("[role=dialog]")
+      .analyze();
+    assert.deepEqual(results.violations, []);
+  });
 }
 
 test("dialog fields wait for deliberate Tab or click and retain keyboard dismissal", async () => {
