@@ -14,10 +14,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Managed backup scenarios call the same PostgreSQL 17 tools as production.
-COPY --from=postgres-client /usr/lib/*-linux-gnu/libpq.so.5.18 /usr/local/lib/libpq.so.5
-RUN multiarch="$(dpkg-architecture -qDEB_HOST_MULTIARCH)" \
-    && rm -f "/usr/lib/${multiarch}/libpq.so.5" \
-    && cp /usr/local/lib/libpq.so.5 "/usr/lib/${multiarch}/libpq.so.5" \
-    && ldconfig
+COPY --from=postgres-client /usr/lib/*-linux-gnu/libpq.so.5.* /usr/local/lib/
 COPY --from=postgres-client /usr/lib/postgresql/17/bin/pg_dump /usr/local/bin/pg_dump
 COPY --from=postgres-client /usr/lib/postgresql/17/bin/psql /usr/local/bin/psql
+RUN ldconfig \
+    && ldd /usr/local/bin/pg_dump | grep -F 'libpq.so.5 => /usr/local/lib/libpq.so.5' \
+    && pg_dump --version \
+    && psql --version
