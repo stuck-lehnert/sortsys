@@ -1340,7 +1340,10 @@ test("load-more tables restore the expanded view and reset for filters and sorti
     name: "Progressive table",
     exact: true,
   });
-  const entries = region.getByText(/^Entry \d\d$/);
+  // The responsive layout measures the viewport when the table mounts.
+  const grid = region.getByRole("grid", { name: "Progressive entries", exact: true });
+  const entries = grid.getByText(/^Entry \d\d$/);
+  await grid.waitFor();
   const more = region.getByRole("button", { name: "Show more", exact: true });
   await more.click();
   assert.equal(await entries.count(), 6);
@@ -1351,6 +1354,7 @@ test("load-more tables restore the expanded view and reset for filters and sorti
   await region
     .getByRole("button", { name: "Toggle table", exact: true })
     .click();
+  await grid.waitFor({ state: "detached" });
   assert.equal(await entries.count(), 0);
   await region
     .getByRole("button", { name: "Toggle table", exact: true })
