@@ -30,7 +30,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         if: steps.previous.outputs.reused != 'true'
         with:
-          toolchain: 1.99.0
+          toolchain: 1.100.0
           components: clippy,rustfmt
       - uses: actions/setup-go@v7
         if: steps.previous.outputs.reused != 'true'
@@ -44,7 +44,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         if: steps.previous.outputs.reused != 'true'
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
       - name: Run tests and checks
         if: steps.previous.outputs.reused != 'true'
         env:

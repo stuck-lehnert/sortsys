@@ -3,7 +3,7 @@
 ## Gemeinsame Versionsgrundlage
 
 - `.node-version` legt Node 24 LTS fest. CI, Image-Katalog, Webapp-Build und Node-Typdeklarationen verwenden dieselbe Hauptversion. Andere Hauptversionen werden als gemeinsame Umstellung bewertet. Automatische Hauptversionsvorschläge für Node-Images und Deklarationen werden ignoriert; passende Node-24-Aktualisierungen bleiben möglich.
-- Rust 1.99 gilt gemeinsam für CI, API-Build, Testimage-Vorgabe, Image-Katalog und DWG-/WASM-Build der Webapp. Teilweise Umstellungen erzeugen einen ungeprüften Compiler-Mix.
+- Rust 1.100 gilt gemeinsam für CI, API-Build, Testimage-Vorgabe, Image-Katalog und DWG-/WASM-Build der Webapp. Teilweise Umstellungen erzeugen einen ungeprüften Compiler-Mix.
 - Nginx verwendet die stabile 1.30-Reihe; der konkrete Tag steht im Webapp-Dockerfile. Dependabot ignoriert die 1.31-Mainline mit `~> 1.31.0`. Stabile Korrekturen und die nächste stabile Reihe bleiben zulässig.
 - PostgreSQL bleibt auf Hauptversion 17. Hauptversionsvorschläge für Docker und Compose werden bis zu einer vorbereiteten Datenmigration ignoriert; kleinere Aktualisierungen bleiben möglich. Die vorhandenen Daten-Mounts bleiben bestehen.
 

@@ -219,7 +219,7 @@ test("the worker's smaller runtime retains its required image, PDF and language 
   const runtime = dockerfile.split(/^FROM /m).at(-1);
   const packages = runtime.split(/\s+/);
 
-  assert.match(runtime, /^alpine:3\.24 AS runtime$/m);
+  assert.match(runtime, /^alpine:3\.25 AS runtime$/m);
   assert.match(runtime, /^RUN apk add --no-cache/m);
   assert.ok(dockerfile.includes("FROM ${GO_IMAGE} AS development"));
   assert.ok(
