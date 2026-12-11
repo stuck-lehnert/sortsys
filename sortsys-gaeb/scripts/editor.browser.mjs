@@ -1969,7 +1969,7 @@ test("trackpad, Ctrl-wheel and explicit zoom preserve the document anchor", asyn
   await page.close();
 });
 
-test("autosave persists focused input across reload and retains invalid drafts", async () => {
+test("autosave persists focused input and invalid quantities across reload", async () => {
   const context = await browser.newContext();
   const page = await context.newPage();
   page.on("dialog", (dialog) => dialog.accept());
@@ -1994,22 +1994,19 @@ test("autosave persists focused input across reload and retains invalid drafts",
   assert.equal(await quantity.getAttribute("aria-description"), "2.500");
   await focusEditableField(quantity);
   await input.fill("unfertige Eingabe");
-  await page.getByRole("alert").waitFor();
+  await page.getByRole("tooltip").getByText(/Bitte eine Dezimalzahl eingeben/).waitFor();
+  await page.locator('[data-save-state="saved"][data-schema-state="invalid"]').waitFor();
+  assert.equal(await page.getByRole("alert").count(), 0);
   await page.reload();
-  await page.waitForFunction(
-    () =>
-      document
-        .querySelector('[data-gaeb-field$=":Qty"]')
-        ?.getAttribute("aria-description") === "unfertige Eingabe",
-  );
   await focusEditableField(quantity);
   assert.equal(await input.inputValue(), "unfertige Eingabe");
+  assert.equal(await quantity.getAttribute("aria-invalid"), "true");
   await input.fill("3.500");
   await page
     .locator('xpath=descendant-or-self::*[@data-save-state="saved"]')
     .waitFor();
   await page.reload();
-  await quantity.waitFor();
+  await page.locator('[data-save-state="saved"][data-schema-state="valid"]').waitFor();
   assert.equal(await quantity.getAttribute("aria-description"), "3.500");
   await focusEditableField(quantity);
   await input.fill("4.500");
