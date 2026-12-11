@@ -51,8 +51,45 @@ async fn direct_projects_and_safe_offer_deletion() {
         .query("commercial.cases.get", json!({"id":id}), Some(token))
         .await;
     let original_number = detail["case"]["reference"].clone();
-    let inquiry = rpc.mutation("commercial.documents.create", json!({"caseId":id,"purpose":"inquiry","fileName":"Inquiry.x83","xml":"<GAEB>Inquiry</GAEB>","readOnly":true}), Some(token)).await;
-    let priced = rpc.mutation("commercial.documents.create", json!({"caseId":id,"purpose":"offer","fileName":"Offer.x84","xml":"<GAEB>Priced offer</GAEB>","readOnly":false,"netAmount":"125.00","sourceDocumentId":inquiry["id"],"sourceVersion":1}), Some(token)).await;
+    let inquiry = rpc.mutation("commercial.documents.create", json!({"caseId":id,"purpose":"inquiry","fileName":"Inquiry.x83","xml":"<GAEB>Inquiry</GAEB>","readOnly":false}), Some(token)).await;
+    let bid = r#"<GAEB xmlns="http://www.gaeb.de/GAEB_DA_XML/DA84/3.3"><Award><DP>84</DP></Award><!--sortsys:editable-offer:v1--></GAEB>"#;
+    let priced = rpc.mutation("commercial.documents.create", json!({"caseId":id,"purpose":"offer","fileName":"Offer.x84","xml":bid,"readOnly":false,"netAmount":"125.00","sourceDocumentId":inquiry["id"],"sourceVersion":1}), Some(token)).await;
+    let revised_inquiry =
+        "<GAEB>Revised scope<!--sortsys:document-title:v1:Customer%20inquiry--></GAEB>";
+    rpc.mutation(
+        "commercial.documents.save",
+        json!({"caseId":id,"id":inquiry["id"],"version":1,"xml":revised_inquiry}),
+        Some(token),
+    )
+    .await;
+    let detail = rpc
+        .query("commercial.cases.get", json!({"id":id}), Some(token))
+        .await;
+    assert_eq!(detail["case"]["title"], "Deletable offer");
+    let offer = rpc
+        .query(
+            "commercial.documents.get",
+            json!({"caseId":id,"id":priced["id"]}),
+            Some(token),
+        )
+        .await;
+    assert_eq!(offer["canEdit"], true);
+    assert_eq!(offer["xml"], bid);
+    assert!(offer["referenceXml"].is_null());
+    rpc.mutation(
+        "commercial.documents.save",
+        json!({"caseId":id,"id":priced["id"],"version":1,"xml":bid,"netAmount":"150.00"}),
+        Some(token),
+    )
+    .await;
+    let original = rpc
+        .query(
+            "commercial.documents.get",
+            json!({"caseId":id,"id":inquiry["id"]}),
+            Some(token),
+        )
+        .await;
+    assert_eq!(original["xml"], revised_inquiry);
     let numeric_id = Id::decode(id.as_str().unwrap()).unwrap().0;
     sqlx::query("INSERT INTO commercial_document_snapshots(document_id,version,object_key,event) SELECT id,version,object_key,'test' FROM commercial_documents WHERE case_id=$1 ON CONFLICT(document_id,version) DO NOTHING")
         .bind(numeric_id).execute(&fixture.tenant_pool).await.unwrap();

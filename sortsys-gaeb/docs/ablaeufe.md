@@ -1,11 +1,21 @@
 # Angebote, Aufträge und Abrechnung
 
-Die Webapp trennt Angebote von Projekten. Ein Hauptangebot beginnt mit einer X83
-oder einem direkt erfassten Leistungsumfang und wird in der verknüpften X84
-kalkuliert. Abgabe und Annahme halten feste native Dokumentstände fest. Ein
-angenommenes Hauptangebot kann genau ein neues Projekt erzeugen; sein Auftragswert
-geht einmal in die Projektkostenübersicht ein. Weitere Angebote dieses Projekts
-sind Nachträge. Angenommene Nachträge einschließlich Minderungen ändern den Auftragswert.
+**Angebot erstellen** öffnet einen X84-Entwurf. Positionen, Mengen und Preise
+werden direkt im Angebot erfasst. Liegt ein Leistungsverzeichnis des Kunden
+vor, lässt es sich im Anlegeformular als X83 übernehmen. Das X84 enthält
+eine Kopie der Positionen. Im Menüband unter **Vorgang** lässt sich zwischen
+dem Angebot und dem eingegangenen Leistungsverzeichnis wechseln. Änderungen
+an Positionen, Mengen oder Texten gelten jeweils für das geöffnete Dokument.
+
+Mit **Abgabe erfassen** und **Annahme erfassen** werden die freigegebenen
+Stände festgehalten. Ein angenommenes Hauptangebot kann genau ein neues
+Projekt erzeugen. Der Auftragswert geht einmal in die Projektkostenübersicht ein.
+Weitere Angebote für dieses Projekt werden als Nachträge geführt.
+
+Ein eingegangener Kundenauftrag (X86) kann ergänzt und mit dem Angebot
+verglichen werden. Eine Auftragsbestätigung (X87) kann auch direkt aus dem
+angenommenen Angebot entstehen. Aufmaß und Rechnung greifen auf den
+ausgewählten Vertragsstand zu.
 
 X85-Nebenangebote haben eigene Abgabe- und Annahmestände und behalten den Bezug zum
 Hauptangebot. Angenommene Nebenangebote können ebenfalls Projektauftrag werden.
@@ -20,6 +30,12 @@ werden übernommen, soweit der Parser sie unterstützt. Nicht unterstützte beso
 D83-Positionsarten werden abgelehnt; sie werden nicht in gewöhnliche bepreiste
 Positionen umgedeutet. Fiktive Regressionsbeispiele stehen unter
 [`scripts/fixtures/legacy/`](../scripts/fixtures/legacy/).
+
+Das X84-Format definiert unter anderem Preise und Mengen. sortsys speichert
+vollständige Positionstexte, Einheiten und Titel in Zusatzdaten im X84, soweit
+die Austauschphase dafür keine geeigneten Felder hat. Andere GAEB-Programme
+können diese Zusatzdaten beim Import auslassen. Der PDF-Export gibt das
+vollständige Angebot wieder.
 
 ## Auftrag im Projekt
 

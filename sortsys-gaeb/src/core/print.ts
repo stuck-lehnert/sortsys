@@ -109,7 +109,7 @@ export function buildGaebTypst(
   options: GaebPrintOptions = {},
 ): string {
   const doc = new GaebDocument(xml, fileName);
-  const reference = referenceXml
+  const reference = referenceXml && !doc.hasOwnOfferScope
     ? new GaebDocument(referenceXml, "reference.xml")
     : undefined;
   const images = new Map<Element, string>(

@@ -22,7 +22,7 @@ export type CommercialCase = { id: Id, reference: string, kind: 'offer'|'variati
 
 export type DeliveryNoteScanResult = { supplier: string | null, deliveryNumber: string | null, deliveryDate: string | null, comment: string | null, records: Array<ScannedProductRecord>, specialRecords: Array<ScannedSpecialRecord>, warnings: Array<string>, };
 
-export type Document = { id: Id, caseId: Id, purpose: string, phase: string, fileName: string, version: bigint, readOnly: boolean, sourceDocumentId: Id | null, sourceVersion: bigint | null, sourceCurrentVersion: bigint | null, partnerName: string | null, netAmount: string | null, createdAt: string, modifiedAt: string, };
+export type Document = { id: Id, caseId: Id, purpose: string, phase: string, fileName: string, version: bigint, readOnly: boolean, independentScope: boolean, sourceDocumentId: Id | null, sourceVersion: bigint | null, sourceCurrentVersion: bigint | null, partnerName: string | null, netAmount: string | null, createdAt: string, modifiedAt: string, };
 
 export type Id = string;
 

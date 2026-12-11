@@ -18,7 +18,7 @@ use sqlx::{FromRow, PgPool};
 use std::{collections::HashSet, sync::Arc};
 use ts_rs::TS;
 
-const DOCUMENT_SELECT: &str = "SELECT d.id,d.case_id,d.purpose,d.phase,d.file_name,d.version,d.read_only,d.source_document_id,d.source_version,source.version AS source_current_version,d.partner_name,d.net_amount::text AS net_amount,d.created_at,d.modified_at FROM commercial_documents d LEFT JOIN commercial_documents source ON source.id=d.source_document_id";
+const DOCUMENT_SELECT: &str = "SELECT d.id,d.case_id,d.purpose,d.phase,d.file_name,d.version,d.read_only,d.independent_scope,d.source_document_id,d.source_version,source.version AS source_current_version,d.partner_name,d.net_amount::text AS net_amount,d.created_at,d.modified_at FROM commercial_documents d LEFT JOIN commercial_documents source ON source.id=d.source_document_id";
 pub fn register(
     builder: ProcedureRegistryBuilder,
     state: Arc<AppState>,
@@ -91,7 +91,7 @@ pub async fn list(pool: &PgPool, case: &CommercialCase) -> RpcResult<Vec<Documen
     .map_err(internal)
 }
 async fn stored(pool: &PgPool, input: &DocumentInput) -> RpcResult<StoredDocument> {
-    sqlx::query_as::<_,StoredDocument>("SELECT id,case_id,purpose,phase,file_name,version,read_only,object_key,source_document_id,source_version FROM commercial_documents WHERE id=$1 AND case_id=$2").bind(input.id).bind(input.case_id).fetch_optional(pool).await.map_err(internal)?.ok_or_else(not_found)
+    sqlx::query_as::<_,StoredDocument>("SELECT id,case_id,purpose,phase,file_name,version,read_only,independent_scope,object_key,source_document_id,source_version FROM commercial_documents WHERE id=$1 AND case_id=$2").bind(input.id).bind(input.case_id).fetch_optional(pool).await.map_err(internal)?.ok_or_else(not_found)
 }
 async fn get_document(
     state: &AppState,
@@ -101,24 +101,30 @@ async fn get_document(
     let (auth, pool) = commercial::access(state, context, false).await?;
     let mut tx = pool.begin().await.map_err(internal)?;
     let case = commercial::locked_case(&mut tx, input.case_id).await?;
-    let row=sqlx::query_as::<_,StoredDocument>("SELECT id,case_id,purpose,phase,file_name,version,read_only,object_key,source_document_id,source_version FROM commercial_documents WHERE id=$1 AND case_id=$2 FOR SHARE").bind(input.id).bind(input.case_id).fetch_optional(&mut *tx).await.map_err(internal)?.ok_or_else(not_found)?;
+    let row=sqlx::query_as::<_,StoredDocument>("SELECT id,case_id,purpose,phase,file_name,version,read_only,independent_scope,object_key,source_document_id,source_version FROM commercial_documents WHERE id=$1 AND case_id=$2 FOR SHARE").bind(input.id).bind(input.case_id).fetch_optional(&mut *tx).await.map_err(internal)?.ok_or_else(not_found)?;
     let storage = xml_documents::required_storage(state, &auth.tenant).await?;
     let xml = xml_documents::download_xml_object(&storage, &row.object_key, &row.file_name).await?;
     let mut reference_xml = None;
-    let mut source = row.source_document_id;
+    let mut source = if row.independent_scope {
+        None
+    } else {
+        row.source_document_id
+    };
     let mut visited = HashSet::new();
     while let Some(id) = source {
         if visited.len() >= 8 || !visited.insert(id) {
             break;
         }
-        let reference=sqlx::query_as::<_,ReferenceDocument>("SELECT d.case_id,d.phase,d.file_name,d.object_key,d.source_document_id,c.project_id FROM commercial_documents d JOIN commercial_cases c ON c.id=d.case_id WHERE d.id=$1").bind(id).fetch_optional(&mut *tx).await.map_err(internal)?.ok_or_else(not_found)?;
+        let reference=sqlx::query_as::<_,ReferenceDocument>("SELECT d.case_id,d.phase,d.file_name,d.object_key,d.source_document_id,d.independent_scope,c.project_id FROM commercial_documents d JOIN commercial_cases c ON c.id=d.case_id WHERE d.id=$1").bind(id).fetch_optional(&mut *tx).await.map_err(internal)?.ok_or_else(not_found)?;
         if reference.case_id != case.id
             && !(case.kind == "alternative" && Some(reference.case_id) == case.parent_case_id)
             && (case.project_id.is_none() || reference.project_id != case.project_id)
         {
             return Err(not_found());
         }
-        if matches!(reference.phase.as_str(), "83" | "85" | "86" | "87") {
+        if reference.independent_scope
+            || matches!(reference.phase.as_str(), "83" | "85" | "86" | "87")
+        {
             reference_xml = Some(
                 xml_documents::download_xml_object(
                     &storage,
@@ -150,7 +156,9 @@ async fn get_document(
         version: row.version,
         can_edit: auth.can_do("manage:projects")
             && commercial::document_editable(&case, &row.purpose, row.read_only)
-            && (row.purpose != "offer" || row.source_version == source_current),
+            && (row.purpose != "offer"
+                || row.independent_scope
+                || row.source_version == source_current),
         live_ticket: crate::xml_live::commercial_ticket(state, &auth, input.case_id, input.id)?,
         live_path: crate::xml_live::WS_PATH.to_owned(),
         recovery_scope: format!("{}:{}:commercial", auth.tenant, auth.user.id),
@@ -207,6 +215,9 @@ async fn create_document(
     let actor = auth.user.id.parse::<i64>().map_err(internal)?;
     let mut tx = pool.begin().await.map_err(internal)?;
     let case = commercial::locked_case(&mut tx, input.case_id).await?;
+    let independent_scope = input.purpose == "offer"
+        && matches!(case.kind.as_str(), "offer" | "variation")
+        && has_independent_offer_scope(&input.xml)?;
     let allowed = match input.purpose.as_str() {
         "inquiry" => {
             case.status == "draft"
@@ -285,6 +296,9 @@ async fn create_document(
         }
         if source.case_id != case.id
             && !(case.kind == "alternative" && Some(source.case_id) == case.parent_case_id)
+            && !(independent_scope
+                && input.replace_document_id.is_none()
+                && matches!(source.phase.as_str(), "84" | "85" | "86" | "87"))
             && (case.project_id.is_none()
                 || source.project_id != case.project_id
                 || source.status != "accepted"
@@ -300,15 +314,20 @@ async fn create_document(
         {
             return Err(not_found());
         }
-        if source.phase == "87" && case.parent_case_id != Some(source.case_id) {
+        if source.phase == "87" && !independent_scope && case.parent_case_id != Some(source.case_id)
+        {
             return Err(bad_request(
                 "The order confirmation must belong to the selected contract",
             ));
         }
         let source_ok = match input.purpose.as_str() {
-            "offer" => source.phase == "83",
+            "offer" => {
+                source.phase == "83"
+                    || (independent_scope
+                        && matches!(source.phase.as_str(), "84" | "85" | "86" | "87"))
+            }
             "order" => matches!(source.phase.as_str(), "84" | "85"),
-            "confirmation" => source.phase == "86",
+            "confirmation" => matches!(source.phase.as_str(), "84" | "85" | "86"),
             "inquiry" | "measurement" | "price_inquiry" => {
                 matches!(source.phase.as_str(), "84" | "85" | "86" | "87")
             }
@@ -335,7 +354,7 @@ async fn create_document(
         return Err(bad_request("Missing source document"));
     }
     let replacing = if let Some(id) = input.replace_document_id {
-        let row=sqlx::query_as::<_,StoredDocument>("SELECT id,case_id,purpose,phase,file_name,version,read_only,object_key,source_document_id,source_version FROM commercial_documents WHERE id=$1 AND case_id=$2 FOR UPDATE").bind(id).bind(case.id).fetch_optional(&mut *tx).await.map_err(internal)?.ok_or_else(not_found)?;
+        let row=sqlx::query_as::<_,StoredDocument>("SELECT id,case_id,purpose,phase,file_name,version,read_only,independent_scope,object_key,source_document_id,source_version FROM commercial_documents WHERE id=$1 AND case_id=$2 FOR UPDATE").bind(id).bind(case.id).fetch_optional(&mut *tx).await.map_err(internal)?.ok_or_else(not_found)?;
         if row.read_only {
             return Err(commercial::conflict(
                 "This document is finalized or belongs to an immutable source",
@@ -368,9 +387,9 @@ async fn create_document(
     let key = object_storage::build_commercial_object_key(&storage, case.id, &input.file_name);
     xml_documents::upload_xml(&storage, &key, &input.xml).await?;
     let result = if let Some(row) = &replacing {
-        sqlx::query_scalar::<_,Id>("UPDATE commercial_documents SET file_name=$2,object_key=$3,version=version+1,size_bytes=$4,read_only=$5,source_document_id=$6,source_version=$7,partner_name=$8,net_amount=$9::numeric,modified_at=NOW() WHERE id=$1 RETURNING id").bind(row.id).bind(&input.file_name).bind(&key).bind(input.xml.len() as i64).bind(input.read_only).bind(input.source_document_id).bind(input.source_version).bind(&input.partner_name).bind(&input.net_amount).fetch_one(&mut *tx).await
+        sqlx::query_scalar::<_,Id>("UPDATE commercial_documents SET file_name=$2,object_key=$3,version=version+1,size_bytes=$4,read_only=$5,source_document_id=$6,source_version=$7,partner_name=$8,net_amount=$9::numeric,independent_scope=$10,modified_at=NOW() WHERE id=$1 RETURNING id").bind(row.id).bind(&input.file_name).bind(&key).bind(input.xml.len() as i64).bind(input.read_only).bind(input.source_document_id).bind(input.source_version).bind(&input.partner_name).bind(&input.net_amount).bind(independent_scope).fetch_one(&mut *tx).await
     } else {
-        sqlx::query_scalar::<_,Id>("INSERT INTO commercial_documents(case_id,purpose,phase,file_name,object_key,size_bytes,read_only,source_document_id,source_version,partner_name,net_amount,created_by_user_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::numeric,$12) RETURNING id").bind(case.id).bind(&input.purpose).bind(phase).bind(&input.file_name).bind(&key).bind(input.xml.len() as i64).bind(input.read_only).bind(input.source_document_id).bind(input.source_version).bind(&input.partner_name).bind(&input.net_amount).bind(actor).fetch_one(&mut *tx).await
+        sqlx::query_scalar::<_,Id>("INSERT INTO commercial_documents(case_id,purpose,phase,file_name,object_key,size_bytes,read_only,source_document_id,source_version,partner_name,net_amount,created_by_user_id,independent_scope) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::numeric,$12,$13) RETURNING id").bind(case.id).bind(&input.purpose).bind(phase).bind(&input.file_name).bind(&key).bind(input.xml.len() as i64).bind(input.read_only).bind(input.source_document_id).bind(input.source_version).bind(&input.partner_name).bind(&input.net_amount).bind(actor).bind(independent_scope).fetch_one(&mut *tx).await
     };
     let id = match result {
         Ok(id) => id,
@@ -404,6 +423,23 @@ async fn create_document(
     }
     Ok(CreatedDocument { id })
 }
+fn has_independent_offer_scope(xml: &str) -> RpcResult<bool> {
+    const MARKER: &str = "sortsys:editable-offer:v1";
+    if !xml.contains(MARKER) {
+        return Ok(false);
+    }
+    let document =
+        roxmltree::Document::parse(xml).map_err(|_| bad_request("Invalid document XML"))?;
+    let root = document.root_element();
+    Ok(root
+        .tag_name()
+        .namespace()
+        .is_some_and(|ns| ns.starts_with("http://www.gaeb.de/GAEB_DA_XML/DA84/"))
+        && root
+            .children()
+            .any(|node| node.is_comment() && node.text() == Some(MARKER)))
+}
+
 async fn save_document(
     state: &AppState,
     context: &RequestContext,
@@ -413,7 +449,7 @@ async fn save_document(
     xml_documents::validate_xml(&input.xml)?;
     let mut tx = pool.begin().await.map_err(internal)?;
     let case = commercial::locked_case(&mut tx, input.case_id).await?;
-    let row=sqlx::query_as::<_,StoredDocument>("SELECT id,case_id,purpose,phase,file_name,version,read_only,object_key,source_document_id,source_version FROM commercial_documents WHERE id=$1 AND case_id=$2 FOR UPDATE").bind(input.id).bind(case.id).fetch_optional(&mut *tx).await.map_err(internal)?.ok_or_else(not_found)?;
+    let row=sqlx::query_as::<_,StoredDocument>("SELECT id,case_id,purpose,phase,file_name,version,read_only,independent_scope,object_key,source_document_id,source_version FROM commercial_documents WHERE id=$1 AND case_id=$2 FOR UPDATE").bind(input.id).bind(case.id).fetch_optional(&mut *tx).await.map_err(internal)?.ok_or_else(not_found)?;
     if !commercial::document_editable(&case, &row.purpose, row.read_only) {
         return Err(commercial::conflict(
             "This document is finalized or belongs to an immutable source",
@@ -424,7 +460,11 @@ async fn save_document(
             "The document was changed in another editor",
         ));
     }
+    if row.independent_scope && !has_independent_offer_scope(&input.xml)? {
+        return Err(bad_request("The offer must retain its independent scope"));
+    }
     if row.purpose == "offer"
+        && !row.independent_scope
         && let Some(source) = row.source_document_id
     {
         let version: i64 =
@@ -449,7 +489,19 @@ async fn save_document(
         )
         .await?;
     }
-    let title = xml_documents::internal_document_title(&input.xml)?;
+    let mut title = xml_documents::internal_document_title(&input.xml)?;
+    if title.is_some() && row.purpose == "inquiry" {
+        let has_independent_offer: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM commercial_documents WHERE case_id=$1 AND independent_scope)",
+        )
+        .bind(case.id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(internal)?;
+        if has_independent_offer {
+            title = None;
+        }
+    }
     let storage = xml_documents::required_storage(state, &auth.tenant).await?;
     let key = object_storage::build_commercial_object_key(&storage, case.id, &row.file_name);
     xml_documents::upload_xml(&storage, &key, &input.xml).await?;
@@ -569,7 +621,9 @@ pub async fn live_version(
     };
     let editable = auth.can_do("manage:projects")
         && commercial::document_editable(&case, &row.purpose, row.read_only)
-        && (row.purpose != "offer" || row.source_version == source_current);
+        && (row.purpose != "offer"
+            || row.independent_scope
+            || row.source_version == source_current);
     Ok((auth, row.version, editable))
 }
 #[derive(Clone, Serialize, FromRow, TS)]
@@ -582,6 +636,7 @@ pub struct Document {
     pub file_name: String,
     pub version: i64,
     pub read_only: bool,
+    pub independent_scope: bool,
     pub source_document_id: Option<Id>,
     pub source_version: Option<i64>,
     pub source_current_version: Option<i64>,
@@ -597,6 +652,7 @@ struct StoredDocument {
     file_name: String,
     version: i64,
     read_only: bool,
+    independent_scope: bool,
     object_key: String,
     source_document_id: Option<Id>,
     source_version: Option<i64>,
@@ -608,6 +664,7 @@ struct ReferenceDocument {
     file_name: String,
     object_key: String,
     source_document_id: Option<Id>,
+    independent_scope: bool,
     project_id: Option<Id>,
 }
 #[derive(FromRow)]

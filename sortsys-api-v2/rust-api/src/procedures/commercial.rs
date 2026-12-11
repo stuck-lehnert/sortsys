@@ -342,7 +342,7 @@ async fn transition_case(
             return Err(bad_request("The project is completed"));
         }
     }
-    let documents=sqlx::query_as::<_,DocumentCheck>("SELECT id,purpose,phase,version,net_amount::text AS net_amount,partner_name,source_document_id,source_version FROM commercial_documents WHERE case_id=$1 ORDER BY created_at FOR UPDATE").bind(input.id).fetch_all(&mut *tx).await.map_err(internal)?;
+    let documents=sqlx::query_as::<_,DocumentCheck>("SELECT id,purpose,phase,version,net_amount::text AS net_amount,partner_name,source_document_id,source_version,independent_scope FROM commercial_documents WHERE case_id=$1 ORDER BY created_at FOR UPDATE").bind(input.id).fetch_all(&mut *tx).await.map_err(internal)?;
     let purpose = match input.status.as_str() {
         "sent" | "accepted" => Some(if locked.kind == "alternative" {
             "alternative"
@@ -383,7 +383,9 @@ async fn transition_case(
             if locked.kind == "offer" && locked.customer_id.is_none() {
                 return Err(bad_request("Choose a customer before submitting the offer"));
             }
-            if let Some(source) = offer.source_document_id {
+            if !offer.independent_scope
+                && let Some(source) = offer.source_document_id
+            {
                 let version: i64 =
                     sqlx::query_scalar("SELECT version FROM commercial_documents WHERE id=$1")
                         .bind(source)
@@ -631,6 +633,7 @@ struct DocumentCheck {
     partner_name: Option<String>,
     source_document_id: Option<Id>,
     source_version: Option<i64>,
+    independent_scope: bool,
 }
 #[derive(Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

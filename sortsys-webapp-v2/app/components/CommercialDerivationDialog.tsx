@@ -9,7 +9,7 @@ import {
   type ExistingContractSource,
 } from "./CommercialAdoptForm";
 import { CommercialBillingForm } from "./CommercialBillingForm";
-import { CommercialCreateForm } from "./CommercialCreateForm";
+import { CommercialCreateForm, type OfferSource } from "./CommercialCreateForm";
 import { CommercialProjectForm } from "./CommercialProjectForm";
 
 export type DerivationKind =
@@ -22,7 +22,7 @@ export type DerivationKind =
 export type Derivation =
   | {
       kind: "offer";
-      source: { xml: string; fileName: string; referenceXml?: string | null };
+      source: OfferSource;
     }
   | {
       kind: Exclude<DerivationKind, "offer">;

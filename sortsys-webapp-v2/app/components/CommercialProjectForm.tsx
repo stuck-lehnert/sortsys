@@ -111,7 +111,7 @@ export function CommercialProjectForm({
       const loaded = await loadCommercialDocument(parentId, doc.id);
       const model = new GaebDocument(loaded.xml, doc.fileName);
       const scope =
-        model.phase === "84" && loaded.referenceXml
+        model.phase === "84" && !model.hasOwnOfferScope && loaded.referenceXml
           ? new GaebDocument(loaded.referenceXml, "reference.xml")
           : model;
       if (active) {

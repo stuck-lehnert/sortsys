@@ -205,13 +205,13 @@ export function GaebEditor({
   }, [initial, useLocalPositionLibrary, positionLibraryScope]);
   const reference = useMemo(() => {
     try {
-      return referenceXml
+      return referenceXml && !initial.model?.hasOwnOfferScope
         ? new GaebDocument(referenceXml, "reference.xml")
         : undefined;
     } catch {
       return undefined;
     }
-  }, [referenceXml]);
+  }, [referenceXml, initial.model?.hasOwnOfferScope]);
   const [model, setModel] = useState(initial.model);
   const documentPhase = model?.phase ?? null;
   useEffect(() => onDocumentPhase?.(documentPhase), [documentPhase, onDocumentPhase]);
@@ -958,7 +958,7 @@ export function GaebEditor({
       if (added) {
         setSelected(added.key);
         requestFocus(
-          `${added.key}:${model.phase === "31" ? "Qty" : model.phase === "84" ? "Qty" : "text:0"}`,
+          `${added.key}:${model.hasEditableScopeFields ? "text:0" : "Qty"}`,
         );
       }
     });
@@ -1229,7 +1229,7 @@ export function GaebEditor({
               !editable ||
               !entry ||
               model.phase === "31" ||
-              (model.phase === "84" && entry.kind === "category")
+              (!model.hasEditableScopeFields && entry.kind === "category")
             }
             onMouseDown={(event: React.MouseEvent<HTMLElement>) =>
               event.preventDefault()

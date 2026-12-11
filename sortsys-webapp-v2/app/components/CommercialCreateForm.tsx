@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@sortsys/react-components";
 import { createGaebXml, GaebDocument } from "@sortsys/gaeb";
 import { client } from "~/lib/client";
@@ -15,10 +15,19 @@ import {
   deriveChecked,
   documentAmount,
   loadCommercialDocument,
+  readGaebFile,
   storeCommercialDocument,
   type CommercialKind,
 } from "~/lib/commercial";
 import { MyCallout } from "~/components/MyCallout";
+
+export type OfferSource = {
+  xml: string;
+  fileName: string;
+  referenceXml?: string | null;
+  documentId?: string;
+  version?: bigint;
+};
 
 export function CommercialCreateForm({
   kind = "offer",
@@ -31,17 +40,31 @@ export function CommercialCreateForm({
   kind?: CommercialKind;
   projectId?: string;
   projectTitle?: string;
-  source?: { xml: string; fileName: string; referenceXml?: string | null };
+  source?: OfferSource;
   onCreated: (id: string) => void;
   hideHeading?: boolean;
 }) {
   const session = useSessionInfo();
   const createAction = useCreateEntityAction(useMyModals());
   const [title, setTitle] = useState("");
-  const [customerId, setCustomerId] = useState("");
+  const [customer, setCustomer] = useState<Customer>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [createdId, setCreatedId] = useState<string>();
+  const [imported, setImported] = useState<OfferSource>();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const selectedSource = source ?? imported;
+  const importInquiry = async (file: File) => {
+    setBusy(true);
+    setError("");
+    try {
+      setImported(await readGaebFile(file, "83"));
+    } catch (error) {
+      setError(commercialError(error));
+    } finally {
+      setBusy(false);
+    }
+  };
   const create = async () => {
     if (busy) return;
     setBusy(true);
@@ -51,33 +74,35 @@ export function CommercialCreateForm({
       if (!session.canDo("manage:projects")) throw new Error("forbidden");
       const documentTitle = title.trim();
       const fileStem = documentTitle.replace(/[\\/]/g, "_");
-      const derivedScope = source
-        ? await deriveChecked(source.xml, "83", {
-            referenceXml: source.referenceXml ?? undefined,
-            documentKind: kind,
-            title: documentTitle,
-          })
+      const sourceModel = selectedSource
+        ? new GaebDocument(selectedSource.xml, selectedSource.fileName)
         : undefined;
-      const pricedSource = source &&
-        new GaebDocument(source.xml, source.fileName).phase !== "83"
-        ? source.xml
-        : undefined;
-      const derivePrices = (scope: string, pricesXml: string) =>
-        deriveChecked(scope, "84", {
-          documentKind: kind,
-          pricesXml,
-          ownCompany: session.tenant.companyName ?? undefined,
-          title: documentTitle,
-        });
-      const prices = derivedScope && pricedSource
-        ? await derivePrices(derivedScope, pricedSource)
-        : undefined;
+      const inquiry = sourceModel?.phase === "83" ? selectedSource : undefined;
+      const [organization, organizationError] = await client.query(
+        "settings.organization.get",
+        undefined,
+        { strategy: "network-first" },
+      );
+      if (organizationError || !organization) throw organizationError ?? new Error("load-failed");
+      const deriveOffer = (xml: string) => deriveChecked(xml, "84", {
+        editableOffer: true,
+        referenceXml: selectedSource?.referenceXml ?? undefined,
+        documentKind: kind,
+        ownCompany: organization.companyName ?? session.tenant.companyName ?? undefined,
+        ownAddress: organization.address,
+        partnerName: customer ? customerName(customer) : undefined,
+        partnerAddress: customer?.address,
+        title: documentTitle,
+        projectTitle,
+      });
+      const basis = selectedSource?.xml ?? createGaebXml("83", documentTitle);
+      let offerXml = await deriveOffer(basis);
       if (!id) {
         const [value, error] = await client.mutate("commercial.cases.create", {
           kind,
           title: title.trim(),
           projectId: projectId ?? null,
-          customerId: customerId || null,
+          customerId: customer?.id ?? null,
           scopeItemIds: [],
         });
         if (error || !value) throw error ?? new Error("create-failed");
@@ -90,38 +115,37 @@ export function CommercialCreateForm({
         { strategy: "network-only" },
       );
       if (failure || !existing) throw failure ?? new Error("load-failed");
-      let scopeId = existing.documents.find((doc) => doc.purpose === "inquiry")?.id;
-      if (!scopeId) {
-        let model = new GaebDocument(
-          derivedScope ?? createGaebXml("83", documentTitle),
-          "scope.x83",
-        );
-        model = new GaebDocument(model.setDocumentKind(kind), model.fileName);
-        if (projectTitle)
-          model = new GaebDocument(
-            model.setProjectName(projectTitle),
-            model.fileName,
-          );
-        scopeId = (await storeCommercialDocument({
-          caseId: id,
-          purpose: "inquiry",
-          fileName: `${fileStem}.x83`,
-          xml: model.source,
-          readOnly: false,
-        })).id;
-      }
-      if (pricedSource && prices && !existing.documents.some((doc) => doc.purpose === "offer")) {
-        const scope = await loadCommercialDocument(id, scopeId);
-        const xml = scope.xml === derivedScope ? prices : await derivePrices(scope.xml, pricedSource);
+      if (!existing.documents.some((doc) => doc.purpose === "offer")) {
+        let sourceDocumentId = selectedSource?.documentId;
+        let sourceVersion = selectedSource?.version;
+        if (inquiry) {
+          const savedInquiry = existing.documents.find((doc) => doc.purpose === "inquiry");
+          if (savedInquiry) {
+            const saved = await loadCommercialDocument(id, savedInquiry.id);
+            sourceDocumentId = savedInquiry.id;
+            sourceVersion = saved.version;
+            if (saved.xml !== basis) offerXml = await deriveOffer(saved.xml);
+          } else {
+            const original = await storeCommercialDocument({
+              caseId: id,
+              purpose: "inquiry",
+              fileName: `${inquiry.fileName.replace(/[\\/]/g, "_").replace(/\.[^.]+$/, "")}.x83`,
+              xml: inquiry.xml,
+              readOnly: sourceModel?.signed === true,
+            });
+            sourceDocumentId = original.id;
+            sourceVersion = 1n;
+          }
+        }
         await storeCommercialDocument({
           caseId: id,
           purpose: "offer",
           fileName: `${fileStem}.x84`,
-          xml,
+          xml: offerXml,
           readOnly: false,
-          netAmount: documentAmount(xml),
-          sourceDocumentId: scopeId,
-          sourceVersion: scope.version,
+          netAmount: documentAmount(offerXml),
+          sourceDocumentId,
+          sourceVersion,
         });
       }
       onCreated(id);
@@ -151,9 +175,32 @@ export function CommercialCreateForm({
           {error}
         </MyCallout>
       )}
-      {source && (
+      {!source && kind === "offer" && (
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            ref={inputRef}
+            type="file"
+            accept=".x83,.d83,.p83,.xml"
+            hidden
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = "";
+              if (file) void importInquiry(file);
+            }}
+          />
+          <Button type="button" disabled={busy || !!createdId} onClick={() => inputRef.current?.click()}>
+            {uiText("Leistungsverzeichnis (X83) übernehmen", "Use a bill of quantities (X83)")}
+          </Button>
+          {imported && (
+            <Button type="button" disabled={busy || !!createdId} onClick={() => setImported(undefined)}>
+              {uiText("Auswahl entfernen", "Remove selected file")}
+            </Button>
+          )}
+        </div>
+      )}
+      {selectedSource && (
         <p className="break-all text-sm text-muted">
-          {uiText("Grundlage", "Source document")} · {source.fileName}
+          {uiText("Grundlage", "Source document")} · {selectedSource.fileName}
         </p>
       )}
       <MyForm.Input
@@ -180,13 +227,13 @@ export function CommercialCreateForm({
         renderItem={({ item }) => customerName(item)}
         renderTile={(item) => <SmallCustomerTile data={item} noLink />}
         createAction={createAction.customer}
-        onValueChange={(items) => setCustomerId(items[0]?.id ?? "")}
+        onValueChange={(items) => setCustomer(items[0])}
       />
       <div className="flex justify-end">
         <Button
           type="submit"
           loading={busy}
-          disabled={!title.trim() || (kind === "offer" && !customerId)}
+          disabled={!title.trim() || (kind === "offer" && !customer)}
         >
           {createdId
             ? uiText("Erstellung fortsetzen", "Continue creation")

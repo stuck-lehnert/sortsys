@@ -1,5 +1,12 @@
 import { isTradePhase, type GaebPhase } from "./types";
-import { escapeXml } from "./document";
+import { EDITABLE_OFFER_MARKER, escapeXml } from "./document";
+
+export function createOfferXml(name: string): string {
+  return createGaebXml("84", name).replace(
+    "</GAEB>",
+    `<!--${EDITABLE_OFFER_MARKER}--></GAEB>`,
+  );
+}
 
 export function createGaebXml(
   phase: GaebPhase,

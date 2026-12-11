@@ -29,6 +29,9 @@ import {
   type GaebPhase,
 } from "./types";
 
+export const EDITABLE_OFFER_MARKER = "sortsys:editable-offer:v1";
+const OFFER_FIELD_PREFIX = "sortsys:offer-field:v1:";
+
 type Span = {
   start: number;
   openEnd: number;
@@ -114,6 +117,8 @@ export class GaebDocument {
   readonly entries: GaebEntry[] = [];
   readonly signed: boolean;
   readonly extensionMismatch: boolean;
+  readonly hasOwnOfferScope: boolean;
+  private readonly workingSource: string;
   private spans = new Map<Element, Span>();
   private textSpans = new Map<Node, TextSpan>();
   private richGroupCache = new WeakMap<Element, RichTextGroup[]>();
@@ -130,7 +135,28 @@ export class GaebDocument {
     )?.[1];
     if (encoding && !/^utf-?8$/i.test(encoding))
       throw new Error("document-encoding");
-    this.xml = new DOMParser().parseFromString(source, "application/xml");
+    const parser = new DOMParser();
+    const native = parser.parseFromString(source, "application/xml");
+    const isOffer = /\/DA84\//.test(native.documentElement.namespaceURI ?? "");
+    const marker = [...native.documentElement.childNodes].some(
+      (node) => node.nodeType === 8 && node.textContent === EDITABLE_OFFER_MARKER,
+    );
+    this.hasOwnOfferScope = isOffer && marker;
+    // Keep DA84 exchange XML valid. Only the editor expands the stored text and
+    // units that are absent from the native bid schema.
+    this.workingSource = this.hasOwnOfferScope
+      ? source.replace(/<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?-->/g, (token) => {
+          const prefix = `<!--${OFFER_FIELD_PREFIX}`;
+          if (!token.startsWith(prefix)) return token;
+          const field = decodeURIComponent(token.slice(prefix.length, -3));
+          if (!/^<(?:[\w.-]+:)?(?:QU|Description|LblTx|OWN)(?:[\s/>])/.test(field) || hasXmlDtd(field))
+            throw new Error("invalid-xml");
+          return field;
+        })
+      : source;
+    this.xml = this.workingSource === source
+      ? native
+      : parser.parseFromString(this.workingSource, "application/xml");
     if (this.xml.getElementsByTagName("parsererror").length)
       throw new Error("invalid-xml");
     this.root = this.xml.documentElement;
@@ -170,7 +196,7 @@ export class GaebDocument {
     const extension = gaebFilePhase(fileName);
     this.extensionMismatch = extension !== null && extension !== this.phase;
 
-    const locations = locate(source);
+    const locations = locate(this.workingSource);
     const elements = [this.root, ...this.root.getElementsByTagName("*")];
     if (elements.length !== locations.elements.length)
       throw new Error("invalid-xml");
@@ -326,7 +352,7 @@ export class GaebDocument {
     const span = this.spans.get(element)!;
     if (!span) throw new Error("invalid-xml-edit");
     if (span.selfClosing) {
-      const opening = this.source
+      const opening = this.workingSource
         .slice(span.start, span.end)
         .replace(/\/\s*>$/, ">");
       return {
@@ -369,7 +395,27 @@ export class GaebDocument {
   }
   private changed(edits: Patch[]): string {
     if (this.signed) throw new Error("signed-document");
-    return patches(this.source, edits);
+    const changed = patches(this.workingSource, edits);
+    return this.hasOwnOfferScope
+      ? new GaebDocument(changed, this.fileName).offerExchangeXml()
+      : changed;
+  }
+
+  offerExchangeXml(): string {
+    if (!this.hasOwnOfferScope) return this.source;
+    const fields = this.entries.flatMap((entry) =>
+      (entry.kind === "category" ? ["LblTx"] : ["QU", "Description"])
+        .map((field) => this.child(entry.element, field)),
+    );
+    fields.push(this.child(this.child(this.root, "Award"), "OWN"));
+    const edits = fields.flatMap((element) => {
+      if (!element) return [];
+      const { start, end } = this.spans.get(element)!;
+      const xml = this.workingSource.slice(start, end);
+      const encoded = encodeURIComponent(xml).replace(/-/g, "%2D");
+      return [{ start, end, value: `<!--${OFFER_FIELD_PREFIX}${encoded}-->` }];
+    });
+    return patches(this.workingSource, edits);
   }
 
   textSegments(entry: GaebEntry): GaebText[] {
@@ -410,6 +456,10 @@ export class GaebDocument {
       },
     ]);
   }
+  get hasEditableScopeFields(): boolean {
+    return this.phase !== "31" && (this.phase !== "84" || this.hasOwnOfferScope);
+  }
+
   setValue(
     entry: GaebEntry,
     name: "Qty" | "UP" | "QU" | "DiscountPcnt",
@@ -428,7 +478,7 @@ export class GaebDocument {
           name === "DiscountPcnt" ? 6 : isTradePhase(this.phase) ? 2 : 3,
         )
       : gaebUnit(input);
-    if (name === "QU" && (this.phase === "31" || this.phase === "84"))
+    if (name === "QU" && !this.hasEditableScopeFields)
       throw new Error("invalid-field");
     if (name === "UP" && !phaseHasPrices(this.phase))
       throw new Error("invalid-field");
@@ -779,7 +829,7 @@ export class GaebDocument {
     if (!row) throw new Error("invalid-field");
     if (name === "Key") {
       const span = this.spans.get(row)!;
-      const opening = this.source
+      const opening = this.workingSource
         .slice(span.start, span.openEnd)
         .replace(
           /\bKey\s*=\s*(?:"[^"]*"|'[^']*')/,
@@ -932,7 +982,7 @@ export class GaebDocument {
     const span = this.spans.get(existing.element)!;
     // Replace only our own metadata comment; native assignments, extensions and
     // every other comment belonging to this measure retain their original bytes.
-    const before = this.source.slice(span.start, span.end);
+    const before = this.workingSource.slice(span.start, span.end);
     const marker = /<!--sortsys:measure:v1:[\s\S]*?-->/;
     const match = marker.exec(before);
     const start = match ? span.start + match.index : span.openEnd;
@@ -1036,7 +1086,7 @@ export class GaebDocument {
     );
     const span = this.spans.get(existing.element)!;
     const match = /<!--sortsys:takeoff-heading:v1:[\s\S]*?-->/.exec(
-      this.source.slice(span.start, span.end),
+      this.workingSource.slice(span.start, span.end),
     );
     if (!match) throw new Error("invalid-field");
     return (
@@ -1088,7 +1138,7 @@ export class GaebDocument {
     )
       throw new Error("invalid-reb-row");
     const span = this.spans.get(element)!;
-    const opening = this.source.slice(span.start, span.openEnd);
+    const opening = this.workingSource.slice(span.start, span.openEnd);
     const attr = /\bRow\s*=\s*(["'])([\s\S]*?)\1/.exec(opening);
     if (!attr) throw new Error("invalid-reb-row");
     const start = span.start + attr.index + attr[0].indexOf(attr[1]!) + 1;
@@ -1176,7 +1226,7 @@ export class GaebDocument {
         .length + 1,
       label,
       list
-        ? this.source.slice(
+        ? this.workingSource.slice(
             this.spans.get(list)!.start,
             this.spans.get(list)!.end,
           )
@@ -1215,10 +1265,10 @@ export class GaebDocument {
     const first = tail && this.spans.get(tail.element)!;
     const content =
       first && listSpan
-        ? this.source.slice(first.start, listSpan.closeStart)
+        ? this.workingSource.slice(first.start, listSpan.closeStart)
         : "";
     const listOpening = listSpan
-      ? this.source.slice(listSpan.start, listSpan.openEnd)
+      ? this.workingSource.slice(listSpan.start, listSpan.openEnd)
       : "";
     const listBindings =
       listOpening.match(
@@ -1292,7 +1342,7 @@ export class GaebDocument {
       if (String(number).length > Number(this.value(part, "Length")))
         throw new Error("hierarchy-limit");
       const span = this.spans.get(entry.element)!;
-      const opening = this.source.slice(span.start, span.openEnd);
+      const opening = this.workingSource.slice(span.start, span.openEnd);
       const attribute = /\sRNoPart\s*=\s*(["'])(.*?)\1/.exec(opening);
       if (!attribute) throw new Error("hierarchy-numbering");
       if (Number(attribute[2]) === number) continue;
@@ -1424,7 +1474,7 @@ export class GaebDocument {
       if (value !== null && inherited(target) !== value)
         additions.push(`${name}="${escapeXml(value)}"`);
     }
-    const xml = this.source.slice(span.start, span.end);
+    const xml = this.workingSource.slice(span.start, span.end);
     if (!additions.length) return xml;
     const at = span.openEnd - span.start - (span.selfClosing ? 2 : 1);
     return xml.slice(0, at) + " " + additions.join(" ") + xml.slice(at);
@@ -1444,7 +1494,7 @@ export class GaebDocument {
       }
       const span = this.spans.get(entry.element)!,
         order = this.child(this.root, "Order")!;
-      const xml = this.source.slice(span.start, span.end);
+      const xml = this.workingSource.slice(span.start, span.end);
       const at = before
         ? this.spans.get(before.element)!.start
         : this.spans.get(order)!.closeStart;
@@ -1639,7 +1689,7 @@ export class GaebDocument {
     internal = false,
   ) {
     const p = parent.prefix ? `${parent.prefix}:` : "";
-    return `<${p}BoQCtgy ID="${internal ? "sortsys_direct_" : "c_"}${crypto.randomUUID().replace(/-/g, "")}" RNoPart="${number}">${["84", "31"].includes(this.phase) ? "" : `<${p}LblTx><${p}p><${p}span style="font-weight:bold">${escapeXml(label)}</${p}span></${p}p></${p}LblTx>`}<${p}BoQBody>${content}</${p}BoQBody>${["84", "85", "86", "87", "89", "52", "80", "82"].includes(this.phase) ? `<${p}Totals><${p}Total>0.00</${p}Total></${p}Totals>` : ""}</${p}BoQCtgy>`;
+    return `<${p}BoQCtgy ID="${internal ? "sortsys_direct_" : "c_"}${crypto.randomUUID().replace(/-/g, "")}" RNoPart="${number}">${!this.hasEditableScopeFields ? "" : `<${p}LblTx><${p}p><${p}span style="font-weight:bold">${escapeXml(label)}</${p}span></${p}p></${p}LblTx>`}<${p}BoQBody>${content}</${p}BoQBody>${["84", "85", "86", "87", "89", "52", "80", "82"].includes(this.phase) ? `<${p}Totals><${p}Total>0.00</${p}Total></${p}Totals>` : ""}</${p}BoQCtgy>`;
   }
   private bodyPatch(parent: Element, xml: string): Patch {
     const body = this.child(parent, "BoQBody");
@@ -1756,7 +1806,7 @@ export class GaebDocument {
     )
       throw new Error("hierarchy-limit");
     const p = parent.prefix ? `${parent.prefix}:` : "";
-    const item = `<${p}Item ID="i_${crypto.randomUUID().replace(/-/g, "")}" RNoPart="${number}">${this.phase === "31" ? `<${p}QtyDeterm><${p}Qty>0.000</${p}Qty></${p}QtyDeterm>` : `<${p}${this.phase === "89" ? "BillQty" : "Qty"}>0.000</${p}${this.phase === "89" ? "BillQty" : "Qty"}>${this.phase === "84" ? "" : `<${p}QU>m</${p}QU>`}${!phaseHasPrices(this.phase) ? "" : `<${p}UP>0.000</${p}UP><${p}IT>0.00</${p}IT>`}${this.phase === "84" ? "" : `<!--sortsys:position-text--><${p}Description><${p}CompleteText><${p}DetailTxt><${p}Text><${p}p><${p}span style="font-weight:bold">…</${p}span></${p}p></${p}Text></${p}DetailTxt><${p}OutlineText><${p}OutlTxt><${p}TextOutlTxt><${p}p><${p}span style="font-weight:bold">…</${p}span></${p}p></${p}TextOutlTxt></${p}OutlTxt></${p}OutlineText></${p}CompleteText></${p}Description>`}`}</${p}Item>`;
+    const item = `<${p}Item ID="i_${crypto.randomUUID().replace(/-/g, "")}" RNoPart="${number}">${this.phase === "31" ? `<${p}QtyDeterm><${p}Qty>0.000</${p}Qty></${p}QtyDeterm>` : `<${p}${this.phase === "89" ? "BillQty" : "Qty"}>0.000</${p}${this.phase === "89" ? "BillQty" : "Qty"}>${!this.hasEditableScopeFields ? "" : `<${p}QU>m</${p}QU>`}${!phaseHasPrices(this.phase) ? "" : `<${p}UP>0.000</${p}UP><${p}IT>0.00</${p}IT>`}${!this.hasEditableScopeFields ? "" : `<!--sortsys:position-text--><${p}Description><${p}CompleteText><${p}DetailTxt><${p}Text><${p}p><${p}span style="font-weight:bold">…</${p}span></${p}p></${p}Text></${p}DetailTxt><${p}OutlineText><${p}OutlTxt><${p}TextOutlTxt><${p}p><${p}span style="font-weight:bold">…</${p}span></${p}p></${p}TextOutlTxt></${p}OutlTxt></${p}OutlineText></${p}CompleteText></${p}Description>`}`}</${p}Item>`;
     return this.changed([
       list
         ? this.appendPatch(list, item)
@@ -1996,28 +2046,28 @@ export class GaebDocument {
       throw new Error("rich-structure");
     const firstParagraph = this.spans.get(firstP)!,
       lastParagraph = this.spans.get(lastP)!;
-    const opening = this.source
+    const opening = this.workingSource
       .slice(start.start, start.openEnd)
       .replace(/\/\s*>$/, ">");
-    const endingOpening = this.source
+    const endingOpening = this.workingSource
       .slice(end.start, end.openEnd)
       .replace(/\/\s*>$/, ">");
-    const pOpening = this.source
+    const pOpening = this.workingSource
       .slice(firstParagraph.start, firstParagraph.openEnd)
       .replace(/\/\s*>$/, ">");
     const before =
-      this.source.slice(firstParagraph.openEnd, start.start) +
+      this.workingSource.slice(firstParagraph.openEnd, start.start) +
       opening +
       escapeXml(prefix);
     const after =
       escapeXml(suffix) +
       `</${last.leaf.element.tagName}>` +
-      this.source.slice(end.end, lastParagraph.closeStart);
+      this.workingSource.slice(end.end, lastParagraph.closeStart);
     const opaque =
       first.leaf === last.leaf
         ? ""
         : (
-            this.source
+            this.workingSource
               .slice(start.end, end.start)
               .match(/<!--[\s\S]*?-->|<\?[\s\S]*?\?>/g) ?? []
           ).join("");
@@ -2108,21 +2158,21 @@ export class GaebDocument {
         throw new Error("rich-structure");
       const span = this.spans.get(element)!,
         p = this.spans.get(paragraph)!;
-      const opening = this.source
+      const opening = this.workingSource
         .slice(span.start, span.openEnd)
         .replace(/\/\s*>$/, ">");
-      const pOpening = this.source.slice(p.start, p.openEnd);
+      const pOpening = this.workingSource.slice(p.start, p.openEnd);
       const lines = value.replace(/\r\n?/g, "\n").split("\n");
       const replacement = lines
         .map(
           (line, i) =>
             pOpening +
-            (i === 0 ? this.source.slice(p.openEnd, span.start) : "") +
+            (i === 0 ? this.workingSource.slice(p.openEnd, span.start) : "") +
             opening +
             escapeXml(line) +
             `</${element.tagName}>` +
             (i === lines.length - 1
-              ? this.source.slice(span.end, p.closeStart)
+              ? this.workingSource.slice(span.end, p.closeStart)
               : "") +
             `</${paragraph.tagName}>`,
         )
@@ -2155,7 +2205,7 @@ export class GaebDocument {
       .filter((part) => part.trim() && part.split(":")[0]?.trim() !== property);
     styles.push(`${property}: ${value}`);
     const style = styles.join("; ");
-    const originalOpening = this.source
+    const originalOpening = this.workingSource
       .slice(span.start, span.openEnd)
       .replace(/\/\s*>$/, ">");
     const styledOpening = /\sstyle\s*=\s*(["'])(.*?)\1/.test(originalOpening)
@@ -2220,14 +2270,14 @@ export class GaebDocument {
       throw new Error("rich-structure");
     const span = this.spans.get(element)!,
       p = this.spans.get(paragraph)!;
-    const opening = this.source
+    const opening = this.workingSource
       .slice(span.start, span.openEnd)
       .replace(/\/\s*>$/, ">");
-    const paragraphOpening = this.source.slice(p.start, p.openEnd);
+    const paragraphOpening = this.workingSource.slice(p.start, p.openEnd);
     const content = element.textContent ?? "";
     const position = Math.max(0, Math.min(offset, content.length));
     const first =
-      this.source.slice(p.openEnd, span.start) +
+      this.workingSource.slice(p.openEnd, span.start) +
       opening +
       escapeXml(content.slice(0, position)) +
       `</${element.tagName}>`;
@@ -2235,7 +2285,7 @@ export class GaebDocument {
       opening +
       escapeXml(content.slice(position)) +
       `</${element.tagName}>` +
-      this.source.slice(span.end, p.closeStart);
+      this.workingSource.slice(span.end, p.closeStart);
     return this.changed([
       {
         start: p.start,
@@ -2255,7 +2305,7 @@ export class GaebDocument {
     const p = element.prefix ? `${element.prefix}:` : "";
     const paragraph = `<${p}p><${p}span></${p}span></${p}p>`;
     if (entry.kind === "category") {
-      if (["84", "31"].includes(this.phase)) throw new Error("rich-structure");
+      if (!this.hasEditableScopeFields) throw new Error("rich-structure");
       const label = this.child(element, "LblTx");
       return this.changed([
         label
@@ -2264,7 +2314,7 @@ export class GaebDocument {
       ]);
     }
     if (this.phase === "31") throw new Error("rich-structure");
-    if (this.phase === "84") {
+    if (this.phase === "84" && !this.hasOwnOfferScope) {
       const comment = this.child(element, "BidComm");
       if (comment) return this.changed([this.appendPatch(comment, paragraph)]);
       const following = [...element.children].find(
@@ -2311,7 +2361,7 @@ export class GaebDocument {
   }
   private setMetadataComment(prefix: string, value: string): string {
     const comment = `<!--${prefix}${encodeURIComponent(value).replace(/-/g, "%2D")}-->`;
-    for (const token of this.source.matchAll(
+    for (const token of this.workingSource.matchAll(
       /<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?-->/g,
     )) {
       if (token[0].startsWith(`<!--${prefix}`))
@@ -2415,7 +2465,7 @@ export class GaebDocument {
     )[0];
     if (!parent) throw new Error("invalid-field");
     const span = this.spans.get(parent)!;
-    const source = this.source.slice(span.start, span.end);
+    const source = this.workingSource.slice(span.start, span.end);
     const match = /<!--sortsys:takeoff-title:v1:[\s\S]*?-->/.exec(source);
     const comment = `<!--sortsys:takeoff-title:v1:${encodeURIComponent(value).replace(/-/g, "%2D")}-->`;
     return this.changed([

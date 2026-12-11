@@ -49,6 +49,7 @@ import {
   commercialError,
   deriveChecked,
   documentAmount,
+  documentHeading,
   editableDocument,
   kindLabel,
   loadCommercialDocument,
@@ -184,7 +185,11 @@ export default function CommercialWorkspace({
               }
             : {
                 ...previous.case,
-                title: revision.title ?? previous.case.title,
+                title:
+                  changed.purpose === "inquiry" &&
+                  previous.documents.some((doc) => doc.independentScope)
+                    ? previous.case.title
+                    : revision.title ?? previous.case.title,
               },
         documents: previous.documents.map((document) =>
           document.id === revision.id
@@ -256,16 +261,12 @@ export default function CommercialWorkspace({
     const isOffer = ["offer", "variation", "alternative"].includes(item.kind);
     const documentLabel = active?.fileName ?? item.title;
     frame.setPresentation({
-      heading: isOffer
-        ? kindLabel(item.kind)
-        : active
-          ? purposeLabel(active, item.kind)
-          : kindLabel(item.kind),
+      heading: active ? documentHeading(active, item.kind) : kindLabel(item.kind),
       label: isOffer ? `${item.reference} · ${documentLabel}` : documentLabel,
       fullscreen: true,
       accent: commercialAccents[item.kind],
     });
-  }, [frame, item?.kind, item?.reference, item?.title, active?.fileName]);
+  }, [frame, item?.kind, item?.reference, item?.title, active?.fileName, active?.phase, active?.purpose, active?.readOnly]);
   const suppliers = documents.filter(
     (doc) =>
       doc.purpose === (purchasing ? "supplier_offer" : "offer") &&
@@ -388,9 +389,11 @@ export default function CommercialWorkspace({
     });
   const createConfirmation = () =>
     run(async () => {
-      if (!item || !order) return;
-      const source = await loadCommercialDocument(item.id, order.id);
+      const basis = order ?? offer;
+      if (!item || !basis) return;
+      const source = await loadCommercialDocument(item.id, basis.id);
       const xml = await deriveChecked(source.xml, "87", {
+        referenceXml: source.referenceXml ?? undefined,
         ...(await ownOrganization()),
         partnerName: item.customerName ?? undefined,
         title: item.title,
@@ -402,7 +405,7 @@ export default function CommercialWorkspace({
         xml,
         readOnly: false,
         netAmount: documentAmount(xml),
-        sourceDocumentId: order.id,
+        sourceDocumentId: basis.id,
         sourceVersion: source.version,
       });
       setActiveId(result.id);
@@ -483,7 +486,9 @@ export default function CommercialWorkspace({
       }
       const source = ["offer", "supplier_offer"].includes(purpose)
         ? inquiry
-        : purpose === "supplier_confirmation"
+        : purpose === "order"
+          ? offer
+          : purpose === "supplier_confirmation"
           ? order
           : undefined;
       const reference = source
@@ -563,7 +568,7 @@ export default function CommercialWorkspace({
   const current = detail.case;
   const editable = detail.canManage;
   const sourceStale =
-    !!offer &&
+    !!offer && !offer.independentScope &&
     (offer.sourceVersion !== offer.sourceCurrentVersion ||
       (!!inquiry && offer.sourceDocumentId !== inquiry.id));
   const workflowDialogs = (
@@ -1003,13 +1008,19 @@ export default function CommercialWorkspace({
               );
               if (error) throw error;
             }),
-          createScope: () =>
+          createOffer: () =>
             void run(async () => {
+              const xml = await deriveChecked(createGaebXml("83", current.title), "84", {
+                editableOffer: true,
+                documentKind: current.kind,
+                title: current.title,
+                ...(await ownOrganization()),
+              });
               const value = await storeCommercialDocument({
                 caseId: current.id,
-                purpose: "inquiry",
-                fileName: `${current.reference}.x83`,
-                xml: createGaebXml("83", current.title),
+                purpose: "offer",
+                fileName: `${current.reference}.x84`,
+                xml,
                 readOnly: false,
               });
               setActiveId(value.id);

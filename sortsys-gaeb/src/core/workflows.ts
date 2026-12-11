@@ -1,5 +1,5 @@
 import { GaebDocument, type GaebEntry } from "./document";
-import { createGaebXml } from "./templates";
+import { createGaebXml, createOfferXml } from "./templates";
 import { phaseHasPrices, isTradePhase, type GaebPhase } from "./types";
 import { decimal, decimalString, itemAmount, roundedDivide } from "./decimal";
 
@@ -15,9 +15,11 @@ export type DerivationOptions = {
     country?: string | null;
   } | null;
   partnerName?: string;
+  partnerAddress?: DerivationOptions["ownAddress"];
   title?: string;
   projectTitle?: string;
   documentKind?: string;
+  editableOffer?: boolean;
 };
 const idOf = (entry: GaebEntry) => entry.element.getAttribute("ID") ?? entry.oz;
 function matching(doc: GaebDocument | undefined, entry: GaebEntry) {
@@ -47,7 +49,7 @@ export function deriveGaebDocument(
     const currency = info && doc.value(info, "Cur");
     if (currency && currency !== "EUR") throw new Error("workflow-currency");
   }
-  const scope = source.phase === "84" ? reference : source;
+  const scope = source.phase === "84" && !source.hasOwnOfferScope ? reference : source;
   if (!scope) throw new Error("workflow-reference-required");
   if (phase === "87" && source.phase === "86") {
     // A confirmation retains the complete accepted scope, pricing rules and
@@ -134,8 +136,10 @@ export function deriveGaebDocument(
         source.phase === "87"
       ? source
       : undefined;
+  const editableOffer = phase === "84" && options.editableOffer === true;
+  const title = options.title ?? scope.title;
   const target = new GaebDocument(
-    createGaebXml(phase, options.title ?? scope.title),
+    editableOffer ? createOfferXml(title) : createGaebXml(phase, title),
     `document.x${phase}`,
   );
   const result = target.xml;
@@ -225,7 +229,7 @@ export function deriveGaebDocument(
   }
   const selected = new Set(options.selectedItemIds ?? scope.items.map(idOf));
   if (
-    !selected.size ||
+    (!selected.size && !editableOffer) ||
     [...selected].some((id) => !scope.items.some((entry) => idOf(entry) === id))
   )
     throw new Error("workflow-scope-required");
@@ -273,7 +277,7 @@ export function deriveGaebDocument(
     if (phase === "84" && priced && prices?.value(priced.element, "NotOffered"))
       item.append(create("NotOffered", "Yes"));
     item.append(create("Qty", quantity));
-    if (phase !== "84")
+    if (phase !== "84" || editableOffer)
       item.append(create("QU", scope.value(entry.element, "QU") || "St"));
     if (phase !== "83") {
       item.append(create("UP", price));
@@ -303,7 +307,7 @@ export function deriveGaebDocument(
         ),
       );
     }
-    if (phase !== "84") {
+    if (phase !== "84" || editableOffer) {
       const description = scope.child(entry.element, "Description");
       if (description) {
         if (scope.ownsPositionText(entry))
@@ -333,7 +337,7 @@ export function deriveGaebDocument(
           const value = child.getAttribute(name);
           if (value) category.setAttribute(name, value);
         }
-        if (!["84", "31"].includes(phase)) {
+        if (!["84", "31"].includes(phase) || editableOffer) {
           const label = scope.child(child, "LblTx");
           if (label) category.append(clone(label));
         }
@@ -368,7 +372,7 @@ export function deriveGaebDocument(
     "BoQ",
   )[0]!;
   const originalBody = scope.child(originalBoQ, "BoQBody");
-  const body = originalBody && buildBody(originalBody);
+  const body = (originalBody && buildBody(originalBody)) || (editableOffer ? create("BoQBody") : null);
   if (!body) throw new Error("workflow-scope-required");
   const boq = result.getElementsByTagNameNS(ns, "BoQ")[0]!;
   const id = originalBoQ.getAttribute("ID");
@@ -413,7 +417,8 @@ export function deriveGaebDocument(
         );
       return;
     }
-    if (!company && !(own && options.ownAddress)) return;
+    const addressData = own ? options.ownAddress : options.partnerAddress;
+    if (!company && !addressData) return;
     if (!parent) {
       parent = create(name);
       parent.append(create("Address"), create("CntryType", "EEA"));
@@ -423,7 +428,6 @@ export function deriveGaebDocument(
       );
     }
     const address = target.child(parent, "Address")!;
-    const addressData = own ? options.ownAddress : undefined;
     const nameParts = company
       ? Array.from(company).reduce<string[]>((parts, char, i) => {
           const index = Math.floor(i / 40);
@@ -466,7 +470,12 @@ export function deriveGaebDocument(
     party("CTR", phase === "86" ? options.partnerName : undefined);
   } else {
     party("CTR", options.ownCompany, true);
-    party("OWN", options.partnerName);
+    if (editableOffer && !options.partnerName && !options.partnerAddress) {
+      const customer = scope.child(scope.child(scope.root, "Award"), "OWN");
+      if (customer && award) award.insertBefore(clone(customer), boq);
+    } else {
+      party("OWN", options.partnerName);
+    }
   }
   const currency = source.value(
     source.child(source.root, "Award") &&
@@ -480,7 +489,11 @@ export function deriveGaebDocument(
     '<?xml version="1.0" encoding="UTF-8"?>\n' +
     new XMLSerializer().serializeToString(result.documentElement) +
     "\n";
-  return new GaebDocument(serialized, `document.x${phase}`).recalculate();
+  const model = new GaebDocument(serialized, `document.x${phase}`);
+  const native = editableOffer && options.projectTitle
+    ? model.setProjectName(Array.from(options.projectTitle).slice(0, 60).join(""))
+    : model.offerExchangeXml();
+  return new GaebDocument(native, `document.x${phase}`).recalculate();
 }
 
 export function gaebNetAmount(
@@ -489,6 +502,7 @@ export function gaebNetAmount(
 ): string | null {
   const doc = new GaebDocument(xml, "document.xml");
   if (!phaseHasPrices(doc.phase) || doc.hasComplexPricing()) return null;
+  if (doc.hasOwnOfferScope && !doc.items.length) return null;
   if (doc.phase === "89") {
     const invoice = doc.child(doc.root, "Invoice")!;
     const basic = [...invoice.children].find(
@@ -679,7 +693,7 @@ function deriveTradeDocument(
   } else {
     if (phase !== "93") throw new Error("workflow-reference-required");
     const scope =
-      source.phase === "84" && options.referenceXml
+      source.phase === "84" && !source.hasOwnOfferScope && options.referenceXml
         ? new GaebDocument(options.referenceXml, "scope.x83")
         : source;
     scopeNamespace = scope.namespace;

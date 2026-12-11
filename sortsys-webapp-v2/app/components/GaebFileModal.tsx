@@ -338,7 +338,10 @@ export default function GaebFileModal({
       }
       const current = await loadCurrent();
       if (kind === "offer") {
-        setDerivation({ kind, source: current });
+        setDerivation({
+          kind,
+          source: { ...current, documentId, version: documentId ? current.version : undefined },
+        });
       } else if (projectId && kind === "invoice") {
         const source = new GaebDocument(current.xml, current.fileName);
         const sourcePhase = source.phase;
@@ -441,7 +444,7 @@ export default function GaebFileModal({
       documentTitle={documentTitle}
       projectTitle={projectTitle}
       headingLabel={
-        documentKind === "variation" && (phase === "83" || phase === "84")
+        documentKind === "variation" && phase === "84"
           ? uiText("Nachtragsangebot", "Variation offer")
           : undefined
       }

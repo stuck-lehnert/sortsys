@@ -27,6 +27,7 @@ import type { GaebWorkspaceHandle } from "./GaebFileModal";
 import { uiText } from "~/lib/i18n";
 import { formatDate } from "~/lib/format";
 import {
+  documentHeading,
   editableDocument,
   money,
   purposeLabel,
@@ -51,7 +52,7 @@ type Actions = {
   createProject: () => void;
   createConfirmation: () => void;
   finalizeConfirmation: () => void;
-  createScope: () => void;
+  createOffer: () => void;
   download: (doc: CommercialDocument) => void;
 };
 export function CommercialOfferDialog({
@@ -222,7 +223,7 @@ export function CommercialOfferDialog({
           onClick={actions.importOrder}
         />
       )}
-      {canManage && current.status === "accepted" && order && !confirmation && (
+      {canManage && current.status === "accepted" && (order || offer) && !confirmation && (
         <EditorIconButton
           showLabel
           icon={DocumentAdd}
@@ -258,9 +259,13 @@ export function CommercialOfferDialog({
             }
             label={
               doc.purpose === "offer"
-                ? uiText("Kalkulation öffnen", "Open pricing")
+                ? doc.independentScope
+                  ? uiText("Angebot (X84) öffnen", "Open offer (X84)")
+                  : uiText("Kalkulation öffnen", "Open pricing")
                 : doc.purpose === "inquiry"
-                  ? canManage && draft && !doc.readOnly
+                  ? offer?.independentScope
+                    ? uiText("Leistungsverzeichnis (X83) öffnen", "Open bill of quantities (X83)")
+                    : canManage && draft && !doc.readOnly
                     ? uiText("Leistungsumfang bearbeiten", "Edit scope of work")
                     : uiText("Leistungsumfang ansehen", "View scope of work")
                   : doc.purpose === "order"
@@ -373,13 +378,7 @@ export function CommercialOfferDialog({
             documentId={active.id}
             fileName={active.fileName}
             dialogLabel={`${current.reference} · ${active.fileName}`}
-            dialogTitle={
-              current.kind === "alternative"
-                ? uiText("Nebenangebot", "Alternative offer")
-                : current.kind === "variation"
-                  ? uiText("Nachtragsangebot", "Variation offer")
-                  : uiText("Angebot", "Offer")
-            }
+            dialogTitle={documentHeading(active, current.kind)}
             editable={
               canManage &&
               editableDocument(current, active) &&
@@ -388,7 +387,7 @@ export function CommercialOfferDialog({
             workspaceRef={workspace}
             onClose={onClose}
             onSaved={onSaved}
-            documentTitle={current.title}
+            documentTitle={active.purpose === "offer" || active.purpose === "alternative" ? current.title : undefined}
             projectTitle={current.projectTitle ?? undefined}
             documentKind={current.kind}
             derivationContract={current}
@@ -423,12 +422,12 @@ export function CommercialOfferDialog({
                 {toolbar}
               </div>
               {notice}
-              {canManage && draft && (
+              {canManage && draft && current.kind !== "alternative" && (
                 <div className="p-6">
-                  <Button disabled={busy} onClick={actions.createScope}>
+                  <Button disabled={busy} onClick={actions.createOffer}>
                     {uiText(
-                      "Leistungsumfang beginnen",
-                      "Start the scope of work",
+                      "Angebotsentwurf öffnen",
+                      "Open the draft offer",
                     )}
                   </Button>
                 </div>
@@ -452,10 +451,10 @@ export function CommercialOfferDialog({
             {toolbar}
           </div>
           {notice}
-          {canManage && draft && (
+          {canManage && draft && current.kind !== "alternative" && (
             <div className="p-6">
-              <Button disabled={busy} onClick={actions.createScope}>
-                {uiText("Leistungsumfang beginnen", "Start the scope of work")}
+              <Button disabled={busy} onClick={actions.createOffer}>
+                {uiText("Angebotsentwurf öffnen", "Open the draft offer")}
               </Button>
             </div>
           )}

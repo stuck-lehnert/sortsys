@@ -143,15 +143,17 @@ class Flow {
   }
   paragraph(runs: Run[], indent = 0) {
     let x = this.x + indent;
+    let softWrap = false;
     const lineHeight = runs.reduce(
       (height, run) => Math.max(height, run.font.size * 1.25),
       18,
     );
     this.reserve(lineHeight);
-    const newline = () => {
+    const newline = (wrapped = false) => {
       this.y += lineHeight;
       this.reserve(lineHeight);
       x = this.x + indent;
+      softWrap = wrapped;
     };
     for (const run of runs) {
       if (run.break) {
@@ -168,7 +170,12 @@ class Flow {
         }
         this.context.font = fontString(run.font);
         const width = measureText(this.context, piece).width;
-        if (x > this.x + indent && x + width > this.x + this.width) newline();
+        if (x > this.x + indent && x + width > this.x + this.width)
+          newline(true);
+        if (softWrap && /^[^\S\n]+$/u.test(piece)) {
+          offset += piece.length;
+          continue;
+        }
         const draw = (value: string, from: number) => {
           this.context.font = fontString(run.font);
           const measured = measureText(this.context, value).width;
@@ -198,6 +205,7 @@ class Flow {
               this.current.fields.push(run.field);
           }
           x += measured;
+          softWrap = false;
         };
         if (width <= this.width - indent) draw(piece, offset);
         else {
@@ -211,7 +219,7 @@ class Flow {
                 this.x + this.width &&
               x > this.x + indent
             )
-              newline();
+              newline(true);
             draw(value, offset + segment.index);
           }
         }
@@ -345,7 +353,7 @@ export function layoutGaebDocument(
   const invoice = invoiceSummary(model);
   const documentName =
     options.headingLabel ||
-    (model.documentKind === "variation" && ["83", "84"].includes(model.phase)
+    (model.documentKind === "variation" && model.phase === "84"
       ? t("Nachtragsangebot", "Variation offer")
       : invoice?.type === "deduction"
         ? t("Abschlagsrechnung", "Progress invoice")
@@ -360,8 +368,19 @@ export function layoutGaebDocument(
   ]);
   flow.gap(16);
   const titleFont = { ...DEFAULT_FONT, size: 14, bold: true };
-  flow.paragraph([
-    { text: t("Bezeichnung: ", "Description: "), font: DEFAULT_FONT },
+  const titleLabel = t("Bezeichnung:", "Description:");
+  const projectLabel = t("Bauvorhaben:", "Works:");
+  context.font = fontString(DEFAULT_FONT);
+  const titleIndent =
+    Math.max(...[titleLabel, projectLabel].map((label) => measureText(context, label).width)) + 6;
+  const labeledParagraph = (label: string, value: Run, indent: number, font = DEFAULT_FONT) => {
+    const y = flow.y;
+    flow.paragraph([{ text: label, font }]);
+    flow.y = y;
+    flow.paragraph([value], indent);
+  };
+  labeledParagraph(
+    titleLabel,
     bind(
       {
         key: model.phase === "31" ? "takeoff:title" : "document:title",
@@ -379,12 +398,13 @@ export function layoutGaebDocument(
       },
       titleFont,
     ),
-  ]);
+    titleIndent,
+  );
   const projectName =
     options.projectTitle || model.projectName(options.reference);
   flow.gap(4);
-  flow.paragraph([
-    { text: t("Bauvorhaben: ", "Works: "), font: DEFAULT_FONT },
+  labeledParagraph(
+    projectLabel,
     bind(
       {
         key: "project:title",
@@ -396,16 +416,21 @@ export function layoutGaebDocument(
       },
       DEFAULT_FONT,
     ),
-  ]);
+    titleIndent,
+  );
   const date = model.value(model.child(model.root, "GAEBInfo"), "Date");
   if (date) {
     flow.gap(4);
-    flow.paragraph([
+    const dateFont = { ...DEFAULT_FONT, size: 11 };
+    labeledParagraph(
+      t("Datum:", "Date:"),
       {
-        text: `${t("Datum", "Date")}: ${/^\d{4}-\d{2}-\d{2}$/.test(date) ? new Intl.DateTimeFormat(locale === "de" ? "de-DE" : "en-GB").format(new Date(date + "T12:00:00Z")) : date}`,
-        font: { ...DEFAULT_FONT, size: 11 },
+        text: /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Intl.DateTimeFormat(locale === "de" ? "de-DE" : "en-GB").format(new Date(date + "T12:00:00Z")) : date,
+        font: dateFont,
       },
-    ]);
+      titleIndent,
+      dateFont,
+    );
   }
   flow.gap(20);
   const recipient = model.recipientAddress(options.reference);
@@ -1218,7 +1243,7 @@ export function layoutGaebDocument(
         numericY,
         complexPricing && !["31", "83"].includes(model.phase),
       );
-    if (!["31", "84"].includes(model.phase))
+    if (model.hasEditableScopeFields)
       numeric(
         entry,
         "QU",

@@ -118,6 +118,10 @@ export const purposeLabel = (
       "Supplier confirmation",
     ),
   })[doc.purpose] ?? doc.fileName;
+export const documentHeading = (doc: CommercialDocument, kind: CommercialKind) =>
+  doc.phase === "83" && kind !== "subcontract"
+    ? uiText("Angebotsaufforderung", "Invitation to tender")
+    : purposeLabel(doc, kind);
 export const money = (
   amount: string | null | undefined,
   currency = "EUR",
@@ -423,4 +427,4 @@ export const editableDocument = (
     : doc.purpose === "order" || doc.purpose === "purchase_order"
       ? ["requested", "accepted"].includes(item.status)
       : item.status === "draft") &&
-  !(doc.purpose === "offer" && doc.sourceVersion !== doc.sourceCurrentVersion);
+  !(doc.purpose === "offer" && !doc.independentScope && doc.sourceVersion !== doc.sourceCurrentVersion);

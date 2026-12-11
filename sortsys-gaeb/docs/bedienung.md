@@ -2,10 +2,11 @@
 
 Ein Klick auf ein Angebot öffnet den Editor im Vollbilddialog, auch auf schmalen
 Bildschirmen. Die Angebotsübersicht bleibt im Hintergrund geöffnet. Im Menüband
-lassen sich eine X83 öffnen, die verknüpfte X84-Kalkulation beginnen sowie Abgabe und Annahme erfassen.
+lassen sich die verknüpfte Angebotsaufforderung öffnen sowie Abgabe und Annahme
+erfassen.
 Die [Geschäftsabläufe](ablaeufe.md) erklären die einzelnen Schritte.
 Herunterladen und Vorgangsverlauf haben eigene Schaltflächen. Kontextabhängige
-Aktionen öffnen den Leistungsumfang oder kehren zur Kalkulation zurück; das
+Aktionen öffnen das Leistungsverzeichnis oder kehren zum Angebot zurück. Das
 aktuelle Dokument steht nie selbst als Wechselziel zur Auswahl.
 
 Hintergrundseite, Filter und geladene Zeilen bleiben beim Öffnen und Schließen
@@ -24,6 +25,10 @@ abschalten. Die Textauswahl folgt dem Zeiger über die ursprüngliche Trefferfl�
 hinaus, behält ihre Richtung bei und scrollt an Fensterrändern. Beim Fokussieren
 eines Feldes bleibt der gewählte Zoom erhalten.
 Gedruckt werden keine Eingabemarkierungen.
+
+Die Felder für Bezeichnung und Bauvorhaben beginnen an derselben Kante.
+Beim automatischen Umbruch bleibt das trennende Leerzeichen im Text, ohne
+die nächste Zeile einzurücken.
 
 Doppelklick markiert ein Wort, Dreifachklick den vollständigen Absatz einschließlich
 umgebrochener Zeilen. Bereits beim Drücken der Maustaste gilt die endgültige

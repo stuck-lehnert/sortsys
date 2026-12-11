@@ -721,6 +721,9 @@ test("cached rows match a fresh layout after wrapping text and widening price co
   const texts = page.locator('[data-gaeb-field$=":text:0"]');
   await texts.first().waitFor();
   const secondBefore = await texts.nth(1).boundingBox();
+  const titleField = page.locator('[data-gaeb-field="document:title"]');
+  const projectField = page.locator('[data-gaeb-field="project:title"]');
+  assert.ok(Math.abs((await titleField.boundingBox()).x - (await projectField.boundingBox()).x) < 1);
   await focusEditableField(texts.first());
   const input = page.locator("textarea.gaeb-canvas-input");
   await input.fill(
@@ -741,6 +744,18 @@ test("cached rows match a fresh layout after wrapping text and widening price co
       return draws;
     });
   const textDraft = await snapshot();
+  await input.fill(`WrapStart${" ".repeat(200)}WrapEnd`);
+  const wrapped = (await snapshot()).flat().filter(
+    ({ text }) => text === "WrapStart" || text === "WrapEnd",
+  );
+  const start = wrapped.find(({ text }) => text === "WrapStart");
+  const end = wrapped.find(({ text }) => text === "WrapEnd");
+  assert.ok(end.y > start.y);
+  assert.equal(end.x, start.x, "Whitespace at a soft wrap has no visual width on the following line");
+  await input.fill(
+    "Erste Leistung\n" +
+      "Zusätzliche Beschreibung mit mehreren Zeilen. ".repeat(10),
+  );
   await input.press("Control+s");
   await page.locator('[data-save-state="saved"]').waitFor();
   assert.deepEqual(
@@ -2025,6 +2040,28 @@ test("contractor document chains retain scope, validate each phase and exclude s
     }
     const packageDoc = new GaebDocument(inquiry, "package.x83");
     const takeoff = new GaebDocument(measurement, "measurement.x31");
+    let independent = new GaebDocument(
+      deriveGaebDocument(untouched, "84", { editableOffer: true }),
+      "Own offer.x84",
+    );
+    independent = new GaebDocument(independent.removeEntry(independent.items[1]), independent.fileName);
+    independent = new GaebDocument(independent.addItem(), independent.fileName);
+    independent = new GaebDocument(
+      independent.setRichGroupText(independent.items[0], 0, "Eigenständige Angebotsposition"),
+      independent.fileName,
+    );
+    independent = new GaebDocument(
+      independent.setValue(independent.items[0], "QU", "m²"),
+      independent.fileName,
+    );
+    independent = new GaebDocument(
+      independent.setValue(independent.items[0], "Qty", "3.500"),
+      independent.fileName,
+    );
+    const derived = new GaebDocument(
+      deriveGaebDocument(independent.source, "87", { referenceXml: source.source }),
+      "Confirmation.x87",
+    );
     return {
       results,
       originalRetained: source.source === untouched,
@@ -2042,6 +2079,14 @@ test("contractor document chains retain scope, validate each phase and exclude s
       takeoffQty: takeoff.quantity(takeoff.items[0]),
       takeoffItems: takeoff.items.length,
       sourceItems: source.items.length,
+      independentSchema: await validateGaebInBrowser(independent.source, independent.identity),
+      confirmationSchema: await validateGaebInBrowser(derived.source, derived.identity),
+      independentQty: derived.quantity(derived.items[0]),
+      independentUnit: derived.positionText(derived.items[0]).unit,
+      derivedItems: derived.items.map((item) => item.key),
+      quoteItems: independent.items.map((item) => item.key),
+      quoteDescription: derived.positionText(derived.items[0]).shortText,
+      originalQty: source.quantity(source.items[0]),
     };
   });
   for (const checked of result.results)
@@ -2057,6 +2102,13 @@ test("contractor document chains retain scope, validate each phase and exclude s
   assert.equal(result.packageItems.length, 1);
   assert.equal(result.takeoffQty, "0.000");
   assert.equal(result.takeoffItems, result.sourceItems);
+  assert.equal(result.independentSchema.valid, true, JSON.stringify(result.independentSchema.issues));
+  assert.equal(result.confirmationSchema.valid, true, JSON.stringify(result.confirmationSchema.issues));
+  assert.equal(result.independentQty, "3.500");
+  assert.equal(result.independentUnit, "m²");
+  assert.deepEqual(result.derivedItems, result.quoteItems);
+  assert.equal(result.quoteDescription, "Eigenständige Angebotsposition");
+  assert.equal(result.originalQty, "2.500");
   await page.close();
 });
 
