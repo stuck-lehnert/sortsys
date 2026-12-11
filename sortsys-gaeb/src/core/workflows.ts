@@ -1,6 +1,7 @@
 import { GaebDocument, type GaebEntry } from "./document";
 import { createGaebXml, createOfferXml } from "./templates";
 import { phaseHasPrices, isTradePhase, type GaebPhase } from "./types";
+import { normalizeGaebUnit } from "./units";
 import { decimal, decimalString, itemAmount, roundedDivide } from "./decimal";
 
 export type DerivationOptions = {
@@ -278,7 +279,7 @@ export function deriveGaebDocument(
       item.append(create("NotOffered", "Yes"));
     item.append(create("Qty", quantity));
     if (phase !== "84" || editableOffer)
-      item.append(create("QU", scope.value(entry.element, "QU") || "St"));
+      item.append(create("QU", normalizeGaebUnit(scope.value(entry.element, "QU")) || "St"));
     if (phase !== "83") {
       item.append(create("UP", price));
       if (priced && prices)
@@ -712,7 +713,7 @@ function deriveTradeDocument(
             2,
           ),
         ),
-        el("QU", scope.value(entry.element, "QU") || "Stk"),
+        el("QU", normalizeGaebUnit(scope.value(entry.element, "QU")) || "St"),
       );
       const description = scope.child(entry.element, "Description");
       if (description) {

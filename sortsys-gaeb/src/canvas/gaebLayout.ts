@@ -12,6 +12,7 @@ import {
 import { measurementKey, measurePropertyName } from "../core/takeoffLabels";
 import { invoiceSummary } from "../core/billing";
 import { phaseHasPrices } from "../core/types";
+import { normalizeGaebUnit } from "../core/units";
 import { GaebDocument, type GaebEntry } from "../core/document";
 import { textDifference, type RichTextGroup } from "../core/richText";
 import { gaebDocumentName } from "../documentTypes";
@@ -1013,7 +1014,7 @@ export function layoutGaebDocument(
           ? model.quantity(entry)
           : name === "UP"
             ? model.unitPrice(entry)
-            : model.value(entry.element, name),
+            : normalizeGaebUnit(model.value(entry.element, name)),
       multiline: false,
       editable: editable && !disabled,
       entryKey: entry.key,
@@ -1254,7 +1255,7 @@ export function layoutGaebDocument(
       );
     else if (contextual && options.reference)
       cellText(
-        options.reference.value(contextual.element, "QU") || "—",
+        normalizeGaebUnit(options.reference.value(contextual.element, "QU")) || "—",
         columns.unit,
         numericY,
       );
@@ -1363,7 +1364,7 @@ export function layoutGaebDocument(
         flow.paragraph(
           [
             {
-              text: `${t("Übernommene Menge", "Retained quantity")}: ${measureDecimal(takeoffState.baseline).replace(".", locale === "de" ? "," : ".")}${contextual && options.reference ? " " + options.reference.value(contextual.element, "QU") : ""}`,
+              text: `${t("Übernommene Menge", "Retained quantity")}: ${measureDecimal(takeoffState.baseline).replace(".", locale === "de" ? "," : ".")}${contextual && options.reference ? " " + normalizeGaebUnit(options.reference.value(contextual.element, "QU")) : ""}`,
               font: DEFAULT_FONT,
             },
           ],
@@ -1472,7 +1473,7 @@ export function layoutGaebDocument(
           cellText(
             t("Ergebnis", "Result") +
               (contextual && options.reference
-                ? " " + options.reference.value(contextual.element, "QU")
+                ? " " + normalizeGaebUnit(options.reference.value(contextual.element, "QU"))
                 : ""),
             right - 74,
             y,
@@ -1566,7 +1567,9 @@ export function layoutGaebDocument(
                   value:
                     name === "Key"
                       ? (row.getAttribute("Key") ?? "")
-                      : model.value(row, name),
+                      : name === "CostApproachQU"
+                        ? normalizeGaebUnit(model.value(row, name))
+                        : model.value(row, name),
                   multiline: false,
                   editable,
                   entryKey: entry.key,

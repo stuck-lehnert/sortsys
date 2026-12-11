@@ -1048,7 +1048,12 @@ test("unit drafts use GAEB abbreviations and recover invalid input without claim
   await page
     .locator('xpath=descendant-or-self::*[@data-save-state="saved"]')
     .waitFor();
-  assert.equal(await input.inputValue(), "Stk");
+  assert.equal(await input.inputValue(), "St");
+  for (const [alias, unit] of [["qm", "m²"], ["m2", "m²"], ["Lfm", "m"]]) {
+    await input.fill(alias);
+    await page.locator('[data-save-state="saved"]').waitFor();
+    assert.equal(await input.inputValue(), unit);
+  }
   await input.fill("unbekannte Einheit");
   await page
     .getByText("Speichern wartet auf Korrektur", { exact: true })

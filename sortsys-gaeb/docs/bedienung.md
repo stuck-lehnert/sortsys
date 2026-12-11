@@ -30,6 +30,12 @@ Die Felder für Bezeichnung und Bauvorhaben beginnen an derselben Kante.
 Beim automatischen Umbruch bleibt das trennende Leerzeichen im Text, ohne
 die nächste Zeile einzurücken.
 
+Der Editor vereinheitlicht bekannte Mengeneinheiten nach der
+[GAEB-Empfehlung zu STLB-Bau](https://www.gaeb.de/wp-content/uploads/2024/05/2024-05_AE_in_STLB-Bau.pdf).
+In der Anzeige und beim Erfassen wird aus `qm` oder `m2` etwa `m²`,
+aus `lfm` oder `mtr` wird `m`. Beim Öffnen bleibt die Quelldatei erhalten.
+Eigene Einheiten bleiben im Editor verwendbar, wenn sie in das GAEB-Feld passen.
+
 Doppelklick markiert ein Wort, Dreifachklick den vollständigen Absatz einschließlich
 umgebrochener Zeilen. Bereits beim Drücken der Maustaste gilt die endgültige
 Auswahl. Ziehen erweitert sie wort- oder absatzweise, ohne kurz zum Cursor

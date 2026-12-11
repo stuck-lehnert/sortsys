@@ -18,7 +18,7 @@ import {
 } from "./takeoff";
 import { richTextGroups, textDifference, type RichTextGroup } from "./richText";
 import { decimal, decimalString, itemAmount, roundedDivide } from "./decimal";
-import { gaebUnit } from "./units";
+import { gaebUnit, normalizeGaebUnit } from "./units";
 import {
   GAEB_PHASES,
   isTradePhase,
@@ -845,7 +845,9 @@ export class GaebDocument {
       )
     )
       throw new Error("invalid-field");
-    if (name !== "CostApproachQU") value = decimalString(decimal(value, 3), 3);
+    value = name === "CostApproachQU"
+      ? normalizeGaebUnit(value)
+      : decimalString(decimal(value, 3), 3);
     return this.changed([
       this.insertChild(row, name, value, [
         "CostApproachQty",
@@ -1763,7 +1765,7 @@ export class GaebDocument {
       return this.changed([
         this.appendPatch(
           order,
-          `<${p}OrderItem ID="i_${crypto.randomUUID().replace(/-/g, "")}"><${p}Qty>0.00</${p}Qty><${p}QU>Stk</${p}QU><!--sortsys:position-text--><${p}Description><${p}CompleteText><${p}DetailTxt><${p}Text><${p}p><${p}span style="font-weight:bold">Neue Materialposition</${p}span></${p}p></${p}Text></${p}DetailTxt></${p}CompleteText></${p}Description>${phaseHasPrices(this.phase) ? `<${p}NetPrice>0.00</${p}NetPrice>` : ""}</${p}OrderItem>`,
+          `<${p}OrderItem ID="i_${crypto.randomUUID().replace(/-/g, "")}"><${p}Qty>0.00</${p}Qty><${p}QU>St</${p}QU><!--sortsys:position-text--><${p}Description><${p}CompleteText><${p}DetailTxt><${p}Text><${p}p><${p}span style="font-weight:bold">Neue Materialposition</${p}span></${p}p></${p}Text></${p}DetailTxt></${p}CompleteText></${p}Description>${phaseHasPrices(this.phase) ? `<${p}NetPrice>0.00</${p}NetPrice>` : ""}</${p}OrderItem>`,
         ),
       ]);
     }
@@ -1902,7 +1904,7 @@ export class GaebDocument {
       .filter((_, i) => i > 0 || paragraphs[0]?.trim() !== shortText)
       .join("\n")
       .trim();
-    return { shortText, description, unit: this.value(entry.element, "QU") };
+    return { shortText, description, unit: normalizeGaebUnit(this.value(entry.element, "QU")) };
   }
   richRoots(entry: GaebEntry): Element[] {
     if (entry.kind === "category") {

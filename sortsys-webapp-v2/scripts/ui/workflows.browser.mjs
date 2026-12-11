@@ -5088,8 +5088,8 @@ test("invalid units identify the field, retain drafts and stop retrying until co
   await dialog
     .locator('xpath=descendant-or-self::*[@data-save-state="saved"]')
     .waitFor();
-  assert.match(state.documents.get("scope-0").xml, /<QU>Stk<\/QU>/);
-  assert.equal(await input.inputValue(), "Stk");
+  assert.match(state.documents.get("scope-0").xml, /<QU>St<\/QU>/);
+  assert.equal(await input.inputValue(), "St");
   await dialog
     .locator('xpath=descendant-or-self::*[@data-schema-state="valid"]')
     .waitFor();

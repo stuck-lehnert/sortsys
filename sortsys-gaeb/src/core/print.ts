@@ -3,6 +3,7 @@ import { calculateMeasurement, measureDecimal } from "./takeoff";
 import { formatMeasureExpression, formatMeasureLimit } from "./takeoffLabels";
 import { invoiceSummary } from "./billing";
 import { phaseHasPrices } from "./types";
+import { normalizeGaebUnit } from "./units";
 import { GaebDocument } from "./document";
 import { gaebNetAmount } from "./workflows";
 import { gaebDocumentName } from "../documentTypes";
@@ -215,10 +216,11 @@ export function buildGaebTypst(
       doc.quantity(entry) ||
       (context && reference?.quantity(context)) ||
       "0.000";
-    const unit =
+    const unit = normalizeGaebUnit(
       doc.value(entry.element, "QU") ||
       (context && reference?.value(context.element, "QU")) ||
-      "";
+      "",
+    );
     const measures = doc.phase === "31" ? doc.takeoff(entry) : undefined;
     const rules = [
       ...new Set(

@@ -897,7 +897,7 @@ export function GaebDocumentCanvas(props: Props) {
         direction,
       );
     }
-  }, [model]);
+  }, [model, revision]);
   useLayoutEffect(() => {
     const viewport = container.current,
       node = input.current;
