@@ -406,10 +406,10 @@ test("ribbon tabs group real commands, retain text selection and support keyboar
   await page
     .getByRole("button", { name: "Neue Angebotsaufforderung", exact: true })
     .click();
-  assert.equal(await page.locator(".gaeb-editor").getAttribute("data-gaeb-accent"), "document");
+  assert.equal(await page.locator(".gaeb-editor").getAttribute("data-gaeb-accent"), "inquiry");
   assert.equal(
     await page.locator(".gaeb-ribbon-top").evaluate((panel) => getComputedStyle(panel).backgroundColor),
-    "rgb(67, 86, 112)",
+    "rgb(104, 83, 9)",
   );
   await page
     .getByRole("button", { name: "Position hinzufügen", exact: true })
