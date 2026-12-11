@@ -334,37 +334,36 @@ test("prebuilt image references can be pinned without changing production defaul
 test("branch pushes run tests once and only successful predeploy tests can promote", () => {
   const workflow = YAML.parse(read(".github/workflows/ci.yml"));
   assert.deepEqual(workflow.on, { push: { branches: ["**"] } });
-  assert.equal(workflow.jobs.test.needs, undefined);
-  assert.ok(
-    workflow.jobs.test.steps.some((step) => step.run === "./scripts/ci"),
-  );
-  const previous = workflow.jobs.test.steps.find(
-    (step) => step.id === "previous",
-  );
+  const { previous, test: matrix, promote } = workflow.jobs;
   assert.equal(previous.if, "github.ref == 'refs/heads/predeploy'");
-  assert.equal(previous.run, "./scripts/reuse-ci-success");
-  assert.equal(workflow.jobs.test.permissions.actions, "read");
-  for (const step of workflow.jobs.test.steps.filter(
-    (step) => step.with || step.run === "./scripts/ci",
-  )) {
-    assert.equal(step.if, "steps.previous.outputs.reused != 'true'");
-  }
-  assert.equal(workflow.jobs.promote.needs, "test");
-  assert.equal(
-    workflow.jobs.promote.if,
-    "github.ref == 'refs/heads/predeploy'",
+  assert.equal(previous.permissions.actions, "read");
+  assert.equal(previous.steps.find((step) => step.id === "lookup").run, "./scripts/reuse-ci-success");
+  assert.equal(previous.outputs.reused, "${{ steps.lookup.outputs.reused }}");
+  assert.equal(matrix.needs, "previous");
+  assert.match(matrix.if, /github\.ref != 'refs\/heads\/predeploy'/);
+  assert.match(matrix.if, /needs\.previous\.result == 'success' && needs\.previous\.outputs\.reused != 'true'/);
+  const suites = ["repository", "api", "job-runner", "dwg", "gaeb", "webapp"];
+  assert.deepEqual(matrix.strategy.matrix.suite, suites);
+  assert.ok(read("scripts/ci").includes(`set -- ${suites.join(" ")}`));
+  assert.ok(
+    matrix.steps.some((step) => step.run === './scripts/ci "$SORTSYS_CI_SUITE"'),
   );
-  const promote = workflow.jobs.promote.steps.find((step) =>
+  assert.deepEqual(promote.needs, ["previous", "test"]);
+  assert.match(promote.if, /!cancelled\(\) && github\.ref == 'refs\/heads\/predeploy'/);
+  assert.match(promote.if, /needs\.previous\.result == 'success'/);
+  assert.match(promote.if, /needs\.test\.result == 'success'/);
+  assert.match(promote.if, /needs\.test\.result == 'skipped' && needs\.previous\.outputs\.reused == 'true'/);
+  const promoteStep = promote.steps.find((step) =>
     step.run?.includes("scripts/promote-predeploy"),
   );
   assert.ok(
-    promote.run.indexOf("scripts/promote-predeploy") <
-      promote.run.indexOf(
+    promoteStep.run.indexOf("scripts/promote-predeploy") <
+      promoteStep.run.indexOf(
         "gh workflow run publish-containers.yml --ref deploy",
       ),
   );
-  assert.equal(workflow.jobs.promote.permissions.contents, "write");
-  assert.equal(workflow.jobs.promote.permissions.actions, "write");
+  assert.equal(promote.permissions.contents, "write");
+  assert.equal(promote.permissions.actions, "write");
   assert.ok(
     read("scripts/ci").includes("./scripts/container-hardening.test.mjs"),
   );

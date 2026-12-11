@@ -21,6 +21,12 @@ Im Hauptverzeichnis ausführen:
 ./scripts/ci
 ```
 
+GitHub Actions verteilt die Prüfungen auf parallele Jobs für Repository, API,
+Hintergrunddienst, DWG, GAEB und Webapp. Rund zehn Minuten sind der Richtwert
+für die verstrichene Prüfzeit. In der Jobübersicht lässt sich der längste Lauf
+erkennen. Lokal lassen sich einzelne Gruppen mit `./scripts/ci api webapp`
+ausführen.
+
 ## GitHub einrichten
 
 `master` bleibt der Standardbranch. Die Veröffentlichungsbranches einmalig anlegen:

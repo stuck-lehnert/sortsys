@@ -12,50 +12,71 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
-    name: Test repository
+  previous:
+    name: Check for an existing CI success
+    if: github.ref == 'refs/heads/predeploy'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 5
+    outputs:
+      reused: ${{ steps.lookup.outputs.reused }}
     permissions:
       contents: read
       actions: read
     steps:
       - uses: actions/checkout@v7
       - name: Check for an existing CI success
-        id: previous
-        if: github.ref == 'refs/heads/predeploy'
+        id: lookup
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: ./scripts/reuse-ci-success
+
+  test:
+    name: Test ${{ matrix.suite }}
+    needs: previous
+    if: >-
+      ${{ !cancelled() &&
+          (github.ref != 'refs/heads/predeploy' ||
+           (needs.previous.result == 'success' && needs.previous.outputs.reused != 'true')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [repository, api, job-runner, dwg, gaeb, webapp]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
       - uses: dtolnay/rust-toolchain@stable
-        if: steps.previous.outputs.reused != 'true'
+        if: matrix.suite == 'dwg'
         with:
           toolchain: 1.100.0
           components: clippy,rustfmt
       - uses: actions/setup-go@v7
-        if: steps.previous.outputs.reused != 'true'
+        if: matrix.suite == 'job-runner'
         with:
           go-version: "1.27"
           cache: false
-      - uses: actions/setup-node@v7
-        if: steps.previous.outputs.reused != 'true'
-        with:
-          node-version-file: .node-version
       - uses: oven-sh/setup-bun@v2
-        if: steps.previous.outputs.reused != 'true'
+        if: contains(fromJSON('["repository","gaeb","webapp"]'), matrix.suite)
         with:
           bun-version: 1.4.5
       - name: Run tests and checks
-        if: steps.previous.outputs.reused != 'true'
         env:
           CONTAINER_RUNTIME: docker
           TEST_API_START_TIMEOUT: 600
-        run: ./scripts/ci
+          SORTSYS_CI_SUITE: ${{ matrix.suite }}
+        run: ./scripts/ci "$SORTSYS_CI_SUITE"
 
   promote:
     name: Forward tested predeploy to deploy
-    if: github.ref == 'refs/heads/predeploy'
-    needs: test
+    needs: [previous, test]
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/predeploy' &&
+          needs.previous.result == 'success' &&
+          (needs.test.result == 'success' ||
+           (needs.test.result == 'skipped' && needs.previous.outputs.reused == 'true')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
