@@ -251,19 +251,18 @@ function DocScriptExample({ example }: { example: ScriptExample }) {
           </MyCallout>
         ))}
 
-      <div className="h-80 min-h-48 overflow-hidden rounded-lg border border-separator">
-        <ScriptEditor
-          value={code}
-          onChange={setCode}
-          onRun={() => {
-            if (isRunning || !code.trim()) {
-              return;
-            }
+      <ScriptEditor
+        className="h-80 min-w-0 shrink-0 overflow-hidden rounded-lg border border-separator"
+        value={code}
+        onChange={setCode}
+        onRun={() => {
+          if (isRunning || !code.trim()) {
+            return;
+          }
 
-            void runExample();
-          }}
-        />
-      </div>
+          void runExample();
+        }}
+      />
       <ScriptConsole entries={scriptLogs} />
     </Tile>
   );

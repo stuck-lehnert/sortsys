@@ -205,6 +205,7 @@ declare module "sortsys-modal-forms" {
 `;
 
 export function ScriptEditor(props: {
+  className?: string;
   value: string;
   onChange: (value: string) => void;
   onRun?: () => void;
@@ -427,7 +428,7 @@ export function ScriptEditor(props: {
     editorRef.current?.updateOptions?.({ readOnly: props.readOnly });
   }, [props.readOnly]);
 
-  return <div ref={containerRef} className="script-editor" />;
+  return <div ref={containerRef} className={props.className ?? "script-editor"} />;
 }
 
 export function ScriptCodePreview(props: { value: string }) {
