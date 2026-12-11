@@ -3744,6 +3744,7 @@ for (const [locale, theme, width] of [
       0,
     );
     await editorDialog.getByText("School renovation.x84", { exact: false }).first().waitFor();
+    await assertEditorAccent(editorDialog, "offer", "rgb(37, 86, 143)");
     const price = page.getByRole("button", {
       name: locale === "de" ? "Einheitspreis" : "Unit price",
       exact: true,
@@ -3791,12 +3792,14 @@ for (const [locale, theme, width] of [
       name: locale === "de" ? "Menge" : "Quantity",
       exact: true,
     }).and(page.locator(":enabled")).waitFor();
+    await assertEditorAccent(inquiryEditor, "inquiry", "rgb(104, 83, 9)");
     await openWorkflowTab(inquiryEditor);
     await inquiryEditor.getByRole("button", {
       name: locale === "de" ? "Angebot (X84) öffnen" : "Open offer (X84)",
       exact: true,
     }).click();
     await price.and(page.locator(":enabled")).waitFor();
+    await assertEditorAccent(editorDialog, "offer", "rgb(37, 86, 143)");
     assert.equal(
       await page
         .getByRole("button", {

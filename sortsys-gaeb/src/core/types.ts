@@ -18,6 +18,7 @@ export const GAEB_PHASES = [
 export type GaebPhase = (typeof GAEB_PHASES)[number];
 export type GaebAccent =
   | "document"
+  | "inquiry"
   | "offer"
   | "invoice"
   | "order"
@@ -29,7 +30,7 @@ const phaseAccents: Record<GaebPhase, GaebAccent> = {
   "80": "document",
   "81": "document",
   "82": "document",
-  "83": "document",
+  "83": "inquiry",
   "84": "offer",
   "85": "offer",
   "86": "order",

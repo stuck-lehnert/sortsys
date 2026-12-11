@@ -45,7 +45,7 @@ import { useSessionInfo } from "~/hooks/useSessionInfo";
 import { client } from "~/lib/client";
 import { uiText } from "~/lib/i18n";
 import {
-  commercialAccents,
+  commercialDocumentAccent,
   commercialError,
   deriveChecked,
   documentAmount,
@@ -264,7 +264,7 @@ export default function CommercialWorkspace({
       heading: active ? documentHeading(active, item.kind) : kindLabel(item.kind),
       label: isOffer ? `${item.reference} · ${documentLabel}` : documentLabel,
       fullscreen: true,
-      accent: commercialAccents[item.kind],
+      accent: commercialDocumentAccent(item.kind, active?.phase),
     });
   }, [frame, item?.kind, item?.reference, item?.title, active?.fileName, active?.phase, active?.purpose, active?.readOnly]);
   const suppliers = documents.filter(

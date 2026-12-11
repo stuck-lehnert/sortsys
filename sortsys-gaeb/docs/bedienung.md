@@ -90,7 +90,8 @@ Das einklappbare Office-artige Menüband ordnet Befehle unter Start, Einfügen u
 Ansicht. Arbeitsabläufe und Bearbeitung stehen links, Anwesenheit, Suche und
 Drucken rechts. Die Reiter unterstützen Pfeil-/Pos1-/Ende-Navigation. Eine
 kompakte Titelleiste zeigt Dokumenttyp und Dateiname zusammen; der Zoom steht in
-der Fußleiste. Unter Ansicht steht eine Tastenkürzelübersicht.
+der Fußleiste. Die Angebotsaufforderung (X83) hat eine ockerfarbene Leiste,
+das Angebot (X84) eine blaue. Unter Ansicht steht eine Tastenkürzelübersicht.
 Eingebettete Dateien liegen unter Einfügen.
 
 Feldanzeige, Gliederungssichtbarkeit und -breite, eingeklapptes Menüband sowie

@@ -2,6 +2,10 @@
   --gaeb-chrome: #435670;
 }
 
+[data-gaeb-accent="inquiry"] {
+  --gaeb-chrome: #685309;
+}
+
 [data-gaeb-accent="offer"] {
   --gaeb-chrome: #25568f;
 }

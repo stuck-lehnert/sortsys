@@ -38,7 +38,7 @@ import { client, API_ENDPOINT, reportClientError } from "~/lib/client";
 import { uiText, useI18n } from "~/lib/i18n";
 import type { QueryResult } from "@sortsys/v2-client";
 import {
-  commercialAccents,
+  commercialDocumentAccent,
   commercialError,
   type CommercialCase,
   type CommercialDetail,
@@ -108,7 +108,7 @@ export default function GaebFileModal({
   const [documentPhase, setDocumentPhase] = useState<GaebPhase | null>(null);
   const phase = documentPhase ?? gaebFilePhase(session?.fileName ?? fileName);
   const accent = documentKind
-    ? commercialAccents[documentKind]
+    ? commercialDocumentAccent(documentKind, phase)
     : gaebPhaseAccent(phase);
   const [failure, setFailure] = useState("");
   const [derivation, setDerivation] = useState<Derivation>();

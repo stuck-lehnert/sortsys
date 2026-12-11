@@ -3,6 +3,7 @@ import {
   GaebDocument,
   readGaebInput,
   deriveGaebDocument,
+  gaebPhaseAccent,
   gaebNetAmount,
   validateGaebInBrowser,
   type DerivationOptions,
@@ -49,6 +50,8 @@ export const commercialAccents: Record<CommercialKind, GaebAccent> = {
   subcontract: "trade",
   procurement: "trade",
 };
+export const commercialDocumentAccent = (kind: CommercialKind, phase?: string | null) =>
+  phase === "83" ? gaebPhaseAccent("83") : commercialAccents[kind];
 
 export const kindLabel = (kind: CommercialKind) =>
   ({
