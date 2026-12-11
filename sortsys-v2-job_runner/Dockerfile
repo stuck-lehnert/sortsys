@@ -38,7 +38,7 @@ RUN apt-get update \
 
 WORKDIR /workspace/sortsys-v2-job_runner
 
-FROM alpine:3.24 AS runtime
+FROM alpine:3.25 AS runtime
 
 RUN apk add --no-cache \
         ca-certificates \
