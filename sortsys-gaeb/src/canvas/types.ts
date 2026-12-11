@@ -57,6 +57,7 @@ export type EditorField = {
   value: string;
   multiline: boolean;
   editable: boolean;
+  error?: string;
   entryKey?: string;
   richIndex?: number;
   commit: (value: string) => void;

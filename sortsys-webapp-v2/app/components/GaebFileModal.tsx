@@ -70,6 +70,8 @@ type Props = (
   documentTitle?: string;
   projectTitle?: string;
   documentKind?: CommercialKind;
+  customerId?: string | null;
+  invoiceDueDate?: string;
   derivationContract?: Pick<CommercialCase, "projectId" | "projectTitle" | "status">;
   editable?: boolean;
   workspaceRef?: React.Ref<GaebWorkspaceHandle>;
@@ -91,6 +93,8 @@ export default function GaebFileModal({
   documentTitle,
   projectTitle,
   documentKind,
+  customerId,
+  invoiceDueDate,
   derivationContract,
   editable,
   workspaceRef,
@@ -244,12 +248,12 @@ export default function GaebFileModal({
           sharedFields.project(current.xml, current.fileName),
           current.fileName,
         );
-        if (merged !== source) {
-          const document = new GaebDocument(merged, current.fileName);
-          if (!(await validateGaebInBrowser(merged, document.identity)).valid)
-            throw new Error("merge-conflict");
-        }
         if (merged === current.xml) return merged;
+        const document = new GaebDocument(merged, current.fileName);
+        const amount = caseId && documentId &&
+          (document.phase !== "89" || (await validateGaebInBrowser(merged, document.identity)).valid)
+          ? gaebNetAmount(merged)
+          : null;
         const [value, error] =
           caseId && documentId
             ? await client.mutate("commercial.documents.save", {
@@ -257,7 +261,7 @@ export default function GaebFileModal({
                 id: documentId,
                 version: current.version,
                 xml: merged,
-                netAmount: gaebNetAmount(merged),
+                netAmount: amount,
               })
             : await client.mutate("projects.files.xmlSave", {
                 projectId: projectId!,
@@ -275,9 +279,8 @@ export default function GaebFileModal({
           onSavedRef.current?.({
             id: documentId ?? fileId!,
             version: value.version,
-            netAmount: gaebNetAmount(merged),
-            title: new GaebDocument(merged, current.fileName)
-              .explicitDocumentTitle,
+            netAmount: amount,
+            title: document.explicitDocumentTitle,
           });
           return merged;
         }
@@ -398,6 +401,15 @@ export default function GaebFileModal({
           { projectTitle, documentKind },
         );
       }}
+      loadEInvoiceRecipient={customerId && permissions.canDo("view:customers") ? async () => {
+        const [customer, error] = await client.query("customers.get", { id: customerId });
+        if (error || !customer) throw error ?? new Error("load-failed");
+        return {
+          reference: customer.leitwegId ?? undefined,
+          email: customer.emailAddresses.length === 1 ? customer.emailAddresses[0]?.email : undefined,
+        };
+      } : undefined}
+      invoiceDueDate={invoiceDueDate}
       fileActions={fileActions}
       toolbarActions={toolbarActions}
       derivationActions={derivationKinds.length ? (

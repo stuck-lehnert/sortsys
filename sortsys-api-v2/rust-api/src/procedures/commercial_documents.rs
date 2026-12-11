@@ -480,7 +480,9 @@ async fn save_document(
         }
     }
     check_amount(input.net_amount.as_deref(), case.kind == "variation")?;
-    if row.purpose == "invoice" {
+    // A work-in-progress invoice may have no calculable net amount.
+    // Issuing it still runs the complete billing validation.
+    if row.purpose == "invoice" && input.net_amount.is_some() {
         super::commercial_billing::validate_document(
             &mut tx,
             &case,

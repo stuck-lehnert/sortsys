@@ -2606,6 +2606,20 @@
       },
       {
         "ecosystem": "npm",
+        "name": "@pdf-lib/standard-fonts",
+        "version": "1.0.0",
+        "license": "MIT",
+        "source": "https://www.npmjs.com/package/%40pdf-lib%2Fstandard-fonts/v/1.0.0"
+      },
+      {
+        "ecosystem": "npm",
+        "name": "@pdf-lib/upng",
+        "version": "1.0.1",
+        "license": "MIT",
+        "source": "https://www.npmjs.com/package/%40pdf-lib%2Fupng/v/1.0.1"
+      },
+      {
+        "ecosystem": "npm",
         "name": "@radix-ui/primitive",
         "version": "1.2.0",
         "license": "MIT",
@@ -4504,6 +4518,13 @@
       },
       {
         "ecosystem": "npm",
+        "name": "pdf-lib",
+        "version": "1.17.1",
+        "license": "MIT",
+        "source": "https://www.npmjs.com/package/pdf-lib/v/1.17.1"
+      },
+      {
+        "ecosystem": "npm",
         "name": "pdfjs-dist",
         "version": "6.5.438",
         "license": "Apache-2.0",
@@ -5012,6 +5033,13 @@
         "version": "2.2.0",
         "license": "MIT",
         "source": "https://www.npmjs.com/package/trough/v/2.2.0"
+      },
+      {
+        "ecosystem": "npm",
+        "name": "tslib",
+        "version": "1.14.1",
+        "license": "0BSD",
+        "source": "https://www.npmjs.com/package/tslib/v/1.14.1"
       },
       {
         "ecosystem": "npm",

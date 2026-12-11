@@ -22,6 +22,7 @@ import { Input } from "@heroui/react";
 import { Button, Modal } from "@sortsys/react-components";
 import { GaebPositionSearch } from "./GaebPositionSearch";
 import { GaebRibbon } from "./GaebRibbon";
+import { EInvoiceExportDialog, type EInvoiceRecipientDefaults } from "./EInvoiceExportDialog";
 import { GaebDocumentSplit } from "./GaebDocumentSplit";
 import FolderAdd from "@carbon/icons-react/es/FolderAdd";
 import View from "@carbon/icons-react/es/View";
@@ -53,6 +54,7 @@ import { GaebOutline, type HierarchyPlan } from "./GaebOutline";
 import Undo from "@carbon/icons-react/es/Undo";
 import Redo from "@carbon/icons-react/es/Redo";
 import Printer from "@carbon/icons-react/es/Printer";
+import Download from "@carbon/icons-react/es/Download";
 import TextBold from "@carbon/icons-react/es/TextBold";
 import TextItalic from "@carbon/icons-react/es/TextItalic";
 import TextUnderline from "@carbon/icons-react/es/TextUnderline";
@@ -62,6 +64,7 @@ import Attachment from "@carbon/icons-react/es/Attachment";
 import AddAlt from "@carbon/icons-react/es/AddAlt";
 import TreeView from "@carbon/icons-react/es/TreeView";
 import Search from "@carbon/icons-react/es/Search";
+import WarningAlt from "@carbon/icons-react/es/WarningAlt";
 import type { Collaborator } from "../canvas/types";
 import {
   GaebDocumentCanvas,
@@ -100,6 +103,8 @@ export type GaebEditorProps = {
   viewPreferences?: GaebViewPreferences;
   onViewPreferencesChange?: (preferences: GaebViewPreferences) => void;
   onPrint?: (xml: string, referenceXml?: string) => Promise<void>;
+  loadEInvoiceRecipient?: () => Promise<EInvoiceRecipientDefaults>;
+  invoiceDueDate?: string;
   fileActions?: React.ReactNode;
   toolbarActions?: React.ReactNode;
   derivationActions?: React.ReactNode;
@@ -183,6 +188,8 @@ export function GaebEditor({
   viewPreferences,
   onViewPreferencesChange,
   onPrint,
+  loadEInvoiceRecipient,
+  invoiceDueDate,
   fileActions,
   toolbarActions,
   derivationActions,
@@ -269,6 +276,11 @@ export function GaebEditor({
     deleteEntry: () => void;
   }>(null);
   const printing = useRef(false);
+  const [eInvoice, setEInvoice] = useState<{
+    document: GaebDocument;
+    recipient?: EInvoiceRecipientDefaults;
+  } | null>(null);
+  const [loadingEInvoice, setLoadingEInvoice] = useState(false);
   const root = useRef<HTMLElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const [validation, setValidation] = useState<{
@@ -276,6 +288,7 @@ export function GaebEditor({
     value: GaebValidation;
   } | null>(null);
   const [checking, setChecking] = useState(false);
+  const [validationOpen, setValidationOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [savedSource, setSavedSource] = useState(xml);
@@ -435,14 +448,6 @@ export function GaebEditor({
               source,
               updatedAt: Date.now(),
             }).catch(() => {});
-          stage = "validation";
-          const result = await validateGaebInBrowser(
-            source,
-            modelRef.current.identity,
-          );
-          if (modelRef.current.source === source)
-            setValidation({ source, value: result });
-          if (!result.valid) throw new Error("autosave-invalid");
           stage = "storage";
           const stored = (await onSave(source, base)) ?? source;
           stage = "merge";
@@ -473,9 +478,7 @@ export function GaebEditor({
         } catch {
           /* Diagnostics must not interrupt recovery. */
         }
-        const blocked =
-          stage === "drafts" ||
-          (failure instanceof Error && failure.message === "autosave-invalid");
+        const blocked = stage === "drafts";
         setSaveBlocked(blocked);
         setSaveFailed(!blocked);
         setError(errorText(locale, failure));
@@ -984,6 +987,21 @@ export function GaebEditor({
       printing.current = false;
     }
   };
+  const openEInvoice = async () => {
+    if (loadingEInvoice) return;
+    setLoadingEInvoice(true);
+    try {
+      flushDrafts();
+      const current = modelRef.current;
+      if (current?.phase !== "89") return;
+      const recipient = await loadEInvoiceRecipient?.().catch(() => undefined);
+      setEInvoice({ document: current, recipient });
+    } catch (failure) {
+      setError(errorText(locale, failure));
+    } finally {
+      setLoadingEInvoice(false);
+    }
+  };
   return (
     <section
       ref={root}
@@ -1151,6 +1169,23 @@ export function GaebEditor({
               label={t("Drucken", "Print")}
               icon={Printer}
             />
+            {model.phase === "89" && (
+              <EditorIconButton
+                showLabel
+                disabled={loadingEInvoice}
+                onClick={() => void openEInvoice()}
+                label={t("E-Rechnung exportieren", "Export e-invoice")}
+                icon={Download}
+              />
+            )}
+            {validation && !validation.value.valid && (
+              <EditorIconButton
+                showLabel
+                onClick={() => setValidationOpen(true)}
+                label={t("Prüfmeldungen", "Validation issues")}
+                icon={WarningAlt}
+              />
+            )}
           </>
         }
         workflow={toolbarActions}
@@ -1545,24 +1580,6 @@ export function GaebEditor({
           )}
         </div>
       )}
-      {validation && !validation.value.valid && (
-        <details className="gaeb-validation" open={!!error}>
-          <summary>
-            {t("Prüfmeldungen", "Validation issues")} (
-            {validation.value.issues.length})
-          </summary>
-          <ul>
-            {validation.value.issues.map((issue, index) => (
-              <li key={index}>
-                {issue.line ? `${t("Zeile", "Line")} ${issue.line}: ` : ""}
-                {issue.message === "schema-unavailable"
-                  ? errorText(locale, new Error(issue.message))
-                  : issue.message}
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
       {workflowNotice}
       <GaebDocumentSplit
         locale={locale}
@@ -1650,6 +1667,33 @@ export function GaebEditor({
           restoredDrafts={restoredDrafts}
         />
       </GaebDocumentSplit>
+      {eInvoice && (
+        <EInvoiceExportDialog
+          document={eInvoice.document}
+          recipient={eInvoice.recipient}
+          dueDate={invoiceDueDate}
+          locale={locale}
+          onClose={() => setEInvoice(null)}
+        />
+      )}
+      <Modal
+        open={validationOpen}
+        passiveModal
+        modalHeading={t("Prüfmeldungen", "Validation issues")}
+        closeButtonLabel={t("Schließen", "Close")}
+        onRequestClose={() => setValidationOpen(false)}
+      >
+        <ul className="list-disc space-y-2 pl-5">
+          {validation?.value.issues.map((issue, index) => (
+            <li key={index}>
+              {issue.line ? `${t("Zeile", "Line")} ${issue.line}: ` : ""}
+              {issue.message === "schema-unavailable"
+                ? errorText(locale, new Error(issue.message))
+                : issue.message}
+            </li>
+          ))}
+        </ul>
+      </Modal>
       <Modal
         open={shortcutsOpen}
         passiveModal

@@ -414,6 +414,11 @@ const Page = memo(function Page({
       event.currentTarget.setPointerCapture(pointerId);
     scrollDrag();
   };
+  const indicatedKey = hovered ?? (focused ? selection?.key : undefined);
+  const fieldError = indicatedKey ? fields.get(indicatedKey)?.error : undefined;
+  const errorRegion = fieldError
+    ? page.regions.find((region) => region.key === indicatedKey)
+    : undefined;
   return (
     <article
       ref={element}
@@ -485,6 +490,12 @@ const Page = memo(function Page({
               height: page.height ?? PAGE_HEIGHT,
             }}
           >
+            {!printAll && errorRegion && (
+              <div role="tooltip" className="gaeb-field-tooltip"
+                style={{ left: Math.min(errorRegion.x, PAGE_WIDTH - 288), top: errorRegion.y + errorRegion.height + 4 }}>
+                {fieldError}
+              </div>
+            )}
             <div className="sr-only">
               {page.commands
                 .filter(
@@ -512,7 +523,8 @@ const Page = memo(function Page({
                   className="gaeb-canvas-field"
                   data-gaeb-field={key}
                   aria-label={field.label}
-                  aria-description={field.value}
+                  aria-description={field.error ?? field.value}
+                  aria-invalid={!!field.error}
                   disabled={!field.editable}
                   tabIndex={-1}
                   onFocus={() =>
@@ -1370,6 +1382,8 @@ export function GaebDocumentCanvas(props: Props) {
             active?.label ?? text(locale, "Dokumenteingabe", "Document input")
           }
           aria-multiline={active?.multiline ?? true}
+          aria-invalid={!!active?.error}
+          aria-description={active?.error}
           readOnly={!active?.editable}
           tabIndex={0}
           defaultValue=""

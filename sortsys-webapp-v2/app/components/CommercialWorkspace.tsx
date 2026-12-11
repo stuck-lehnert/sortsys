@@ -32,6 +32,7 @@ import {
   GaebDocument,
   compareGaebPositions,
   createGaebXml,
+  validateGaebInBrowser,
   type GaebEntry,
 } from "@sortsys/gaeb";
 import type {
@@ -1042,6 +1043,16 @@ export default function CommercialWorkspace({
           disabled={busy}
           onClick={() =>
             void run(async () => {
+              const invoiceFile = documents.find((document) => document.purpose === "invoice");
+              if (!invoiceFile) throw new Error("load-failed");
+              const { xml } = await loadCommercialDocument(current.id, invoiceFile.id);
+              const invoice = new GaebDocument(xml, invoiceFile.fileName);
+              if (!(await validateGaebInBrowser(xml, invoice.identity)).valid) {
+                throw new Error(uiText(
+                  "Vor dem Ausstellen die GAEB-Fehler im Rechnungsentwurf korrigieren.",
+                  "Correct the GAEB errors in the draft before issuing the invoice.",
+                ));
+              }
               const [_, error] = await client.mutate(
                 "commercial.invoices.issue",
                 { id: current.id },
@@ -1250,6 +1261,8 @@ export default function CommercialWorkspace({
             documentTitle={current.title}
             projectTitle={current.projectTitle ?? undefined}
             documentKind={current.kind}
+            customerId={current.customerId}
+            invoiceDueDate={detail.invoice?.dueDate}
             editable={editable && editableDocument(current, active)}
             workspaceRef={workspace}
             onClose={() => {

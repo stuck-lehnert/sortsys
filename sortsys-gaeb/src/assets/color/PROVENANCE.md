@@ -1,0 +1,1 @@
+Das Farbprofil `sRGB-v2-micro.icc` stammt aus [Compact ICC Profiles von Clinton Ingram](https://github.com/saucecontrol/Compact-ICC-Profiles). Das Projekt veröffentlicht die Profile unter [CC0 1.0](https://github.com/saucecontrol/Compact-ICC-Profiles/blob/master/license).

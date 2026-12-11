@@ -390,7 +390,7 @@ export class SharedFields {
             if (model.richGroups(entry)[index]?.text !== value)
               source = model.setRichGroupText(entry, index, value);
           } else if (["Qty", "QU", "UP"].includes(name))
-            source = model.setValue(entry, name as "Qty" | "QU" | "UP", value);
+            source = model.setEditableValue(entry, name as "Qty" | "QU" | "UP", value);
         } else if (key === "document:title")
           source = model.setDocumentTitle(value);
         else if (key === "project:title") source = model.setProjectName(value);
@@ -399,7 +399,7 @@ export class SharedFields {
           source = model.setMetadata(Number(key.slice(5)), value);
         if (source !== model.source) model = new GaebDocument(source, fileName);
       } catch {
-        /* Invalid numeric drafts remain editable, but never enter storage. */
+        /* Assisted measurements can still have unfinished local input. */
       }
     }
     return model.source;

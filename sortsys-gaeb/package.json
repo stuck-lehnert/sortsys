@@ -16,14 +16,15 @@
     "test:browser": "SORTSYS_BROWSER_FIXTURES=1 vite build && node --test --test-concurrency=1 scripts/*.browser.mjs"
   },
   "dependencies": {
-    "@myriaddreamin/typst.ts": "0.7.0",
-    "@myriaddreamin/typst-ts-web-compiler": "0.7.0",
     "@carbon/icons-react": "11.93.0",
     "@heroui/react": "3.2.8",
     "@heroui/styles": "3.2.8",
+    "@myriaddreamin/typst-ts-web-compiler": "0.7.0",
+    "@myriaddreamin/typst.ts": "0.7.0",
     "@sortsys/react-components": "file:../sortsys-react-components",
     "diff": "9.0.0",
     "libxml2-wasm": "0.7.2",
+    "pdf-lib": "1.17.1",
     "react-aria-components": "1.23.0",
     "yjs": "13.6.33"
   },

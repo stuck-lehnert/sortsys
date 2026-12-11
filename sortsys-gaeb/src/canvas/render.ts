@@ -89,7 +89,8 @@ export function paintPage(
   if (editing) {
     const lines = new Map<string, HitRegion>();
     for (const region of regions) {
-      if (!editing.fields.get(region.key)?.editable) continue;
+      const field = editing.fields.get(region.key);
+      if (!field?.editable && !field?.error) continue;
       const key = `${region.key}:${region.y}`;
       const previous = lines.get(key);
       if (previous)
@@ -100,8 +101,9 @@ export function paintPage(
     }
     for (const region of lines.values()) {
       const active = selection?.key === region.key,
-        hovered = editing.hovered === region.key;
-      if (!editing.showFields && !active && !hovered) continue;
+        hovered = editing.hovered === region.key,
+        invalid = !!editing.fields.get(region.key)?.error;
+      if (!editing.showFields && !active && !hovered && !invalid) continue;
       const line = textLineBox(context, region);
       // Snap chrome in global device coordinates before subtracting the tile
       // origin. Fractional stroke coverage must not depend on the canvas cut.
@@ -111,10 +113,10 @@ export function paintPage(
       const right =
         Math.round((region.x + region.width + 3) * matrix.a) + matrix.e;
       const bottom = Math.round((line.y + line.height) * matrix.d) + matrix.f;
-      const stroke = Math.max(1, Math.round((active ? 1.2 : 0.7) * matrix.a));
+      const stroke = Math.max(1, Math.round((active || invalid ? 1.2 : 0.7) * matrix.a));
       context.save();
       context.setTransform(1, 0, 0, 1, 0, 0);
-      context.fillStyle = active ? "#e7f0fd" : hovered ? "#edf4ff" : "#f3f6fb";
+      context.fillStyle = invalid ? "#fef2f2" : active ? "#e7f0fd" : hovered ? "#edf4ff" : "#f3f6fb";
       context.beginPath();
       context.rect(
         left + stroke / 2,
@@ -123,14 +125,14 @@ export function paintPage(
         bottom - top - stroke,
       );
       context.fill();
-      context.strokeStyle = active
+      context.strokeStyle = invalid ? "#b42318" : active
         ? "#2865b2"
         : hovered
           ? "#668dbe"
           : "#afbdcf";
       context.lineWidth = stroke;
       context.setLineDash(
-        active || hovered
+        active || hovered || invalid
           ? []
           : [
               Math.max(1, Math.round(2 * matrix.a)),

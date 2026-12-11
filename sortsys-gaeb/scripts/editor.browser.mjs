@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { before, after, test } from "node:test";
 import { createServer } from "node:http";
-import { readFile, mkdir } from "node:fs/promises";
+import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { extname, resolve, sep, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream, decodePDFRawStream } from "pdf-lib";
 
 const root = fileURLToPath(new URL("../dist/", import.meta.url));
 const types = {
@@ -396,6 +397,74 @@ test("embedded attachment downloads stay available under File without a file-det
     0,
   );
   await page.close();
+});
+
+test("X89 exports XRechnung and the identical XML in a ZUGFeRD PDF", { timeout: 60000 }, async () => {
+  const page = await browser.newPage();
+  try {
+    await page.goto(base);
+    const source = await readFile(new URL("./fixtures/native-seed/demo.x89", import.meta.url), "utf8");
+    const openInvoice = async (xml, name) => {
+      await page.locator('input[type="file"]').first().setInputFiles({
+        name, mimeType: "application/xml", buffer: Buffer.from(xml),
+      });
+      await page.getByRole("tab", { name: "Datei", exact: true }).click();
+      await page.getByRole("button", { name: "E-Rechnung exportieren", exact: true }).click();
+    };
+    const details = {
+      "Leitweg-ID oder Käuferreferenz": "991-12345-68",
+      "Elektronische Empfängeradresse": "buyer@example.test",
+      Ansprechpartner: "Erika Muster",
+      "Telefon des Ansprechpartners": "+49 345 555123",
+      "E-Mail des Ansprechpartners": "seller@example.test",
+      "Elektronische Absenderadresse": "seller@example.test",
+      "Umsatzsteuer-ID": "DE136695976",
+      IBAN: "DE89370400440532013000",
+      "Fällig am": "2026-12-06",
+    };
+    const dialog = page.getByRole("dialog", { name: "E-Rechnung exportieren" });
+    const fillDetails = async () => {
+      for (const [label, value] of Object.entries(details)) {
+        await dialog.getByLabel(label, { exact: true }).fill(value);
+      }
+    };
+    await openInvoice(source.replace("<QU>Stk</QU>", "<QU>StMt</QU>"), "StMt.x89");
+    await fillDetails();
+    await dialog.getByRole("button", { name: "XRechnung herunterladen" }).click();
+    await dialog.getByRole("alert").getByText(/Position .*StMt.*UNECE/).waitFor();
+    await dialog.getByRole("button", { name: "Schließen" }).click();
+    await dialog.waitFor({ state: "hidden" });
+
+    await openInvoice(source.replace("<QU>m²</QU>", "<QU>m2Mt</QU>"), "Rechnung.x89");
+    await fillDetails();
+    const xmlDownload = page.waitForEvent("download");
+    await dialog.getByRole("button", { name: "XRechnung herunterladen" }).click();
+    const xml = await readFile(await (await xmlDownload).path(), "utf8");
+    assert.match(xml, /xrechnung_3\.0/);
+    assert.match(xml, /<ram:BuyerReference>991-12345-68<\/ram:BuyerReference>/);
+    for (const code of ["H87", "MKM", "LS"]) assert.ok(xml.includes(`unitCode="${code}"`));
+    assert.ok(!xml.includes('unitCode="STK"'));
+
+    const pdfDownload = page.waitForEvent("download");
+    await dialog.getByRole("button", { name: "ZUGFeRD herunterladen" }).click();
+    const bytes = await readFile(await (await pdfDownload).path());
+    const pdf = await PDFDocument.load(bytes);
+    const files = pdf.catalog.lookup(PDFName.of("AF"), PDFArray);
+    assert.equal(files.size(), 1);
+    const file = files.lookup(0, PDFDict);
+    assert.equal(file.get(PDFName.of("AFRelationship")).toString(), "/Alternative");
+    assert.equal(file.get(PDFName.of("F")).decodeText(), "xrechnung.xml");
+    const embedded = file.lookup(PDFName.of("EF"), PDFDict).lookup(PDFName.of("F"), PDFRawStream);
+    assert.equal(Buffer.from(decodePDFRawStream(embedded).decode()).toString("utf8"), xml);
+    const output = process.env.SORTSYS_UI_SCREENSHOTS;
+    if (output) {
+      await mkdir(output, { recursive: true });
+      await writeFile(join(output, "xrechnung.xml"), xml);
+      await writeFile(join(output, "zugferd.pdf"), bytes);
+    }
+  } finally {
+    await page.close();
+  }
 });
 
 test("ribbon tabs group real commands, retain text selection and support keyboard navigation and collapsing", async () => {
@@ -1032,7 +1101,7 @@ test("touch taps activate document fields and blank space releases them without 
   await page.close();
 });
 
-test("unit drafts use GAEB abbreviations and recover invalid input without claiming a valid schema", async () => {
+test("unit drafts normalize aliases and save invalid units with inline feedback", async () => {
   const page = await browser.newPage();
   await page.goto(base);
   await page
@@ -1055,20 +1124,14 @@ test("unit drafts use GAEB abbreviations and recover invalid input without claim
     assert.equal(await input.inputValue(), unit);
   }
   await input.fill("unbekannte Einheit");
-  await page
-    .getByText("Speichern wartet auf Korrektur", { exact: true })
-    .waitFor();
-  await page.locator('[data-schema-state="pending"]').waitFor();
-  await page
-    .getByText(/Die Einheit darf höchstens vier Zeichen enthalten/)
-    .waitFor();
-  assert.equal(
-    await page
-      .locator('xpath=descendant-or-self::*[@data-schema-state="valid"]')
-      .count(),
-    0,
-  );
+  await page.locator('[data-save-state="saved"][data-schema-state="invalid"]').waitFor();
+  await page.getByRole("tooltip").getByText(/Die Einheit darf höchstens vier Zeichen enthalten/).waitFor();
+  assert.equal(await field.getAttribute("aria-invalid"), "true");
+  assert.equal(await page.getByRole("alert").getByText(/Die Einheit darf/).count(), 0);
   assert.equal(await input.inputValue(), "unbekannte Einheit");
+  const draftDownload = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Datei herunterladen", exact: true }).click();
+  assert.match(await readFile(await (await draftDownload).path(), "utf8"), /<QU>unbekannte Einheit<\/QU>/);
   await page.reload();
   await focusEditableField(field);
   assert.equal(await input.inputValue(), "unbekannte Einheit");

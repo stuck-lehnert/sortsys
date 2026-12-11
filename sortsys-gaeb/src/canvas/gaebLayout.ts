@@ -18,7 +18,7 @@ import { textDifference, type RichTextGroup } from "../core/richText";
 import { gaebDocumentName } from "../documentTypes";
 import { gaebNetAmount } from "../core/workflows";
 import { decimal, decimalString, roundedDivide } from "../core/decimal";
-import { text, type GaebLocale } from "../messages";
+import { errorText, text, type GaebLocale } from "../messages";
 import { baselineOffset, fontString } from "./render";
 import { measureText } from "./metrics";
 import {
@@ -1006,20 +1006,21 @@ export function layoutGaebDocument(
     temporary.x = x;
     temporary.width = name === "UP" ? width - prefixWidth - suffixWidth : width;
     temporary.y = 0;
+    const key = `${entry.key}:${name}`;
+    const value = name === "Qty" ? model.quantity(entry)
+      : name === "UP" ? model.unitPrice(entry)
+      : normalizeGaebUnit(model.value(entry.element, name));
+    const invalid = disabled ? undefined : model.itemFieldError(entry, name, drafts.get(key));
     const run = bind({
-      key: `${entry.key}:${name}`,
+      key,
       label,
-      value:
-        name === "Qty"
-          ? model.quantity(entry)
-          : name === "UP"
-            ? model.unitPrice(entry)
-            : normalizeGaebUnit(model.value(entry.element, name)),
+      value,
       multiline: false,
       editable: editable && !disabled,
+      error: invalid ? errorText(locale, new Error(invalid)) : undefined,
       entryKey: entry.key,
       commit: (value) =>
-        change((doc) => doc.setValue(entryFor(doc, entry.key), name, value)),
+        change((doc) => doc.setEditableValue(entryFor(doc, entry.key), name, value)),
     });
     if (name !== "QU" && locale === "de") run.text = run.text.replace(".", ",");
     context.font = fontString(run.font);

@@ -50,6 +50,7 @@ export type GaebEntry = {
   depth: number;
 };
 export type GaebText = { key: number; node: Text | CDATASection; text: string };
+type ItemValueName = "Qty" | "UP" | "QU" | "DiscountPcnt";
 
 export function escapeXml(value: string): string {
   return value
@@ -460,24 +461,54 @@ export class GaebDocument {
     return this.phase !== "31" && (this.phase !== "84" || this.hasOwnOfferScope);
   }
 
-  setValue(
-    entry: GaebEntry,
-    name: "Qty" | "UP" | "QU" | "DiscountPcnt",
-    input: string,
-  ): string {
+  private itemValue(name: ItemValueName, input: string): string {
+    if (name === "QU") return gaebUnit(input);
+    const scale = name === "DiscountPcnt" ? 6 : isTradePhase(this.phase) ? 2 : 3;
+    return decimalString(decimal(input, scale, name === "Qty" ? 11 : name === "UP" ? 13 : 9), scale);
+  }
+
+  itemValueError(name: ItemValueName, input: string): string | undefined {
+    try {
+      this.itemValue(name, input);
+    } catch (error) {
+      return (error as Error).message;
+    }
+  }
+
+  hasInvalidItemPrices(): boolean {
+    const fields = ["Qty", "UP", "DiscountPcnt"] as const;
+    return this.items.some(item => fields.some(name => !!this.itemFieldError(item, name)));
+  }
+
+  itemFieldError(entry: GaebEntry, name: ItemValueName, draft?: string): string | undefined {
+    const parent = this.phase === "31" ? this.child(entry.element, "QtyDeterm") : entry.element;
+    const element = this.child(parent, this.nativeItemField(entry, name));
+    const value = draft ?? element?.textContent ?? undefined;
+    return value === undefined ? undefined : this.itemValueError(name, value);
+  }
+
+  private nativeItemField(entry: GaebEntry, name: ItemValueName): string {
+    if (this.phase === "89" && name === "Qty") return "BillQty";
+    if (isTradePhase(this.phase) && name === "UP")
+      return this.child(entry.element, "OfferPrice") && !this.child(entry.element, "NetPrice")
+        ? "OfferPrice" : "NetPrice";
+    return name;
+  }
+
+  setValue(entry: GaebEntry, name: ItemValueName, input: string): string {
+    return this.writeItemValue(entry, name, this.itemValue(name, input));
+  }
+
+  setEditableValue(entry: GaebEntry, name: ItemValueName, input: string): string {
+    if (!this.itemValueError(name, input)) return this.setValue(entry, name, input);
+    // Keep an incomplete value in the document so it can be corrected after reopening.
+    return this.writeItemValue(entry, name, input, false);
+  }
+
+  private writeItemValue(entry: GaebEntry, name: ItemValueName, value: string, recalculate = true): string {
     if (name === "DiscountPcnt" && (this.phase === "31" || this.phase === "83"))
       throw new Error("invalid-field");
     const numeric = name !== "QU";
-    const value = numeric
-      ? decimalString(
-          decimal(
-            input,
-            name === "DiscountPcnt" ? 6 : isTradePhase(this.phase) ? 2 : 3,
-            name === "Qty" ? 11 : name === "UP" ? 13 : 9,
-          ),
-          name === "DiscountPcnt" ? 6 : isTradePhase(this.phase) ? 2 : 3,
-        )
-      : gaebUnit(input);
     if (name === "QU" && !this.hasEditableScopeFields)
       throw new Error("invalid-field");
     if (name === "UP" && !phaseHasPrices(this.phase))
@@ -546,14 +577,7 @@ export class GaebDocument {
       "QtyDeterm",
       "QDetermItem",
     ];
-    const nativeName =
-      this.phase === "89" && name === "Qty"
-        ? "BillQty"
-        : isTradePhase(this.phase) && name === "UP"
-          ? this.child(item, "OfferPrice") && !this.child(item, "NetPrice")
-            ? "OfferPrice"
-            : "NetPrice"
-          : name;
+    const nativeName = this.nativeItemField(entry, name);
     const tradeOrder = [
       "ItemChara",
       "ItemType",
@@ -589,7 +613,7 @@ export class GaebDocument {
         isTradePhase(this.phase) ? tradeOrder : order,
       ),
     ]);
-    if (!numeric || this.phase === "31" || this.phase === "83") return updated;
+    if (!recalculate || !numeric || this.phase === "31" || this.phase === "83") return updated;
     return new GaebDocument(updated, this.fileName).recalculate();
   }
 
@@ -652,7 +676,7 @@ export class GaebDocument {
       )
     );
   }
-  private counted(item: Element): boolean {
+  isBillableItem(item: Element): boolean {
     if (
       ["Yes"].includes(this.value(item, "NotAppl")) ||
       this.value(item, "NotOffered") === "Yes"
@@ -698,7 +722,8 @@ export class GaebDocument {
     if (
       !phaseHasPrices(this.phase) ||
       isTradePhase(this.phase) ||
-      this.hasComplexPricing()
+      this.hasComplexPricing() ||
+      this.hasInvalidItemPrices()
     )
       return this.source;
     const edits: Patch[] = [];
@@ -712,7 +737,7 @@ export class GaebDocument {
         price,
         this.value(element, "DiscountPcnt") || "0",
       );
-      amounts.set(element, this.counted(element) ? decimal(amount, 2) : 0n);
+      amounts.set(element, this.isBillableItem(element) ? decimal(amount, 2) : 0n);
       const it = this.child(element, "IT");
       if (it) edits.push(this.textPatch(it, amount));
     }

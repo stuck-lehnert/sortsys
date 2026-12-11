@@ -502,7 +502,7 @@ export function gaebNetAmount(
   referenceXml?: string,
 ): string | null {
   const doc = new GaebDocument(xml, "document.xml");
-  if (!phaseHasPrices(doc.phase) || doc.hasComplexPricing()) return null;
+  if (!phaseHasPrices(doc.phase) || doc.hasComplexPricing() || doc.hasInvalidItemPrices()) return null;
   if (doc.hasOwnOfferScope && !doc.items.length) return null;
   if (doc.phase === "89") {
     const invoice = doc.child(doc.root, "Invoice")!;

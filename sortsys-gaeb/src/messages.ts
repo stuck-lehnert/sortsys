@@ -27,16 +27,12 @@ export function errorText(locale: GaebLocale, error: unknown): string {
       "The document changed in the meantime. Review the refreshed preview and apply the change again.",
     ],
     "unit-too-long": [
-      "Die Einheit darf höchstens vier Zeichen enthalten, zum Beispiel „Stk“, „m²“ oder „psch“. Bitte die Einheit kürzen; deine Eingabe bleibt erhalten.",
-      "Units may contain up to four characters, for example ‘pcs’, ‘m²’ or ‘psch’. Shorten the unit; your input is retained.",
+      "Die Einheit darf höchstens vier Zeichen enthalten, zum Beispiel „St“, „m²“ oder „psch“.",
+      "Units may contain up to four characters, for example ‘St’, ‘m²’ or ‘psch’.",
     ],
     "invalid-field": [
       "Dieses Feld kann in der aktuellen Dokumentphase nicht geändert werden. Deine Eingabe bleibt erhalten.",
       "This field cannot be changed in the current document phase. Your input is retained.",
-    ],
-    "autosave-invalid": [
-      "Automatisches Speichern wartet auf die Korrektur der Prüfmeldungen. Deine Änderungen bleiben hier erhalten.",
-      "Autosave is waiting for the validation issues to be resolved. Your changes are retained here.",
     ],
     "merge-conflict": [
       "An derselben Stelle wurde gleichzeitig etwas anderes eingetragen. Dein Arbeitsstand bleibt erhalten. Sichere eine Kopie und öffne den aktuellen Stand erneut, um die Änderung abzustimmen.",

@@ -353,6 +353,18 @@
   border: 0;
   overflow: hidden;
 }
+.gaeb-field-tooltip {
+  position: absolute;
+  z-index: 1;
+  max-width: 280px;
+  padding: 6px 9px;
+  border: 1px solid #b42318;
+  border-radius: 4px;
+  background: #fff;
+  color: #861b16;
+  font-size: 11px;
+  line-height: 1.35;
+}
 .gaeb-canvas-input {
   position: absolute;
   left: 8px;
@@ -374,20 +386,6 @@
 .gaeb-error {
   color: var(--ss-text-primary, var(--foreground, #202124));
   border-inline-start: 3px solid var(--ss-danger, var(--danger, #b42318));
-}
-.gaeb-validation {
-  max-height: 130px;
-  overflow: auto;
-  padding: 6px 16px;
-  font-size: 12px;
-  border-bottom: 1px solid var(--ss-border, var(--border, #ddd));
-}
-.gaeb-validation summary {
-  cursor: pointer;
-  padding-block: 5px;
-}
-.gaeb-validation ul {
-  padding-left: 18px;
 }
 .gaeb-empty {
   display: grid;
@@ -451,7 +449,6 @@
   .gaeb-status,
   .gaeb-document-zoom,
   .gaeb-message,
-  .gaeb-validation,
   .gaeb-search-row,
   .gaeb-standalone > nav {
     display: none !important;
