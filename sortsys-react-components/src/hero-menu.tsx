@@ -53,6 +53,7 @@ export const Menu = forwardRef<HTMLDivElement, any>(function Menu(
 
 export function MenuItem({
   label,
+  leading,
   renderIcon: Icon,
   showIcon = false,
   title,
@@ -72,6 +73,7 @@ export function MenuItem({
       onAction={onClick}
       className={className}
     >
+      {leading}
       {Icon && (showIcon || content == null) && (
         <Icon size={18} className="ss-menu__icon shrink-0" aria-hidden="true" />
       )}

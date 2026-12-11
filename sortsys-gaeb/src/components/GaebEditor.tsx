@@ -26,7 +26,6 @@ import { EInvoiceExportDialog, type EInvoiceRecipientDefaults } from "./EInvoice
 import { GaebDocumentSplit } from "./GaebDocumentSplit";
 import FolderAdd from "@carbon/icons-react/es/FolderAdd";
 import View from "@carbon/icons-react/es/View";
-import DocumentTasks from "@carbon/icons-react/es/DocumentTasks";
 import type { SharedFields, LiveSelection } from "../core/sharedFields";
 import {
   rememberPositions,
@@ -45,7 +44,6 @@ import {
   isTradePhase,
   MAX_GAEB_ATTACHMENT_BYTES,
   MAX_GAEB_BYTES,
-  type GaebValidation,
 } from "../core/types";
 import { text, errorText, type GaebLocale } from "../messages";
 import { mergeGaebDocuments } from "../core/mergeDocument";
@@ -65,7 +63,6 @@ import Attachment from "@carbon/icons-react/es/Attachment";
 import AddAlt from "@carbon/icons-react/es/AddAlt";
 import TreeView from "@carbon/icons-react/es/TreeView";
 import Search from "@carbon/icons-react/es/Search";
-import WarningAlt from "@carbon/icons-react/es/WarningAlt";
 import type { Collaborator } from "../canvas/types";
 import {
   GaebDocumentCanvas,
@@ -287,11 +284,9 @@ export function GaebEditor({
   const root = useRef<HTMLElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const [validation, setValidation] = useState<{
-    source: string;
-    value: GaebValidation;
+    document: GaebDocument;
+    state: "valid" | "invalid" | "unavailable";
   } | null>(null);
-  const [checking, setChecking] = useState(false);
-  const [validationOpen, setValidationOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [savedSource, setSavedSource] = useState(xml);
@@ -408,26 +403,29 @@ export function GaebEditor({
   useEffect(() => {
     if (!model) return;
     const abort = new AbortController();
-    setChecking(true);
-    setValidation(null);
     const timeout = setTimeout(() => {
       void validateGaebInBrowser(model.source, model.identity, abort.signal)
         .then((value) => {
+          if (abort.signal.aborted) return;
+          const unavailable = value.issues.some(
+            ({ message }) =>
+              message === "schema-unavailable" || message === "validation-failed",
+          );
+          setValidation({
+            document: model,
+            state: unavailable ? "unavailable" : value.valid ? "valid" : "invalid",
+          });
+        })
+        .catch(() => {
           if (!abort.signal.aborted)
-            setValidation({ source: model.source, value });
-        })
-        .catch((failure) => {
-          if (!abort.signal.aborted) setError(errorText(locale, failure));
-        })
-        .finally(() => {
-          if (!abort.signal.aborted) setChecking(false);
+            setValidation({ document: model, state: "unavailable" });
         });
     }, 350);
     return () => {
       clearTimeout(timeout);
       abort.abort();
     };
-  }, [model, locale]);
+  }, [model]);
 
   const save = useCallback(async (): Promise<boolean> => {
     if (!recoveryReady) return false;
@@ -750,6 +748,15 @@ export function GaebEditor({
         {errorText(locale, initial.error)}
       </div>
     );
+  const schemaState = drafts.size
+    ? saveBlocked ? "invalid" : "pending"
+    : validation?.document === model ? validation.state : "pending";
+  const schemaLabels = {
+    valid: t("GAEB gültig", "Valid GAEB"),
+    invalid: t("GAEB ungültig", "Invalid GAEB"),
+    pending: t("GAEB wird geprüft …", "Validating GAEB…"),
+    unavailable: t("GAEB-Prüfung nicht verfügbar", "GAEB validation unavailable"),
+  };
   const entry = model.entries.find((item) => item.key === selected);
   const styleActive = (property: string, value: string) =>
     selectionStyleActive(model, richSelection, property, value);
@@ -1130,17 +1137,7 @@ export function GaebEditor({
               ? "saving"
               : "saved"
       }
-      data-schema-state={
-        saveBlocked && drafts.size
-          ? "pending"
-          : checking
-            ? "pending"
-            : validation?.source === model.source
-              ? validation.value.valid
-                ? "valid"
-                : "invalid"
-              : "pending"
-      }
+      data-schema-state={schemaState}
       aria-label={t("GAEB-Editor", "GAEB editor")}
       tabIndex={-1}
       onPointerDownCapture={(event) => {
@@ -1187,14 +1184,11 @@ export function GaebEditor({
           </>
         }
         outputFirst={model.phase === "89"}
-        file={validation && !validation.value.valid && (
-          <EditorIconButton
-            showLabel
-            onClick={() => setValidationOpen(true)}
-            label={t("Prüfmeldungen", "Validation issues")}
-            icon={WarningAlt}
-          />
-        )}
+        schemaStatus={
+          <span className="gaeb-schema-status" role="status">
+            {schemaLabels[schemaState]}
+          </span>
+        }
         workflow={workflowTools}
         derivation={derivationActions}
         planned={plannedActions}
@@ -1326,14 +1320,6 @@ export function GaebEditor({
             data-gaeb-outline-toggle
             aria-expanded={outlineOpen}
             onClick={() => setOutlineOpen((value) => !value)}
-          />
-        }
-        review={
-          <EditorIconButton
-            showLabel
-            label={t("Dokument prüfen", "Validate document")}
-            icon={DocumentTasks}
-            onClick={() => setValidationOpen(true)}
           />
         }
         fields={
@@ -1705,28 +1691,6 @@ export function GaebEditor({
           onClose={() => setEInvoice(null)}
         />
       )}
-      <Modal
-        open={validationOpen}
-        passiveModal
-        modalHeading={t("Prüfmeldungen", "Validation issues")}
-        closeButtonLabel={t("Schließen", "Close")}
-        onRequestClose={() => setValidationOpen(false)}
-      >
-        {checking || !validation || validation.source !== model.source ? (
-          <p role="status">{t("Dokument wird geprüft …", "Validating document …")}</p>
-        ) : validation.value.valid ? (
-          <p role="status">{t("Die Datei entspricht dem GAEB-Schema.", "The file conforms to the GAEB schema.")}</p>
-        ) : <ul className="list-disc space-y-2 pl-5">
-          {validation?.value.issues.map((issue, index) => (
-            <li key={index}>
-              {issue.line ? `${t("Zeile", "Line")} ${issue.line}: ` : ""}
-              {issue.message === "schema-unavailable"
-                ? errorText(locale, new Error(issue.message))
-                : issue.message}
-            </li>
-          ))}
-        </ul>}
-      </Modal>
       <Modal
         open={shortcutsOpen}
         passiveModal

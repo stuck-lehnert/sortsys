@@ -3798,15 +3798,26 @@ for (const [locale, theme, width] of [
     }).and(page.locator(":enabled")).waitFor();
     await assertEditorAccent(inquiryEditor, "inquiry", "rgb(104, 83, 9)");
     const deleteOffer = locale === "de" ? "Angebot löschen" : "Delete offer";
-    const alternative = locale === "de" ? "Nebenangebot erstellen" : "Create alternative offer";
+    const alternative = locale === "de" ? "Nebenangebot" : "Alternative offer";
     assert.equal(await inquiryEditor.getByRole("button", { name: deleteOffer, exact: true }).count(), 0);
     const derive = inquiryEditor.getByRole("button", { name: locale === "de" ? "Ableiten" : "Derive", exact: true });
     await derive.focus();
     await derive.press("Enter");
-    const alternativeItem = page.getByRole("menuitem", { name: alternative, exact: true });
-    await alternativeItem.waitFor();
+    const alternativeItem = page.getByRole("menuitem", { name: `x85 ${alternative}`, exact: true });
+    const extension = alternativeItem.locator("code");
+    await extension.waitFor();
+    assert.equal(await extension.innerText(), "x85");
+    assert.match(await extension.evaluate((element) => getComputedStyle(element).fontFamily), /monospace/i);
+    if (process.env.SORTSYS_UI_SCREENSHOTS) await checkPageLayout(`gaeb-derive-menu-${locale}`);
     await page.keyboard.press("Escape");
     const planned = inquiryEditor.getByRole("button", { name: locale === "de" ? "Geplante Aktionen" : "Planned actions", exact: true });
+    for (const trigger of [derive, planned]) {
+      const svg = trigger.locator("svg");
+      assert.equal(await svg.evaluate((element) => getComputedStyle(element).width), "20px");
+      const icon = await svg.boundingBox();
+      const caption = await trigger.locator("span").boundingBox();
+      assert.ok(icon.y + icon.height < caption.y, "The ribbon caption sits below the icon");
+    }
     await planned.focus();
     await planned.press("Enter");
     const compare = page.getByRole("menuitem", {
@@ -3817,7 +3828,8 @@ for (const [locale, theme, width] of [
     assert.equal(await compare.getAttribute("aria-disabled"), "true");
     await page.keyboard.press("Escape");
     await openWorkflowTab(inquiryEditor);
-    for (const name of [deleteOffer, alternative, locale === "de" ? "Zurückziehen" : "Withdraw"]) {
+    const alternativeAction = locale === "de" ? "Nebenangebot erstellen" : "Create alternative offer";
+    for (const name of [deleteOffer, alternativeAction, locale === "de" ? "Zurückziehen" : "Withdraw"]) {
       assert.equal(await inquiryEditor.getByRole("button", { name, exact: true }).count(), 0);
     }
     await inquiryEditor.getByRole("tab", { name: locale === "de" ? "Start" : "Home", exact: true }).click();
@@ -5014,6 +5026,15 @@ test("offer scope autosaves before pricing and changed quantities reuse the exis
     .locator('xpath=descendant-or-self::*[@data-save-state="saved"]')
     .waitFor();
   await dialog.getByRole("tab", { name: "Home", exact: true }).click();
+  const notice = dialog.getByRole("status").filter({ hasText: /^Scope changed\./ });
+  await notice.waitFor();
+  assert.ok((await notice.boundingBox()).height <= 28);
+  if (process.env.SORTSYS_UI_SCREENSHOTS) await checkPageLayout("gaeb-scope-notice-desktop");
+  await page.setViewportSize({ width: 390, height: 900 });
+  await notice.waitFor();
+  assert.ok((await notice.boundingBox()).height <= 56);
+  if (process.env.SORTSYS_UI_SCREENSHOTS) await checkPageLayout("gaeb-scope-notice-mobile");
+  await page.setViewportSize({ width: 1400, height: 900 });
   await dialog
     .getByRole("button", { name: "Update pricing", exact: true })
     .click();
@@ -5045,6 +5066,8 @@ test("invalid units show a field tooltip and persist in saved offers until corre
   const input = dialog.locator("textarea.gaeb-canvas-input");
   await input.fill("unknown-unit");
   await workspace.and(page.locator('[data-save-state="saved"][data-schema-state="invalid"]')).waitFor();
+  const schema = dialog.locator(".gaeb-ribbon-top").getByRole("status");
+  assert.equal(await schema.textContent(), "Invalid GAEB");
   assert.match(state.documents.get("scope-0").xml, /<QU>unknown-unit<\/QU>/);
   assert.equal(await unit.getAttribute("aria-invalid"), "true");
   assert.equal(await dialog.getByRole("alert").count(), 0);
@@ -5060,6 +5083,9 @@ test("invalid units show a field tooltip and persist in saved offers until corre
   await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
   await dialog.getByRole("tooltip").getByText(/Units may contain up to four characters/).waitFor();
   await page.mouse.move(4, 4);
+  await dialog.getByRole("tab", { name: "File", exact: true }).click();
+  assert.equal(await dialog.getByRole("button", { name: "Validation issues", exact: true }).count(), 0);
+  await dialog.getByRole("tab", { name: "Home", exact: true }).click();
   await checkPageLayout("gaeb-invalid-unit");
   await page.setViewportSize({ width: 390, height: 900 });
   await checkPageLayout("gaeb-invalid-unit-mobile");
@@ -5072,6 +5098,7 @@ test("invalid units show a field tooltip and persist in saved offers until corre
   assert.equal(await input.inputValue(), "unknown-unit");
   await input.fill("Stück");
   await workspace.and(page.locator('[data-save-state="saved"][data-schema-state="valid"]')).waitFor();
+  assert.equal(await schema.textContent(), "Valid GAEB");
   assert.match(state.documents.get("scope-0").xml, /<QU>St<\/QU>/);
   assert.equal(await input.inputValue(), "St");
   assert.equal(await unit.getAttribute("aria-invalid"), "false");
@@ -6735,7 +6762,7 @@ test("ribbon derives independent LV, measurement, confirmation and invoice draft
     await derive.press("Enter");
     await page.getByRole("menuitem", { name: label, exact: true }).click();
   };
-  await choose("Create order confirmation");
+  await choose("x87 Order confirmation");
   await editor().getByText(/Bestaetigung\.x87/).first().waitFor();
   assert.equal(offer.status, "draft");
   await openWorkflowTab(editor());
@@ -6743,13 +6770,13 @@ test("ribbon derives independent LV, measurement, confirmation and invoice draft
   await editor().getByRole("button", { name: "Open pricing", exact: true }).click();
   await editor().getByText(/Musterhaus\.x84/).first().waitFor();
 
-  for (const [label, submit, phase] of [
-    ["Create bill of quantities", "Create bill of quantities", "83"],
-    ["Create measurement", "Start measurement", "31"],
-    ["Create invoice", "Edit invoice", "89"],
+  for (const [label, heading, submit, phase] of [
+    ["Bill of quantities", "Create bill of quantities", "Create bill of quantities", "83"],
+    ["Measurement", "Create measurement", "Start measurement", "31"],
+    ["Invoice", "Create invoice", "Edit invoice", "89"],
   ]) {
-    await choose(label);
-    const form = page.getByRole("dialog", { name: label, exact: true });
+    await choose(`x${phase} ${label}`);
+    const form = page.getByRole("dialog", { name: heading, exact: true });
     await form.getByText(/Source document.*Musterhaus\.x84/).waitFor();
     if (phase === "89") {
       await form.getByText(/To issue it, accept the offer/).waitFor();
@@ -6792,12 +6819,12 @@ test("ribbon derives a draft invoice from the opened X87 rather than the X86", a
   const state = await openConfirmationDerivation();
   const menu = page.getByRole("menu", { name: "Derive", exact: true });
   for (const name of [
-    "Create a new offer", "Create measurement", "Create calculation",
-    "Create price inquiry", "Create subcontract package",
+    "x84 New offer", "x31 Measurement", "x52 Calculation",
+    "x93 Price inquiry", "x83 Subcontract package",
   ]) {
     await menu.getByRole("menuitem", { name, exact: true }).waitFor();
   }
-  await menu.getByRole("menuitem", { name: "Create invoice", exact: true }).click();
+  await menu.getByRole("menuitem", { name: "x89 Invoice", exact: true }).click();
   const form = page.getByRole("dialog", { name: "Create invoice", exact: true });
   await form.getByText(/Source document.*Auftragsbestätigung\.x87/).waitFor();
   await form.getByRole("textbox", { name: /^Your tax number \/ VAT ID/ }).fill("DEMO-123");
@@ -6848,7 +6875,7 @@ test("ribbon bills the quantities of a released X31 with prices from its contrac
   });
   await openApplication("/gaeb/released-takeoff", "en");
   await page.getByRole("button", { name: "Derive", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Create invoice", exact: true }).click();
+  await page.getByRole("menuitem", { name: "x89 Invoice", exact: true }).click();
   const form = page.getByRole("dialog", { name: "Create invoice", exact: true });
   await form.getByText(/Source document.*Aufmaß\.x31/).waitFor();
   await form.getByRole("textbox", { name: /^Your tax number \/ VAT ID/ }).fill("DEMO-123");
@@ -6863,7 +6890,7 @@ test("ribbon bills the quantities of a released X31 with prices from its contrac
 
 test("ribbon derives an independent offer with scope and prices from X87", async () => {
   const state = await openConfirmationDerivation();
-  await page.getByRole("menuitem", { name: "Create a new offer", exact: true }).click();
+  await page.getByRole("menuitem", { name: "x84 New offer", exact: true }).click();
   const form = page.getByRole("dialog", { name: "Create a new offer", exact: true });
   await form.getByRole("textbox", { name: /^Title/ }).fill("Follow-up offer");
   await form.getByRole("combobox", { name: /^Customer/ }).fill("Fixture");
@@ -6916,7 +6943,7 @@ test("ribbon adopts a project X87 before drafting its invoice", async () => {
   await page.getByRole("button", { name: fileName, exact: true }).click();
   const editor = page.getByRole("dialog", { name: "Auftragsbestätigung", exact: true });
   await editor.getByRole("button", { name: "Ableiten", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Rechnung erstellen", exact: true }).click();
+  await page.getByRole("menuitem", { name: "x89 Rechnung", exact: true }).click();
   const adoption = page.getByRole("dialog", { name: "Vertragsgrundlage übernehmen", exact: true });
   await adoption.getByText(fileName, { exact: true }).waitFor();
   await adoption.getByRole("button", { name: /übernehmen/i }).click();
@@ -7047,7 +7074,7 @@ for (const type of ["procurement", "calculation"]) {
       await page.getByText(/Materials\.x94/).first().waitFor();
       await page.getByRole("tab", { name: "Home", exact: true }).click();
       await page.getByRole("button", { name: "Derive", exact: true }).click();
-      await page.getByRole("menuitem", { name: "Create purchase order", exact: true }).click();
+      await page.getByRole("menuitem", { name: "x96 Purchase order", exact: true }).click();
       await page.getByText(/Beauftragung\.x96/).first().waitFor();
       const order = [...state.documents.values()].find((d) => d.purpose === "purchase_order");
       assert.equal(order.sourceDocumentId, "supplier-quote");

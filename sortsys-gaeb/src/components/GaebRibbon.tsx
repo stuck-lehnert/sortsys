@@ -27,7 +27,6 @@ export function GaebRibbon(props: {
   locale: GaebLocale;
   collapsed: boolean;
   onCollapsedChange: (collapsed: boolean) => void;
-  file: ReactNode;
   output: ReactNode;
   outputFirst?: boolean;
   workflow?: GaebWorkflowTools;
@@ -46,7 +45,7 @@ export function GaebRibbon(props: {
   attachments?: ReactNode;
   navigation: ReactNode;
   fields: ReactNode;
-  review: ReactNode;
+  schemaStatus: ReactNode;
   quick: ReactNode;
   presence: ReactNode;
 }) {
@@ -91,6 +90,7 @@ export function GaebRibbon(props: {
               </Tab>
             ))}
           </TabList>
+          {props.schemaStatus}
           <div className="gaeb-ribbon-quick">
             {props.presence}
             <div
@@ -117,7 +117,6 @@ export function GaebRibbon(props: {
           <TabPanel id="file" className="gaeb-ribbon-panel">
             <Group label={t("Dokument", "Document")}>
               {props.output}
-              {props.file}
             </Group>
             {props.attachments && (
               <Group label={t("Anlagen", "Attachments")}>
@@ -164,7 +163,7 @@ export function GaebRibbon(props: {
                 )}
               </>
             )}
-            <Group label={t("Ansicht", "View")}>{props.navigation}{props.review}</Group>
+            <Group label={t("Ansicht", "View")}>{props.navigation}</Group>
             {!props.outputFirst && <Group label={t("Ausgabe", "Output")}>{props.output}</Group>}
             {props.planned && (
               <Group label={t("Weitere Werkzeuge", "More tools")}>{props.planned}</Group>

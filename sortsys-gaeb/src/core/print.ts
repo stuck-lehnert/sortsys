@@ -168,7 +168,7 @@ export function buildGaebTypst(
   };
   const priced = phaseHasPrices(doc.phase);
   const columns = priced
-    ? ["10mm", "1fr", "18mm", "11mm", "25mm", "29mm"]
+    ? ["10mm", "1fr", "18mm", "11mm", "auto", "auto"]
     : ["10mm", "1fr", "24mm", "16mm"];
   const headings = [
     t("Pos.", "Item"),

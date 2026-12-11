@@ -142,6 +142,7 @@ test(
     const bytes = Buffer.from(result.pdf, "base64");
     assert.equal(bytes.subarray(0, 5).toString(), "%PDF-");
     assert.ok(bytes.length > 1000);
+    assert.match(result.source, /columns:\(10mm,1fr,18mm,11mm,auto,auto\)/);
     const output =
       process.env.SORTSYS_UI_SCREENSHOTS ?? "/tmp/sortsys-typst-native";
     await mkdir(output, { recursive: true });
@@ -522,6 +523,9 @@ test("ribbon tabs group real commands, retain text selection and support keyboar
     .getByRole("button", { name: "Menüband einklappen", exact: true })
     .click();
   assert.equal(await page.getByRole("tabpanel").count(), 0);
+  const validStatus = page.getByRole("status").filter({ hasText: /^GAEB gültig$/ });
+  await validStatus.waitFor();
+  assert.equal(await validStatus.evaluate((element) => element.tabIndex), -1);
   await page.getByRole("group", { name: "Schnellzugriff", exact: true })
     .getByRole("button", { name: "Rückgängig", exact: true }).waitFor();
   assert.equal(
@@ -535,11 +539,9 @@ test("ribbon tabs group real commands, retain text selection and support keyboar
     .getByRole("button", { name: "Drucken", exact: true }).waitFor();
   await page.getByRole("tab", { name: "Datei", exact: true }).press("ArrowRight");
   const home = page.getByRole("tabpanel", { name: "Start", exact: true });
-  await home.getByRole("button", { name: "Dokument prüfen", exact: true }).click();
-  const validation = page.getByRole("dialog", { name: "Prüfmeldungen", exact: true });
-  await validation.getByText("Die Datei entspricht dem GAEB-Schema.").waitFor();
-  await validation.getByRole("button", { name: "Schließen", exact: true }).click();
   await home.waitFor();
+  await validStatus.waitFor();
+  assert.equal(await home.getByRole("button", { name: "Dokument prüfen", exact: true }).count(), 0);
   if (process.env.SORTSYS_UI_SCREENSHOTS)
     await page.screenshot({
       path: join(
@@ -547,6 +549,9 @@ test("ribbon tabs group real commands, retain text selection and support keyboar
         "office-ribbon-desktop.png",
       ),
     });
+  await page.route("**/gaebValidation.worker-*.js", (route) => route.abort());
+  await page.reload();
+  await page.getByRole("status").filter({ hasText: /^GAEB-Prüfung nicht verfügbar$/ }).waitFor();
   await page.close();
 });
 
@@ -1132,6 +1137,7 @@ test("unit drafts normalize aliases and save invalid units with inline feedback"
   }
   await input.fill("unbekannte Einheit");
   await page.locator('[data-save-state="saved"][data-schema-state="invalid"]').waitFor();
+  await page.getByRole("status").filter({ hasText: /^GAEB ungültig$/ }).waitFor();
   await page.getByRole("tooltip").getByText(/Die Einheit darf höchstens vier Zeichen enthalten/).waitFor();
   assert.equal(await field.getAttribute("aria-invalid"), "true");
   assert.equal(await page.getByRole("alert").getByText(/Die Einheit darf/).count(), 0);
@@ -1155,9 +1161,7 @@ test("unit drafts normalize aliases and save invalid units with inline feedback"
   assert.match(xml, /<QU>psch<\/QU>/);
   assert.doesNotMatch(xml, /unbekannte Einheit|pauschal/);
   await page.getByRole("tab", { name: "Start", exact: true }).click();
-  await page
-    .locator('xpath=descendant-or-self::*[@data-schema-state="valid"]')
-    .waitFor();
+  await page.getByRole("status").filter({ hasText: /^GAEB gültig$/ }).waitFor();
   await page.close();
 });
 

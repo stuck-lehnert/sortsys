@@ -25,14 +25,16 @@ export function MyDropdown({
   menuClassName,
   size = "md",
   kind = "ghost",
+  ribbon = false,
 }: {
-  icon?: React.ComponentType;
+  icon?: React.ComponentType<{ size?: number; "aria-hidden"?: boolean }>;
   label?: ReactNode;
   ariaLabel?: string;
   items: MenuItemProps[];
   menuClassName?: string;
   size?: "sm" | "md";
   kind?: "primary" | "secondary" | "ghost";
+  ribbon?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const actions = items
@@ -52,11 +54,17 @@ export function MyDropdown({
       <Button
         type="button"
         kind={kind}
-        size={size}
-        renderIcon={Icon}
+        size={ribbon ? "sm" : size}
+        renderIcon={ribbon ? undefined : Icon}
+        className={ribbon ? "gaeb-icon-button gaeb-ribbon-tool" : undefined}
         aria-label={accessibleLabel}
       >
-        {label}
+        {ribbon ? (
+          <>
+            <Icon size={20} aria-hidden />
+            <span>{label}</span>
+          </>
+        ) : label}
       </Button>
       <Dropdown.Popover placement="bottom end">
         <Dropdown.Menu aria-label={accessibleLabel} className={menuClassName}>

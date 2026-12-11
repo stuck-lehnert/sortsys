@@ -66,7 +66,7 @@ function plannedForPhase(phase: GaebPhase) {
 export function GaebPlannedActions({ phase }: { phase: GaebPhase }) {
   return (
     <MyDropdown
-      size="sm"
+      ribbon
       icon={Time}
       label={uiText("Geplant", "Planned")}
       ariaLabel={uiText("Geplante Aktionen", "Planned actions")}

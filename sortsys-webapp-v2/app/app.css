@@ -2079,6 +2079,21 @@ body.ss-theme-dark {
 .commercial-editor-modal .ss-modal-header > button:focus-visible {
   outline-color: #fff;
 }
+.commercial-scope-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 4px 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--ss-warning) 45%, var(--ss-border));
+  background: color-mix(in srgb, var(--ss-warning) 10%, var(--ss-bg));
+  color: var(--ss-text-primary);
+  font-size: 12px;
+  line-height: 16px;
+}
+.commercial-scope-notice > svg {
+  flex: none;
+  color: var(--ss-warning);
+}
 
 .project-files-office-editor-shell {
   block-size: 100%;

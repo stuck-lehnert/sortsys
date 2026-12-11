@@ -60,9 +60,9 @@
   flex: none;
 }
 .gaeb-ribbon-top {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
   padding: 0 10px;
   min-height: 34px;
@@ -102,7 +102,22 @@
   outline-offset: -3px;
 }
 .gaeb-ribbon-quick {
-  flex: none;
+  justify-content: flex-end;
+}
+.gaeb-schema-status {
+  justify-self: start;
+  padding: 2px 6px;
+  border: 1px solid rgb(255 255 255 / 45%);
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.gaeb-editor[data-schema-state="valid"] .gaeb-schema-status {
+  background-color: #155338;
+}
+.gaeb-editor[data-schema-state="invalid"] .gaeb-schema-status {
+  background-color: #9b2031;
 }
 .gaeb-ribbon-quick .gaeb-icon-button {
   --button-fg: #fff;
@@ -196,6 +211,11 @@
   -webkit-line-clamp: 2;
   line-clamp: 2;
   overflow: hidden;
+}
+.gaeb-derivation-extension {
+  font-family: var(--ss-font-mono, monospace);
+  color: var(--ss-text-secondary, var(--muted, #5c5c66));
+  margin-inline-end: 4px;
 }
 .gaeb-ribbon-note {
   max-width: 320px;
@@ -738,14 +758,13 @@
 }
 @media (max-width: 640px) {
   .gaeb-ribbon-top {
-    flex-wrap: wrap;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: minmax(31px, auto) auto;
     gap: 0 6px;
   }
   .gaeb-ribbon-tabs {
-    max-width: 100%;
-  }
-  .gaeb-ribbon-quick {
-    margin-inline-start: auto;
+    grid-column: 1 / -1;
+    grid-row: 2;
   }
   .gaeb-ribbon-tab {
     padding-inline: 8px;

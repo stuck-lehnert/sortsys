@@ -8,11 +8,11 @@ import { GaebPlannedActions } from "./GaebPlannedActions";
 import { Icons } from "~/lib/icons";
 import {
   CommercialDerivationDialog,
-  derivationLabel,
   type Derivation,
   type DerivationKind,
   type InCaseDerivationKind,
 } from "./CommercialDerivationDialog";
+import { projectDerivationTargets } from "./CommercialProjectForm";
 import {
   useCallback,
   useEffect,
@@ -63,6 +63,19 @@ export type GaebWorkspaceHandle = {
   save: () => Promise<boolean>;
   requestClose: () => Promise<void>;
 };
+const derivationMenuEntries = {
+  offer: ["84", "Neues Angebot", "New offer"],
+  inquiry: [projectDerivationTargets.inquiry.phase, "Leistungsverzeichnis", "Bill of quantities"],
+  confirmation: ["87", "Auftragsbestätigung", "Order confirmation"],
+  alternative: ["85", "Nebenangebot", "Alternative offer"],
+  purchaseOrder: ["96", "Bestellung", "Purchase order"],
+  invoice: ["89", "Rechnung", "Invoice"],
+  measurement: [projectDerivationTargets.measurement.phase, "Aufmaß", "Measurement"],
+  procurement: [projectDerivationTargets.procurement.phase, "Preisanfrage", "Price inquiry"],
+  subcontract: [projectDerivationTargets.subcontract.phase, "Weitervergabe", "Subcontract package"],
+  calculation: [projectDerivationTargets.calculation.phase, "Kalkulation", "Calculation"],
+} satisfies Record<DerivationKind, [GaebPhase, string, string]>;
+
 type Props = (
   | { projectId: string; fileId: string; caseId?: never; documentId?: never }
   | { caseId: string; documentId: string; projectId?: never; fileId?: never }
@@ -500,14 +513,21 @@ export default function GaebFileModal({
       plannedActions={phase && permissions.canDo("manage:projects") ? <GaebPlannedActions phase={phase} /> : undefined}
       derivationActions={derivationKinds.length ? (
         <MyDropdown
-          size="sm"
+          ribbon
           icon={Icons.DocumentAdd}
           label={uiText("Ableiten", "Derive")}
-          items={derivationKinds.map((kind) => ({
-            label: derivationLabel(kind),
-            disabled: deriving || (kind === "confirmation" && confirmationBlocked),
-            onClick: () => void startDerivation(kind),
-          }))}
+          items={derivationKinds.map((kind) => {
+            const [phase, de, en] = derivationMenuEntries[kind];
+            const label = uiText(de, en);
+            const extension = `x${phase}`;
+            return {
+              label,
+              "aria-label": `${extension} ${label}`,
+              leading: <code className="gaeb-derivation-extension" aria-hidden>{extension}</code>,
+              disabled: deriving || (kind === "confirmation" && confirmationBlocked),
+              onClick: () => void startDerivation(kind),
+            };
+          })}
         />
       ) : undefined}
       workflowNotice={

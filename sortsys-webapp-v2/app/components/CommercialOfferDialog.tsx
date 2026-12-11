@@ -20,6 +20,7 @@ import Edit from "@carbon/icons-react/es/Edit";
 import Checkmark from "@carbon/icons-react/es/Checkmark";
 import Close from "@carbon/icons-react/es/Close";
 import TrashCan from "@carbon/icons-react/es/TrashCan";
+import WarningAlt from "@carbon/icons-react/es/WarningAlt";
 import { useCommercialDialogFrame } from "./CommercialDialogFrame";
 import { MyCallout } from "./MyCallout";
 import { MyTable } from "./MyTable";
@@ -125,15 +126,16 @@ export function CommercialOfferDialog({
         </MyCallout>
       )}
       {sourceStale && (
-        <MyCallout
-          kind="warning"
-          title={uiText("Leistungsumfang geändert", "Scope changed")}
-        >
-          {uiText(
-            "Übernimm die Änderungen mit „Kalkulation aktualisieren“. Bestehende Preise bleiben erhalten.",
-            "Apply the changes with ‘Update pricing’. Existing prices are retained.",
-          )}
-        </MyCallout>
+        <div className="commercial-scope-notice" role="status">
+          <WarningAlt size={16} aria-hidden />
+          <span>
+            <strong>{uiText("Leistungsumfang geändert.", "Scope changed.")}</strong>{" "}
+            {uiText(
+              "Mit „Kalkulation aktualisieren“ übernehmen. Bestehende Preise bleiben erhalten.",
+              "Apply the changes with ‘Update pricing’. Existing prices are retained.",
+            )}
+          </span>
+        </div>
       )}
     </>
   );
