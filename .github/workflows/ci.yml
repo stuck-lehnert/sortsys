@@ -49,7 +49,7 @@ jobs:
         with:
           node-version-file: .node-version
       - uses: dtolnay/rust-toolchain@stable
-        if: matrix.suite == 'dwg'
+        if: matrix.suite == 'dwg' || matrix.suite == 'webapp'
         with:
           toolchain: 1.100.0
           components: clippy,rustfmt

@@ -100,6 +100,22 @@ gaeb() {
 }
 
 webapp() {
+  echo "Preparing local packages used by the webapp"
+  (
+    cd sortsys-api-v2/client
+    bun install --frozen-lockfile
+    bun run build
+  )
+  (
+    cd sortsys-gaeb
+    bun install --frozen-lockfile
+  )
+  (
+    cd sortsys-dwgviewer
+    npm ci
+    npm run build:wasm:rust
+  )
+
   echo "Checking the shared component implementation"
   (
     cd sortsys-react-components
