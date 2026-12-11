@@ -93,9 +93,9 @@ test("both lock graphs contain only the patched security dependencies", () => {
   }
 });
 
-// GHSA-cg2g-xh64-v4q7, GHSA-mrv2-3pqr-j5jr, GHSA-c6gr-qvv4-5v3f.
+// GHSA-qm7q-q8h9-jg8q, GHSA-hrxw-jjj6-2g2j.
 test("DOMPurify stays patched in the override, both lock graphs and installed runtime", () => {
-  const patchedVersion = "3.4.17";
+  const patchedVersion = "3.5.1";
   const manifest = JSON.parse(
     readFileSync(new URL("../package.json", import.meta.url), "utf8"),
   );

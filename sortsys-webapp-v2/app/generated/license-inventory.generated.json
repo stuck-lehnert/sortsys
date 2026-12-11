@@ -60,21 +60,21 @@
       {
         "ecosystem": "Rust",
         "name": "android_system_properties",
-        "version": "0.1.6",
+        "version": "0.1.7",
         "license": "MIT OR Apache-2.0",
         "source": "https://github.com/nical/android_system_properties"
       },
       {
         "ecosystem": "Rust",
         "name": "arc-swap",
-        "version": "1.9.3",
+        "version": "1.9.5",
         "license": "MIT OR Apache-2.0",
         "source": "https://github.com/vorner/arc-swap"
       },
       {
         "ecosystem": "Rust",
         "name": "async-compression",
-        "version": "0.4.52",
+        "version": "0.4.54",
         "license": "MIT OR Apache-2.0",
         "source": "https://github.com/Nullus157/async-compression"
       },
@@ -200,35 +200,35 @@
       {
         "ecosystem": "Rust",
         "name": "brotli",
-        "version": "9.1.1",
+        "version": "9.1.5",
         "license": "BSD-3-Clause AND MIT",
         "source": "https://github.com/dropbox/rust-brotli"
       },
       {
         "ecosystem": "Rust",
         "name": "brotli-decompressor",
-        "version": "6.2.0",
+        "version": "6.4.2",
         "license": "BSD-3-Clause/MIT",
         "source": "https://github.com/dropbox/rust-brotli-decompressor"
       },
       {
         "ecosystem": "Rust",
         "name": "bumpalo",
-        "version": "3.20.3",
+        "version": "3.20.4",
         "license": "MIT OR Apache-2.0",
         "source": "https://github.com/fitzgen/bumpalo"
       },
       {
         "ecosystem": "Rust",
         "name": "byteorder",
-        "version": "1.5.0",
+        "version": "1.5.1",
         "license": "Unlicense OR MIT",
         "source": "https://github.com/BurntSushi/byteorder"
       },
       {
         "ecosystem": "Rust",
         "name": "bytes",
-        "version": "1.12.1",
+        "version": "1.12.2",
         "license": "MIT",
         "source": "https://github.com/tokio-rs/bytes"
       },
@@ -298,7 +298,7 @@
       {
         "ecosystem": "Rust",
         "name": "compression-codecs",
-        "version": "0.4.47",
+        "version": "0.4.49",
         "license": "MIT OR Apache-2.0",
         "source": "https://github.com/Nullus157/async-compression"
       },
@@ -312,7 +312,7 @@
       {
         "ecosystem": "Rust",
         "name": "const-oid",
-        "version": "0.10.2",
+        "version": "0.10.3",
         "license": "Apache-2.0 OR MIT",
         "source": "https://github.com/RustCrypto/formats"
       },
@@ -368,7 +368,7 @@
       {
         "ecosystem": "Rust",
         "name": "crc32fast",
-        "version": "1.5.4",
+        "version": "1.5.6",
         "license": "MIT OR Apache-2.0",
         "source": "https://github.com/srijs/rust-crc32fast"
       },
@@ -396,7 +396,7 @@
       {
         "ecosystem": "Rust",
         "name": "crypto-bigint",
-        "version": "0.7.10",
+        "version": "0.7.12",
         "license": "Apache-2.0 OR MIT",
         "source": "https://github.com/RustCrypto/crypto-bigint"
       },
@@ -508,8 +508,8 @@
       {
         "ecosystem": "Rust",
         "name": "email_address",
-        "version": "0.2.9",
-        "license": "MIT",
+        "version": "0.2.10",
+        "license": "MIT OR Apache-2.0",
         "source": "https://github.com/johnstonskj/rust-email_address.git"
       },
       {
@@ -522,7 +522,7 @@
       {
         "ecosystem": "Rust",
         "name": "errno",
-        "version": "0.3.14",
+        "version": "0.3.15",
         "license": "MIT OR Apache-2.0",
         "source": "https://github.com/lambda-fairy/rust-errno"
       },
@@ -564,7 +564,7 @@
       {
         "ecosystem": "Rust",
         "name": "flate2",
-        "version": "1.1.10",
+        "version": "1.1.11",
         "license": "MIT OR Apache-2.0",
         "source": "https://github.com/rust-lang/flate2-rs"
       },
@@ -585,7 +585,7 @@
       {
         "ecosystem": "Rust",
         "name": "form_urlencoded",
-        "version": "1.2.2",
+        "version": "1.2.3",
         "license": "MIT OR Apache-2.0",
         "source": "https://github.com/servo/rust-url"
       },
@@ -718,7 +718,7 @@
       {
         "ecosystem": "Rust",
         "name": "hashbrown",
-        "version": "0.17.1",
+        "version": "0.17.2",
         "license": "MIT OR Apache-2.0",
         "source": "https://github.com/rust-lang/hashbrown"
       },
@@ -774,7 +774,7 @@
       {
         "ecosystem": "Rust",
         "name": "http",
-        "version": "1.5.0",
+        "version": "1.6.0",
         "license": "MIT OR Apache-2.0",
         "source": "https://github.com/hyperium/http"
       },
@@ -816,7 +816,7 @@
       {
         "ecosystem": "Rust",
         "name": "hyper",
-        "version": "1.12.0",
+        "version": "1.13.1",
         "license": "MIT",
         "source": "https://github.com/hyperium/hyper"
       },
@@ -921,21 +921,21 @@
       {
         "ecosystem": "Rust",
         "name": "inout",
-        "version": "0.2.5",
+        "version": "0.2.6",
         "license": "MIT OR Apache-2.0",
         "source": "https://github.com/RustCrypto/utils"
       },
       {
         "ecosystem": "Rust",
         "name": "ipnet",
-        "version": "2.12.2",
+        "version": "2.12.3",
         "license": "MIT OR Apache-2.0",
         "source": "https://github.com/krisprice/ipnet"
       },
       {
         "ecosystem": "Rust",
         "name": "itoa",
-        "version": "1.0.18",
+        "version": "1.0.19",
         "license": "MIT OR Apache-2.0",
         "source": "https://github.com/dtolnay/itoa"
       },
@@ -1040,14 +1040,14 @@
       {
         "ecosystem": "Rust",
         "name": "memchr",
-        "version": "2.8.3",
+        "version": "2.8.4",
         "license": "Unlicense OR MIT",
         "source": "https://github.com/BurntSushi/memchr"
       },
       {
         "ecosystem": "Rust",
         "name": "mime",
-        "version": "0.3.17",
+        "version": "0.3.18",
         "license": "MIT OR Apache-2.0",
         "source": "https://github.com/hyperium/mime"
       },
@@ -1061,7 +1061,7 @@
       {
         "ecosystem": "Rust",
         "name": "mio",
-        "version": "1.2.4",
+        "version": "1.2.5",
         "license": "MIT",
         "source": "https://github.com/tokio-rs/mio"
       },
@@ -1173,7 +1173,7 @@
       {
         "ecosystem": "Rust",
         "name": "pin-project-lite",
-        "version": "0.2.17",
+        "version": "0.2.19",
         "license": "Apache-2.0 OR MIT",
         "source": "https://github.com/taiki-e/pin-project-lite"
       },
@@ -1292,7 +1292,7 @@
       {
         "ecosystem": "Rust",
         "name": "rand",
-        "version": "0.10.3",
+        "version": "0.10.4",
         "license": "MIT OR Apache-2.0",
         "source": "https://github.com/rust-random/rand"
       },
@@ -1348,7 +1348,7 @@
       {
         "ecosystem": "Rust",
         "name": "rand_pcg",
-        "version": "0.10.2",
+        "version": "0.10.3",
         "license": "MIT OR Apache-2.0",
         "source": "https://github.com/rust-random/rngs"
       },
@@ -1369,21 +1369,21 @@
       {
         "ecosystem": "Rust",
         "name": "regex",
-        "version": "1.13.1",
+        "version": "1.13.2",
         "license": "MIT OR Apache-2.0",
         "source": "https://github.com/rust-lang/regex"
       },
       {
         "ecosystem": "Rust",
         "name": "regex-automata",
-        "version": "0.4.18",
+        "version": "0.4.19",
         "license": "MIT OR Apache-2.0",
         "source": "https://github.com/rust-lang/regex"
       },
       {
         "ecosystem": "Rust",
         "name": "regex-syntax",
-        "version": "0.8.11",
+        "version": "0.8.12",
         "license": "MIT OR Apache-2.0",
         "source": "https://github.com/rust-lang/regex"
       },
@@ -1425,28 +1425,28 @@
       {
         "ecosystem": "Rust",
         "name": "rustc-hash",
-        "version": "2.1.3",
+        "version": "2.1.4",
         "license": "Apache-2.0 OR MIT",
         "source": "https://github.com/rust-lang/rustc-hash"
       },
       {
         "ecosystem": "Rust",
         "name": "rustls",
-        "version": "0.23.46",
+        "version": "0.23.48",
         "license": "Apache-2.0 OR ISC OR MIT",
         "source": "https://github.com/rustls/rustls"
       },
       {
         "ecosystem": "Rust",
         "name": "rustls-pki-types",
-        "version": "1.15.1",
+        "version": "1.16.0",
         "license": "MIT OR Apache-2.0",
         "source": "https://github.com/rustls/pki-types"
       },
       {
         "ecosystem": "Rust",
         "name": "rustls-webpki",
-        "version": "0.103.16",
+        "version": "0.103.17",
         "license": "ISC",
         "source": "https://github.com/rustls/webpki"
       },
@@ -1502,7 +1502,7 @@
       {
         "ecosystem": "Rust",
         "name": "serde_json",
-        "version": "1.0.154",
+        "version": "1.0.157",
         "license": "MIT OR Apache-2.0",
         "source": "https://github.com/serde-rs/json"
       },
@@ -1544,7 +1544,7 @@
       {
         "ecosystem": "Rust",
         "name": "sha2",
-        "version": "0.11.1",
+        "version": "0.11.3",
         "license": "MIT OR Apache-2.0",
         "source": "https://github.com/RustCrypto/hashes"
       },
@@ -1558,7 +1558,7 @@
       {
         "ecosystem": "Rust",
         "name": "signal-hook-registry",
-        "version": "1.4.8",
+        "version": "1.4.9",
         "license": "MIT OR Apache-2.0",
         "source": "https://github.com/vorner/signal-hook"
       },
@@ -1607,9 +1607,9 @@
       {
         "ecosystem": "Rust",
         "name": "smallvec",
-        "version": "1.16.4",
+        "version": "1.16.6",
         "license": "MIT OR Apache-2.0",
-        "source": "https://github.com/servo/rust-smallvec"
+        "source": "https://github.com/smallvec/smallvec"
       },
       {
         "ecosystem": "Rust",
@@ -1719,14 +1719,14 @@
       {
         "ecosystem": "Rust",
         "name": "syn",
-        "version": "3.0.9",
+        "version": "3.0.10",
         "license": "MIT OR Apache-2.0",
         "source": "https://github.com/dtolnay/syn"
       },
       {
         "ecosystem": "Rust",
         "name": "sync_wrapper",
-        "version": "1.0.2",
+        "version": "1.0.3",
         "license": "Apache-2.0",
         "source": "https://github.com/Actyx/sync_wrapper"
       },
@@ -1978,7 +1978,7 @@
       {
         "ecosystem": "Rust",
         "name": "url",
-        "version": "2.5.8",
+        "version": "2.5.9",
         "license": "MIT OR Apache-2.0",
         "source": "https://github.com/servo/rust-url"
       },
@@ -2097,7 +2097,7 @@
       {
         "ecosystem": "Rust",
         "name": "webpki-roots",
-        "version": "1.0.11",
+        "version": "1.0.12",
         "license": "CDLA-Permissive-2.0",
         "source": "https://github.com/rustls/webpki-roots"
       },
@@ -2335,21 +2335,21 @@
       {
         "ecosystem": "Rust",
         "name": "yrs",
-        "version": "0.28.1",
+        "version": "0.28.2",
         "license": "MIT",
         "source": "https://github.com/y-crdt/y-crdt/"
       },
       {
         "ecosystem": "Rust",
         "name": "zerocopy",
-        "version": "0.8.63",
+        "version": "0.8.66",
         "license": "BSD-2-Clause OR Apache-2.0 OR MIT",
         "source": "https://github.com/google/zerocopy"
       },
       {
         "ecosystem": "Rust",
         "name": "zerocopy-derive",
-        "version": "0.8.63",
+        "version": "0.8.66",
         "license": "BSD-2-Clause OR Apache-2.0 OR MIT",
         "source": "https://github.com/google/zerocopy"
       },
@@ -2370,7 +2370,7 @@
       {
         "ecosystem": "Rust",
         "name": "zeroize",
-        "version": "1.9.1",
+        "version": "1.9.2",
         "license": "Apache-2.0 OR MIT",
         "source": "https://github.com/RustCrypto/utils"
       },
@@ -2405,7 +2405,7 @@
       {
         "ecosystem": "Rust",
         "name": "zlib-rs",
-        "version": "0.6.8",
+        "version": "0.6.9",
         "license": "Zlib",
         "source": "https://github.com/trifectatechfoundation/zlib-rs"
       },
@@ -2426,15 +2426,15 @@
       {
         "ecosystem": "Rust",
         "name": "zstd-safe",
-        "version": "8.2.0",
+        "version": "8.4.0",
         "license": "BSD-3-Clause",
         "source": "https://github.com/gyscos/zstd-rs"
       },
       {
         "ecosystem": "Rust",
         "name": "zstd-sys",
-        "version": "2.1.2+zstd.1.5.7",
-        "license": "BSD-3-Clause",
+        "version": "2.2.0+zstd.1.6.0",
+        "license": "BSD-3-Clause AND BSD-2-Clause",
         "source": "https://github.com/gyscos/zstd-rs"
       }
     ],
@@ -2456,23 +2456,23 @@
       {
         "ecosystem": "Go",
         "name": "golang.org/x/image",
-        "version": "v0.47.0",
+        "version": "v0.48.0",
         "license": "BSD-3-Clause",
-        "source": "https://pkg.go.dev/golang.org/x/image@v0.47.0"
+        "source": "https://pkg.go.dev/golang.org/x/image@v0.48.0"
       },
       {
         "ecosystem": "Go",
         "name": "golang.org/x/sys",
-        "version": "v0.49.0",
+        "version": "v0.50.0",
         "license": "BSD-3-Clause",
-        "source": "https://pkg.go.dev/golang.org/x/sys@v0.49.0"
+        "source": "https://pkg.go.dev/golang.org/x/sys@v0.50.0"
       },
       {
         "ecosystem": "Go",
         "name": "golang.org/x/text",
-        "version": "v0.43.0",
+        "version": "v0.44.0",
         "license": "BSD-3-Clause",
-        "source": "https://pkg.go.dev/golang.org/x/text@v0.43.0"
+        "source": "https://pkg.go.dev/golang.org/x/text@v0.44.0"
       }
     ]
   },
@@ -2516,30 +2516,16 @@
       {
         "ecosystem": "npm",
         "name": "@carbon/icon-helpers",
-        "version": "10.84.0",
+        "version": "10.86.0",
         "license": "Apache-2.0",
-        "source": "https://www.npmjs.com/package/%40carbon%2Ficon-helpers/v/10.84.0"
-      },
-      {
-        "ecosystem": "npm",
-        "name": "@carbon/icon-helpers",
-        "version": "10.85.0",
-        "license": "Apache-2.0",
-        "source": "https://www.npmjs.com/package/%40carbon%2Ficon-helpers/v/10.85.0"
+        "source": "https://www.npmjs.com/package/%40carbon%2Ficon-helpers/v/10.86.0"
       },
       {
         "ecosystem": "npm",
         "name": "@carbon/icons-react",
-        "version": "11.91.0",
+        "version": "11.93.0",
         "license": "Apache-2.0",
-        "source": "https://www.npmjs.com/package/%40carbon%2Ficons-react/v/11.91.0"
-      },
-      {
-        "ecosystem": "npm",
-        "name": "@carbon/icons-react",
-        "version": "11.92.0",
-        "license": "Apache-2.0",
-        "source": "https://www.npmjs.com/package/%40carbon%2Ficons-react/v/11.92.0"
+        "source": "https://www.npmjs.com/package/%40carbon%2Ficons-react/v/11.93.0"
       },
       {
         "ecosystem": "npm",
@@ -2572,16 +2558,16 @@
       {
         "ecosystem": "npm",
         "name": "@heroui/react",
-        "version": "3.2.7",
+        "version": "3.2.8",
         "license": "Apache-2.0",
-        "source": "https://www.npmjs.com/package/%40heroui%2Freact/v/3.2.7"
+        "source": "https://www.npmjs.com/package/%40heroui%2Freact/v/3.2.8"
       },
       {
         "ecosystem": "npm",
         "name": "@heroui/styles",
-        "version": "3.2.7",
+        "version": "3.2.8",
         "license": "Apache-2.0",
-        "source": "https://www.npmjs.com/package/%40heroui%2Fstyles/v/3.2.7"
+        "source": "https://www.npmjs.com/package/%40heroui%2Fstyles/v/3.2.8"
       },
       {
         "ecosystem": "npm",
@@ -2600,6 +2586,13 @@
       {
         "ecosystem": "npm",
         "name": "@internationalized/number",
+        "version": "3.6.10",
+        "license": "Apache-2.0",
+        "source": "https://www.npmjs.com/package/%40internationalized%2Fnumber/v/3.6.10"
+      },
+      {
+        "ecosystem": "npm",
+        "name": "@internationalized/number",
         "version": "3.6.9",
         "license": "Apache-2.0",
         "source": "https://www.npmjs.com/package/%40internationalized%2Fnumber/v/3.6.9"
@@ -2614,9 +2607,9 @@
       {
         "ecosystem": "npm",
         "name": "@isaacs/nonrecursive-glob-match",
-        "version": "1.0.3",
+        "version": "1.1.0",
         "license": "BlueOak-1.0.0",
-        "source": "https://www.npmjs.com/package/%40isaacs%2Fnonrecursive-glob-match/v/1.0.3"
+        "source": "https://www.npmjs.com/package/%40isaacs%2Fnonrecursive-glob-match/v/1.1.0"
       },
       {
         "ecosystem": "npm",
@@ -2817,23 +2810,23 @@
       {
         "ecosystem": "npm",
         "name": "@react-router/express",
-        "version": "8.5.1",
+        "version": "8.5.2",
         "license": "MIT",
-        "source": "https://www.npmjs.com/package/%40react-router%2Fexpress/v/8.5.1"
+        "source": "https://www.npmjs.com/package/%40react-router%2Fexpress/v/8.5.2"
       },
       {
         "ecosystem": "npm",
         "name": "@react-router/node",
-        "version": "8.5.1",
+        "version": "8.5.2",
         "license": "MIT",
-        "source": "https://www.npmjs.com/package/%40react-router%2Fnode/v/8.5.1"
+        "source": "https://www.npmjs.com/package/%40react-router%2Fnode/v/8.5.2"
       },
       {
         "ecosystem": "npm",
         "name": "@react-router/serve",
-        "version": "8.5.1",
+        "version": "8.5.2",
         "license": "MIT",
-        "source": "https://www.npmjs.com/package/%40react-router%2Fserve/v/8.5.1"
+        "source": "https://www.npmjs.com/package/%40react-router%2Fserve/v/8.5.2"
       },
       {
         "ecosystem": "npm",
@@ -2876,6 +2869,13 @@
         "version": "3.37.0",
         "license": "Apache-2.0",
         "source": "https://www.npmjs.com/package/%40react-types%2Fshared/v/3.37.0"
+      },
+      {
+        "ecosystem": "npm",
+        "name": "@react-types/shared",
+        "version": "3.37.1",
+        "license": "Apache-2.0",
+        "source": "https://www.npmjs.com/package/%40react-types%2Fshared/v/3.37.1"
       },
       {
         "ecosystem": "npm",
@@ -3055,9 +3055,9 @@
       {
         "ecosystem": "npm",
         "name": "@types/react",
-        "version": "19.3.0",
+        "version": "19.3.3",
         "license": "MIT",
-        "source": "https://www.npmjs.com/package/%40types%2Freact/v/19.3.0"
+        "source": "https://www.npmjs.com/package/%40types%2Freact/v/19.3.3"
       },
       {
         "ecosystem": "npm",
@@ -3100,6 +3100,13 @@
         "version": "1.4.0",
         "license": "ISC",
         "source": "https://www.npmjs.com/package/%40ungap%2Fstructured-clone/v/1.4.0"
+      },
+      {
+        "ecosystem": "npm",
+        "name": "@vscode/diff",
+        "version": "0.0.2-145",
+        "license": "MIT",
+        "source": "https://www.npmjs.com/package/%40vscode%2Fdiff/v/0.0.2-145"
       },
       {
         "ecosystem": "npm",
@@ -3384,79 +3391,79 @@
       {
         "ecosystem": "npm",
         "name": "d3-array",
-        "version": "3.2.4",
+        "version": "3.2.5",
         "license": "ISC",
-        "source": "https://www.npmjs.com/package/d3-array/v/3.2.4"
+        "source": "https://www.npmjs.com/package/d3-array/v/3.2.5"
       },
       {
         "ecosystem": "npm",
         "name": "d3-color",
-        "version": "3.1.0",
+        "version": "3.1.1",
         "license": "ISC",
-        "source": "https://www.npmjs.com/package/d3-color/v/3.1.0"
+        "source": "https://www.npmjs.com/package/d3-color/v/3.1.1"
       },
       {
         "ecosystem": "npm",
         "name": "d3-ease",
-        "version": "3.0.1",
+        "version": "3.0.2",
         "license": "BSD-3-Clause",
-        "source": "https://www.npmjs.com/package/d3-ease/v/3.0.1"
+        "source": "https://www.npmjs.com/package/d3-ease/v/3.0.2"
       },
       {
         "ecosystem": "npm",
         "name": "d3-format",
-        "version": "3.1.2",
+        "version": "3.1.3",
         "license": "ISC",
-        "source": "https://www.npmjs.com/package/d3-format/v/3.1.2"
+        "source": "https://www.npmjs.com/package/d3-format/v/3.1.3"
       },
       {
         "ecosystem": "npm",
         "name": "d3-interpolate",
-        "version": "3.0.1",
+        "version": "3.0.2",
         "license": "ISC",
-        "source": "https://www.npmjs.com/package/d3-interpolate/v/3.0.1"
+        "source": "https://www.npmjs.com/package/d3-interpolate/v/3.0.2"
       },
       {
         "ecosystem": "npm",
         "name": "d3-path",
-        "version": "3.1.0",
+        "version": "3.1.1",
         "license": "ISC",
-        "source": "https://www.npmjs.com/package/d3-path/v/3.1.0"
+        "source": "https://www.npmjs.com/package/d3-path/v/3.1.1"
       },
       {
         "ecosystem": "npm",
         "name": "d3-scale",
-        "version": "4.0.2",
+        "version": "4.0.3",
         "license": "ISC",
-        "source": "https://www.npmjs.com/package/d3-scale/v/4.0.2"
+        "source": "https://www.npmjs.com/package/d3-scale/v/4.0.3"
       },
       {
         "ecosystem": "npm",
         "name": "d3-shape",
-        "version": "3.2.0",
+        "version": "3.2.1",
         "license": "ISC",
-        "source": "https://www.npmjs.com/package/d3-shape/v/3.2.0"
+        "source": "https://www.npmjs.com/package/d3-shape/v/3.2.1"
       },
       {
         "ecosystem": "npm",
         "name": "d3-time",
-        "version": "3.1.0",
+        "version": "3.1.1",
         "license": "ISC",
-        "source": "https://www.npmjs.com/package/d3-time/v/3.1.0"
+        "source": "https://www.npmjs.com/package/d3-time/v/3.1.1"
       },
       {
         "ecosystem": "npm",
         "name": "d3-time-format",
-        "version": "4.1.0",
+        "version": "4.1.1",
         "license": "ISC",
-        "source": "https://www.npmjs.com/package/d3-time-format/v/4.1.0"
+        "source": "https://www.npmjs.com/package/d3-time-format/v/4.1.1"
       },
       {
         "ecosystem": "npm",
         "name": "d3-timer",
-        "version": "3.0.1",
+        "version": "3.0.2",
         "license": "ISC",
-        "source": "https://www.npmjs.com/package/d3-timer/v/3.0.1"
+        "source": "https://www.npmjs.com/package/d3-timer/v/3.0.2"
       },
       {
         "ecosystem": "npm",
@@ -3538,9 +3545,9 @@
       {
         "ecosystem": "npm",
         "name": "dompurify",
-        "version": "3.4.17",
+        "version": "3.5.1",
         "license": "(MPL-2.0 OR Apache-2.0)",
-        "source": "https://www.npmjs.com/package/dompurify/v/3.4.17"
+        "source": "https://www.npmjs.com/package/dompurify/v/3.5.1"
       },
       {
         "ecosystem": "npm",
@@ -3734,9 +3741,9 @@
       {
         "ecosystem": "npm",
         "name": "glob",
-        "version": "14.0.3",
+        "version": "14.0.9",
         "license": "BlueOak-1.0.0",
-        "source": "https://www.npmjs.com/package/glob/v/14.0.3"
+        "source": "https://www.npmjs.com/package/glob/v/14.0.9"
       },
       {
         "ecosystem": "npm",
@@ -3923,9 +3930,9 @@
       {
         "ecosystem": "npm",
         "name": "isbot",
-        "version": "5.2.2",
+        "version": "5.2.5",
         "license": "Unlicense",
-        "source": "https://www.npmjs.com/package/isbot/v/5.2.2"
+        "source": "https://www.npmjs.com/package/isbot/v/5.2.5"
       },
       {
         "ecosystem": "npm",
@@ -4462,9 +4469,9 @@
       {
         "ecosystem": "npm",
         "name": "minimatch",
-        "version": "11.0.2",
+        "version": "11.0.12",
         "license": "BlueOak-1.0.0",
-        "source": "https://www.npmjs.com/package/minimatch/v/11.0.2"
+        "source": "https://www.npmjs.com/package/minimatch/v/11.0.12"
       },
       {
         "ecosystem": "npm",
@@ -4476,9 +4483,9 @@
       {
         "ecosystem": "npm",
         "name": "monaco-editor",
-        "version": "0.57.0",
+        "version": "0.58.0",
         "license": "MIT",
-        "source": "https://www.npmjs.com/package/monaco-editor/v/0.57.0"
+        "source": "https://www.npmjs.com/package/monaco-editor/v/0.58.0"
       },
       {
         "ecosystem": "npm",
@@ -4589,9 +4596,9 @@
       {
         "ecosystem": "npm",
         "name": "parse5",
-        "version": "8.1.0",
+        "version": "8.1.1",
         "license": "MIT",
-        "source": "https://www.npmjs.com/package/parse5/v/8.1.0"
+        "source": "https://www.npmjs.com/package/parse5/v/8.1.1"
       },
       {
         "ecosystem": "npm",
@@ -4624,9 +4631,9 @@
       {
         "ecosystem": "npm",
         "name": "postal-mime",
-        "version": "4.2.0",
+        "version": "4.2.1",
         "license": "MIT-0",
-        "source": "https://www.npmjs.com/package/postal-mime/v/4.2.0"
+        "source": "https://www.npmjs.com/package/postal-mime/v/4.2.1"
       },
       {
         "ecosystem": "Rust",
@@ -4707,10 +4714,24 @@
       },
       {
         "ecosystem": "npm",
+        "name": "react-aria",
+        "version": "3.54.0",
+        "license": "Apache-2.0",
+        "source": "https://www.npmjs.com/package/react-aria/v/3.54.0"
+      },
+      {
+        "ecosystem": "npm",
         "name": "react-aria-components",
         "version": "1.22.1",
         "license": "Apache-2.0",
         "source": "https://www.npmjs.com/package/react-aria-components/v/1.22.1"
+      },
+      {
+        "ecosystem": "npm",
+        "name": "react-aria-components",
+        "version": "1.23.0",
+        "license": "Apache-2.0",
+        "source": "https://www.npmjs.com/package/react-aria-components/v/1.23.0"
       },
       {
         "ecosystem": "npm",
@@ -4750,9 +4771,9 @@
       {
         "ecosystem": "npm",
         "name": "react-router",
-        "version": "8.5.1",
+        "version": "8.5.2",
         "license": "MIT",
-        "source": "https://www.npmjs.com/package/react-router/v/8.5.1"
+        "source": "https://www.npmjs.com/package/react-router/v/8.5.2"
       },
       {
         "ecosystem": "npm",
@@ -4760,6 +4781,13 @@
         "version": "3.51.0",
         "license": "Apache-2.0",
         "source": "https://www.npmjs.com/package/react-stately/v/3.51.0"
+      },
+      {
+        "ecosystem": "npm",
+        "name": "react-stately",
+        "version": "3.52.0",
+        "license": "Apache-2.0",
+        "source": "https://www.npmjs.com/package/react-stately/v/3.52.0"
       },
       {
         "ecosystem": "npm",
@@ -4792,9 +4820,9 @@
       {
         "ecosystem": "npm",
         "name": "recharts",
-        "version": "3.10.1",
+        "version": "3.11.3",
         "license": "MIT",
-        "source": "https://www.npmjs.com/package/recharts/v/3.10.1"
+        "source": "https://www.npmjs.com/package/recharts/v/3.11.3"
       },
       {
         "ecosystem": "npm",
@@ -4925,7 +4953,7 @@
       {
         "ecosystem": "Rust",
         "name": "serde_json",
-        "version": "1.0.154",
+        "version": "1.0.157",
         "license": "MIT OR Apache-2.0",
         "source": "https://github.com/serde-rs/json"
       },
@@ -5051,16 +5079,16 @@
       {
         "ecosystem": "npm",
         "name": "tailwind-variants",
-        "version": "3.3.1",
+        "version": "4.0.2",
         "license": "MIT",
-        "source": "https://www.npmjs.com/package/tailwind-variants/v/3.3.1"
+        "source": "https://www.npmjs.com/package/tailwind-variants/v/4.0.2"
       },
       {
         "ecosystem": "npm",
         "name": "tailwindcss",
-        "version": "4.3.4",
+        "version": "4.3.5",
         "license": "MIT",
-        "source": "https://www.npmjs.com/package/tailwindcss/v/4.3.4"
+        "source": "https://www.npmjs.com/package/tailwindcss/v/4.3.5"
       },
       {
         "ecosystem": "npm",
@@ -5261,9 +5289,9 @@
       {
         "ecosystem": "npm",
         "name": "victory-vendor",
-        "version": "37.3.6",
-        "license": "MIT AND ISC",
-        "source": "https://www.npmjs.com/package/victory-vendor/v/37.3.6"
+        "version": "38.1.1",
+        "license": "MIT AND ISC AND BSD-3-Clause",
+        "source": "https://www.npmjs.com/package/victory-vendor/v/38.1.1"
       },
       {
         "ecosystem": "npm",
