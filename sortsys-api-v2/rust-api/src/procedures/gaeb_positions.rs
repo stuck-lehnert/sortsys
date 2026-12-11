@@ -188,32 +188,59 @@ fn plain(node: roxmltree::Node<'_, '_>, namespace: &str) -> String {
     value.trim().to_owned()
 }
 fn extract(xml: &str) -> Result<Vec<Extracted>, roxmltree::Error> {
-    let doc = roxmltree::Document::parse_with_options(
-        xml,
-        roxmltree::ParsingOptions {
-            allow_dtd: false,
-            nodes_limit: 500_000,
-            ..Default::default()
-        },
-    )?;
+    let options = || roxmltree::ParsingOptions {
+        allow_dtd: false,
+        nodes_limit: 500_000,
+        ..Default::default()
+    };
+    let doc = roxmltree::Document::parse_with_options(xml, options())?;
     let root = doc.root_element();
     let namespace = root.tag_name().namespace().unwrap_or_default();
     if root.tag_name().name() != "GAEB" || !namespace.starts_with("http://www.gaeb.de/GAEB_DA_XML/")
     {
         return Ok(vec![]);
     }
+    let editable_offer = namespace == "http://www.gaeb.de/GAEB_DA_XML/DA84/3.3"
+        && root.children().any(|node| {
+            node.is_comment()
+                && node.text() == Some(super::commercial_documents::EDITABLE_OFFER_MARKER)
+        });
     let mut items = vec![];
     for item in root.descendants().filter(|n| {
         n.is_element()
             && n.tag_name().namespace() == Some(namespace)
             && matches!(n.tag_name().name(), "Item" | "OrderItem")
     }) {
+        let offer_fields = editable_offer.then(|| {
+            let mut fields = format!(r#"<fields xmlns="{namespace}">"#);
+            for value in item
+                .children()
+                .filter(|node| node.is_comment())
+                .filter_map(|node| node.text()?.strip_prefix("sortsys:offer-field:v1:"))
+            {
+                if let Ok(value) = percent_encoding::percent_decode_str(value).decode_utf8() {
+                    fields.push_str(&value);
+                }
+            }
+            fields.push_str("</fields>");
+            fields
+        });
+        let offer_doc = offer_fields
+            .as_deref()
+            .map(|fields| roxmltree::Document::parse_with_options(fields, options()))
+            .transpose()?;
         let find = |name| {
-            item.descendants().find(|n| {
-                n.is_element()
-                    && n.tag_name().namespace() == Some(namespace)
-                    && n.tag_name().name() == name
-            })
+            item.descendants()
+                .chain(
+                    offer_doc
+                        .iter()
+                        .flat_map(|doc| doc.root_element().descendants()),
+                )
+                .find(|n| {
+                    n.is_element()
+                        && n.tag_name().namespace() == Some(namespace)
+                        && n.tag_name().name() == name
+                })
         };
         let detail = find("DetailTxt")
             .map(|node| plain(node, namespace))
@@ -276,6 +303,24 @@ mod tests {
         );
         let positions = extract(&xml).unwrap();
         assert_eq!(positions[0].description, description.trim());
+    }
+    #[test]
+    fn indexes_the_editable_scope_of_an_x84() {
+        let fields = ["<QU>m²</QU>", "<Description><DetailTxt><Text><p>Dämmung</p><p>Wände vorbereiten.</p></Text></DetailTxt></Description>"]
+            .map(|field| format!("<!--sortsys:offer-field:v1:{}-->", percent_encoding::utf8_percent_encode(field, percent_encoding::NON_ALPHANUMERIC)));
+        let xml = format!(
+            r#"<GAEB xmlns="http://www.gaeb.de/GAEB_DA_XML/DA84/3.3"><Item ID="own">{}</Item><!--sortsys:editable-offer:v1--></GAEB>"#,
+            fields.concat()
+        );
+        assert_eq!(
+            extract(&xml).unwrap(),
+            vec![Extracted {
+                id: "own".into(),
+                short_text: "Dämmung".into(),
+                description: "Wände vorbereiten.".into(),
+                unit: "m²".into()
+            }]
+        );
     }
     #[test]
     fn rejects_entities_and_does_not_index_foreign_elements() {

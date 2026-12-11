@@ -66,6 +66,7 @@ jobs:
         env:
           CONTAINER_RUNTIME: docker
           TEST_API_START_TIMEOUT: 600
+          SORTSYS_UI_TEST_CONCURRENCY: 2
           SORTSYS_CI_SUITE: ${{ matrix.suite }}
         run: ./scripts/ci "$SORTSYS_CI_SUITE"
 

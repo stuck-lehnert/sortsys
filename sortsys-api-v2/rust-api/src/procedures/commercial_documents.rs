@@ -19,6 +19,7 @@ use std::{collections::HashSet, sync::Arc};
 use ts_rs::TS;
 
 const DOCUMENT_SELECT: &str = "SELECT d.id,d.case_id,d.purpose,d.phase,d.file_name,d.version,d.read_only,d.independent_scope,d.source_document_id,d.source_version,source.version AS source_current_version,d.partner_name,d.net_amount::text AS net_amount,d.created_at,d.modified_at FROM commercial_documents d LEFT JOIN commercial_documents source ON source.id=d.source_document_id";
+pub(crate) const EDITABLE_OFFER_MARKER: &str = "sortsys:editable-offer:v1";
 pub fn register(
     builder: ProcedureRegistryBuilder,
     state: Arc<AppState>,
@@ -424,8 +425,7 @@ async fn create_document(
     Ok(CreatedDocument { id })
 }
 fn has_independent_offer_scope(xml: &str) -> RpcResult<bool> {
-    const MARKER: &str = "sortsys:editable-offer:v1";
-    if !xml.contains(MARKER) {
+    if !xml.contains(EDITABLE_OFFER_MARKER) {
         return Ok(false);
     }
     let document =
@@ -437,7 +437,7 @@ fn has_independent_offer_scope(xml: &str) -> RpcResult<bool> {
         .is_some_and(|ns| ns.starts_with("http://www.gaeb.de/GAEB_DA_XML/DA84/"))
         && root
             .children()
-            .any(|node| node.is_comment() && node.text() == Some(MARKER)))
+            .any(|node| node.is_comment() && node.text() == Some(EDITABLE_OFFER_MARKER)))
 }
 
 async fn save_document(
@@ -844,16 +844,17 @@ async fn adopt_contract(
     let stored = async {
         let mut previous: Option<Id> = None;
         for (purpose, phase, name, xml) in documents {
+            let independent_scope = phase == "84" && has_independent_offer_scope(xml)?;
             let key = object_storage::build_commercial_object_key(&storage, id, name);
             uploaded.push(key.clone());
             xml_documents::upload_xml(&storage, &key, xml).await?;
             let document_id = sqlx::query_scalar::<_, Id>(
-                "INSERT INTO commercial_documents(case_id,purpose,phase,file_name,object_key,size_bytes,read_only,created_by_user_id,net_amount,source_document_id,source_version) VALUES($1,$2,$3,$4,$5,$6,TRUE,$7,$8::numeric,$9,$10) RETURNING id",
+                "INSERT INTO commercial_documents(case_id,purpose,phase,file_name,object_key,size_bytes,read_only,created_by_user_id,net_amount,source_document_id,source_version,independent_scope) VALUES($1,$2,$3,$4,$5,$6,TRUE,$7,$8::numeric,$9,$10,$11) RETURNING id",
             )
             .bind(id).bind(purpose).bind(phase).bind(name).bind(&key)
             .bind(xml.len() as i64).bind(actor)
             .bind(if phase == "83" { None } else { Some(&input.net_amount) })
-            .bind(previous).bind(previous.map(|_| 1_i64))
+            .bind(previous).bind(previous.map(|_| 1_i64)).bind(independent_scope)
             .fetch_one(&mut *tx).await.map_err(internal)?;
             previous = Some(document_id);
         }

@@ -6191,7 +6191,7 @@ test("offer backdrop and focus scope remain mounted through delayed workflow and
     });
   });
   api.release("commercial.cases.get");
-  await page.getByRole("dialog").filter({ has: page.locator(".gaeb-editor") }).waitFor();
+  await page.getByRole("dialog", { name: "Invitation to tender", exact: true }).waitFor();
   assert.equal(await initial.evaluate((node) => node.isConnected), true);
   await assertCenteredLoading("offer-loading-document");
   api.release("commercial.documents.get");
@@ -6265,7 +6265,7 @@ for (const kind of ["offer", "measurement"])
     }
     await openApplication("/gaeb/overlay-0", "en");
     const dialog = page.getByRole("dialog", {
-      name: kind === "measurement" ? "Measured work" : "Offer",
+      name: kind === "measurement" ? "Measured work" : "Invitation to tender",
       exact: true,
     });
     await dialog.locator(".gaeb-editor").waitFor();
