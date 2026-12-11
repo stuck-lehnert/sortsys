@@ -4,7 +4,8 @@
 SERVICE_PASSWORD_64_POSTGRES=replace-with-a-long-random-postgres-password
 SERVICE_BASE64_64_JWT=replace-with-a-long-random-jwt-secret
 SERVICE_BASE64_64_JOBRUNNER=replace-with-a-long-random-job-runner-token
-SERVICE_BASE64_64_LLM=replace-with-a-long-random-llm-encryption-key
+# Generate once with: openssl rand -hex 32
+SERVICE_BASE64_64_LLM=replace-with-32-random-bytes-in-hex
 # Shared by Euro-Office JWT_SECRET and the API ONLYOFFICE_JWT_SECRET.
 # Keep the legacy name to preserve existing Coolify-generated secrets.
 # Euro-Office requires at least 32 characters.

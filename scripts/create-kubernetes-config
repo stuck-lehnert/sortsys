@@ -44,6 +44,7 @@ KNOWN_CONFIG_VARS=(
   JWT_SECRET
   ADMIN_HASH
   JOB_RUNNER_TOKEN
+  LLM_ENCRYPTION_KEY
 )
 
 usage() {
@@ -531,6 +532,7 @@ load_cluster_secret_defaults() {
   load_secret_default_from_cluster "sortsys-app-secrets" "JWT_SECRET" "JWT_SECRET" && found=1
   load_secret_default_from_cluster "sortsys-app-secrets" "ADMIN_HASH" "ADMIN_HASH" && found=1
   load_secret_default_from_cluster "sortsys-app-secrets" "JOB_RUNNER_TOKEN" "JOB_RUNNER_TOKEN" && found=1
+  load_secret_default_from_cluster "sortsys-app-secrets" "LLM_ENCRYPTION_KEY" "LLM_ENCRYPTION_KEY" && found=1
 
   if load_registry_defaults_from_pull_secret "$IMAGE_PULL_SECRET_NAME"; then
     registry_defaults_found=1
@@ -667,6 +669,7 @@ PG_MASTER_DSN="postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_SERVI
 prompt_required ADMIN_HASH "ADMIN_HASH (bcrypt hash)"
 
 ensure_secret_with_autogen JOB_RUNNER_TOKEN "JOB_RUNNER_TOKEN"
+ensure_secret_with_autogen LLM_ENCRYPTION_KEY "LLM_ENCRYPTION_KEY"
 
 validate_positive_int "$API_REPLICAS" "API replicas"
 validate_positive_int "$WEBAPP_REPLICAS" "Webapp replicas"
@@ -693,6 +696,7 @@ JWT_SECRET_YAML="$(yaml_quote "$JWT_SECRET")"
 PG_MASTER_DSN_YAML="$(yaml_quote "$PG_MASTER_DSN")"
 ADMIN_HASH_YAML="$(yaml_quote "$ADMIN_HASH")"
 JOB_RUNNER_TOKEN_YAML="$(yaml_quote "$JOB_RUNNER_TOKEN")"
+LLM_ENCRYPTION_KEY_YAML="$(yaml_quote "$LLM_ENCRYPTION_KEY")"
 JOB_RUNNER_WS_URL_YAML="$(yaml_quote "$JOB_RUNNER_WS_URL")"
 OBJECT_STORAGE_PROXY_URL_YAML="$(yaml_quote "$OBJECT_STORAGE_PROXY_URL")"
 NO_PROXY_YAML="$(yaml_quote "$NO_PROXY")"
@@ -744,6 +748,7 @@ stringData:
   PG_MASTER_DSN: $PG_MASTER_DSN_YAML
   ADMIN_HASH: $ADMIN_HASH_YAML
   JOB_RUNNER_TOKEN: $JOB_RUNNER_TOKEN_YAML
+  LLM_ENCRYPTION_KEY: $LLM_ENCRYPTION_KEY_YAML
   POSTGRES_DB: $POSTGRES_DB_YAML
   POSTGRES_USER: $POSTGRES_USER_YAML
   POSTGRES_PASSWORD: $POSTGRES_PASSWORD_YAML
@@ -970,6 +975,11 @@ spec:
                 secretKeyRef:
                   name: sortsys-app-secrets
                   key: JOB_RUNNER_TOKEN
+            - name: LLM_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: sortsys-app-secrets
+                  key: LLM_ENCRYPTION_KEY
           readinessProbe:
             tcpSocket:
               port: http

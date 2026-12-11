@@ -26,6 +26,50 @@ Weise `webapp` eine öffentliche HTTPS-Domain zu. Sie vermittelt die API und die
 Editorpfade `/office/` und `/drawio/`. Dokumentenserver-Ports bleiben intern.
 Die Startbereitschaft von Euro-Office und diagrams.net blockiert die Kernanwendung nicht.
 
+## Verschlüsselung der LLM-Anbieterschlüssel
+
+Die API speichert die Zugangsschlüssel für KI-Anbieter in der Masterdatenbank
+mit AES-256-GCM. AES-256 ist das symmetrische Verschlüsselungsverfahren im
+quantenresistenten CNSA-2.0-Profil. Der API-Dienst erhält seinen
+Verschlüsselungsschlüssel aus der Betriebskonfiguration. Zwischen den
+beteiligten Komponenten findet dafür kein asymmetrischer Schlüsselaustausch
+statt. [NSA-FAQ zu CNSA 2.0](https://media.defense.gov/2022/Sep/07/2003071836/-1/1/1/CSI_CNSA_2.0_FAQ_.PDF)
+
+Beim manuellen Einrichten mit `openssl rand -hex 32` einen Schlüssel erzeugen
+und als `LLM_ENCRYPTION_KEY` hinterlegen. In Compose heißt der zugehörige Wert
+`SERVICE_BASE64_64_LLM`. Coolify erzeugt und speichert ihn automatisch.
+`scripts/create-kubernetes-config` übernimmt den vorhandenen Wert aus dem
+Cluster oder erzeugt ihn beim Einrichten. Alle API-Instanzen einer
+Masterdatenbank benötigen exakt denselben Wert.
+
+Gespeicherte Anbieterschlüssel lassen sich beim Update mit dem bisherigen
+`LLM_ENCRYPTION_KEY` weiter lesen. Für neue oder geänderte Einträge verlangt
+die API mindestens 32 zufällige Bytes in Hex- oder Base64-Kodierung. Die
+Formatprüfung prüft die Länge der kodierten Schlüsselbytes. Für ihre
+Zufälligkeit ist die Schlüsselerzeugung beim Einrichten maßgeblich.
+
+Falls bisher eine eigene Passphrase verwendet wurde, für den Wechsel ein
+Wartungsfenster einplanen. Den alten Wert für vorhandene Sicherungen
+aufbewahren, einen neuen Zufallsschlüssel auf allen API-Instanzen einrichten
+und die Anbieter-API-Schlüssel in der Administration erneut speichern.
+Bis zum erneuten Speichern sind die betroffenen Anbieter für Chat und
+Dokumenteinlesen nicht verfügbar.
+
+Die lokale Entwicklungsumgebung speichert ihren Zufallsschlüssel unter
+`.dev-data/llm-encryption-key`. Wer Anbieterschlüssel mit der früheren
+Entwicklungsvorgabe gespeichert hat, kann den alten Stand vor dem Wechsel
+mit `DEV_LLM_ENCRYPTION_KEY=dev-llm-encryption-key ./scripts/dev` lesen.
+
+### Weitere kryptografische Schnittstellen
+
+| Einsatz | Verfahren und Zuständigkeit |
+| --- | --- |
+| API-Sitzungen und MCP-Tokens | HMAC-SHA-512 mit gemeinsamem Geheimnis |
+| Euro-Office und S3 | HMAC-SHA-256 nach DocsAPI bzw. AWS Signature Version 4 |
+| Passkeys | WebAuthn prüft Signaturen mit ES256/P-256. Für ML-DSA müssen Browser und Authenticator passende Anmeldedaten erzeugen können. |
+| Datenbank und Objektspeicher | Die Verschlüsselung von Datenträgern, Mandantendateien und Sicherungen wird in der Infrastruktur eingerichtet. |
+| Transport | Die öffentliche HTTPS-Verbindung endet am vorgeschalteten Proxy. Weitere Transportverbindungen verwenden die Konfiguration der jeweiligen Gegenstelle, etwa den PostgreSQL-DSN oder die S3-Endpunkt-URL. |
+
 ## Editor-Geheimnisse und Aktualisierungen
 
 Euro-Offices `JWT_SECRET` und `ONLYOFFICE_JWT_SECRET` der API müssen übereinstimmen.

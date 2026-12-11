@@ -101,7 +101,7 @@ bun run build
 | `JWT_SECRET` | ja | Signaturgeheimnis für Sitzungen |
 | `ADMIN_HASH` | ja | bcrypt-Passworthash des globalen Administrators |
 | `JOB_RUNNER_TOKEN` | produktiv | gemeinsames Geheimnis für WebSocket-Verbindungen der Hintergrunddienste |
-| `LLM_ENCRYPTION_KEY` | für LLM-Einrichtung | Verschlüsselung der Anbieter-API-Schlüssel in der Masterdatenbank |
+| `LLM_ENCRYPTION_KEY` | zum Speichern von Anbieter-API-Schlüsseln | AES-256-GCM mit mindestens 32 zufälligen Bytes als Hex oder Base64 |
 | `LLM_MCP_URL` | für natives MCP | vom Anbieter erreichbare URL; für OpenRouter optional |
 | `ONLYOFFICE_PUBLIC_URL` | für Office-Bearbeitung | im Browser erreichbare Dokumentenserver-Adresse |
 | `ONLYOFFICE_INTERNAL_URL` | nein | Adresse für API-Zugriffe auf den Dokumentenserver; standardmäßig die öffentliche Adresse |
@@ -116,6 +116,9 @@ Außer `PORT` und `NODE_ENV` lassen sich diese Werte auch als Dateien unter
 `/run/secrets/SORTSYS_API_V2_<NAME>` bereitstellen. Umgebungsvariablen haben Vorrang.
 
 ### LLM-Anbindung
+
+Die [Betriebsdokumentation zum Verschlüsselungsschlüssel](../docs/deployment.md#verschlüsselung-der-llm-anbieterschlüssel)
+beschreibt die Einrichtung und den Wechsel des Schlüssels.
 
 Chat und Dokumenteinlesen verwenden für Werkzeugabfragen denselben
 authentifizierten MCP-Endpunkt. OpenAI und Anthropic nutzen dafür ihre nativen

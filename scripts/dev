@@ -64,7 +64,6 @@ DEV_S3_SECRET_ACCESS_KEY="${DEV_S3_SECRET_ACCESS_KEY:-minioadmin}"
 DEV_PG_ADMIN_PASSWORD="${TEST_PG_PASSWORD:-dev-postgres}"
 DEV_JOB_RUNNER_TOKEN="${DEV_JOB_RUNNER_TOKEN:-dev-job-runner-token}"
 DEV_JWT_SECRET="${DEV_JWT_SECRET:-dev-jwt-secret}"
-DEV_LLM_ENCRYPTION_KEY="${DEV_LLM_ENCRYPTION_KEY:-dev-llm-encryption-key}"
 # Keep the document-server secret separate from the API session secret.
 DEV_ONLYOFFICE_JWT_SECRET="${DEV_ONLYOFFICE_JWT_SECRET:-$(
   od -An -N32 -tx1 /dev/urandom | tr -d ' \n'
@@ -252,6 +251,18 @@ prepare_development_directories() {
     "$DEV_ONLYOFFICE_STATE_DIR" \
     "$DEV_ONLYOFFICE_DATABASE_DIR" \
     "$DEV_ONLYOFFICE_LOGS_DIR"
+}
+
+prepare_llm_encryption_key() {
+  if [ -n "${DEV_LLM_ENCRYPTION_KEY:-}" ]; then
+    return
+  fi
+
+  local key_file="$DEV_DATA_DIR/llm-encryption-key"
+  if [ ! -f "$key_file" ]; then
+    (umask 077; od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > "$key_file")
+  fi
+  DEV_LLM_ENCRYPTION_KEY="$(<"$key_file")"
 }
 
 cleanup_containers() {
@@ -1072,6 +1083,7 @@ fi
 
 cleanup_containers
 prepare_development_directories
+prepare_llm_encryption_key
 ensure_network
 prepare_images
 

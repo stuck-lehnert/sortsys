@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -34,6 +34,7 @@ test("core startup does not wait for optional editors", () => {
   const startupHelpers = [
     developmentFunction("wait_for_startup_step"),
     developmentFunction("start_optional_editor"),
+    developmentFunction("prepare_llm_encryption_key"),
   ].join("\n\n");
 
   assert.ok(startup.includes("initialize_development_logo"));
@@ -126,13 +127,23 @@ initialize_development_logo() {
 ${startup}
 wait
 `,
-      { DEV_TEST_ROOT: directory },
+      { DEV_TEST_ROOT: directory, DEV_DATA_DIR: directory },
     );
 
     assert.equal(result.error, undefined);
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.match(result.stderr, /diagrams\.net.*unavailable/i);
     assert.match(result.stdout, /Euro-Office.*ready/i);
+    const keyFile = join(directory, "llm-encryption-key");
+    const key = readFileSync(keyFile, "utf8");
+    assert.match(key, /^[0-9a-f]{64}$/);
+    assert.equal(statSync(keyFile).mode & 0o777, 0o600);
+    const restart = runShell(
+      `${developmentFunction("prepare_llm_encryption_key")}\nprepare_llm_encryption_key`,
+      { DEV_DATA_DIR: directory },
+    );
+    assert.equal(restart.status, 0, restart.stderr);
+    assert.equal(readFileSync(keyFile, "utf8"), key);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

@@ -122,9 +122,11 @@ ORDER = [
     "JWT_SECRET",
     "ADMIN_HASH",
     "JOB_RUNNER_TOKEN",
+    "LLM_ENCRYPTION_KEY",
 ]
 
 OPTIONAL_KEYS = {
+    "LLM_ENCRYPTION_KEY",
     "POSTGRES_STORAGE_CLASS",
     "NO_PROXY",
 }
@@ -403,6 +405,7 @@ if app_secret_doc is not None:
     values["JWT_SECRET"] = app_secret.get("JWT_SECRET", values["JWT_SECRET"])
     values["ADMIN_HASH"] = app_secret.get("ADMIN_HASH", values["ADMIN_HASH"])
     values["JOB_RUNNER_TOKEN"] = app_secret.get("JOB_RUNNER_TOKEN", values["JOB_RUNNER_TOKEN"])
+    values["LLM_ENCRYPTION_KEY"] = app_secret.get("LLM_ENCRYPTION_KEY", values["LLM_ENCRYPTION_KEY"])
     values["POSTGRES_DB"] = app_secret.get("POSTGRES_DB", values["POSTGRES_DB"])
     values["POSTGRES_USER"] = app_secret.get("POSTGRES_USER", values["POSTGRES_USER"])
     values["POSTGRES_PASSWORD"] = app_secret.get("POSTGRES_PASSWORD", values["POSTGRES_PASSWORD"])
