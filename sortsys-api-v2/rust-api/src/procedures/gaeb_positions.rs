@@ -187,13 +187,25 @@ fn plain(node: roxmltree::Node<'_, '_>, namespace: &str) -> String {
     visit(node, namespace, &mut value);
     value.trim().to_owned()
 }
+fn parse_gaeb_xml(xml: &str) -> Result<roxmltree::Document<'_>, roxmltree::Error> {
+    roxmltree::Document::parse_with_options(
+        xml,
+        roxmltree::ParsingOptions {
+            allow_dtd: false,
+            nodes_limit: 500_000,
+            ..Default::default()
+        },
+    )
+}
+
+fn position_text(root: roxmltree::Node<'_, '_>, namespace: &str, name: &str) -> Option<String> {
+    root.descendants()
+        .find(|node| node.has_tag_name((namespace, name)))
+        .map(|node| plain(node, namespace))
+}
+
 fn extract(xml: &str) -> Result<Vec<Extracted>, roxmltree::Error> {
-    let options = || roxmltree::ParsingOptions {
-        allow_dtd: false,
-        nodes_limit: 500_000,
-        ..Default::default()
-    };
-    let doc = roxmltree::Document::parse_with_options(xml, options())?;
+    let doc = parse_gaeb_xml(xml)?;
     let root = doc.root_element();
     let namespace = root.tag_name().namespace().unwrap_or_default();
     if root.tag_name().name() != "GAEB" || !namespace.starts_with("http://www.gaeb.de/GAEB_DA_XML/")
@@ -225,28 +237,13 @@ fn extract(xml: &str) -> Result<Vec<Extracted>, roxmltree::Error> {
             fields.push_str("</fields>");
             fields
         });
-        let offer_doc = offer_fields
-            .as_deref()
-            .map(|fields| roxmltree::Document::parse_with_options(fields, options()))
-            .transpose()?;
+        let offer_doc = offer_fields.as_deref().map(parse_gaeb_xml).transpose()?;
         let find = |name| {
-            item.descendants()
-                .chain(
-                    offer_doc
-                        .iter()
-                        .flat_map(|doc| doc.root_element().descendants()),
-                )
-                .find(|n| {
-                    n.is_element()
-                        && n.tag_name().namespace() == Some(namespace)
-                        && n.tag_name().name() == name
-                })
+            position_text(item, namespace, name)
+                .or_else(|| position_text(offer_doc.as_ref()?.root_element(), namespace, name))
         };
-        let detail = find("DetailTxt")
-            .map(|node| plain(node, namespace))
-            .unwrap_or_default();
+        let detail = find("DetailTxt").unwrap_or_default();
         let short = find("OutlTxt")
-            .map(|node| plain(node, namespace))
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| detail.lines().next().unwrap_or_default().to_owned());
         let short_text = short.trim().to_owned();
@@ -272,9 +269,7 @@ fn extract(xml: &str) -> Result<Vec<Extracted>, roxmltree::Error> {
                 .unwrap_or_else(|| items.len().to_string()),
             short_text,
             description,
-            unit: find("QU")
-                .map(|node| plain(node, namespace))
-                .unwrap_or_default(),
+            unit: find("QU").unwrap_or_default(),
         });
     }
     Ok(items)
