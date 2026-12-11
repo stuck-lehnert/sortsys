@@ -5264,16 +5264,17 @@ test("live offer text and cursors synchronize before autosave and workflow updat
       calls,
       "Typing, saving and idle editors never reload the entire case",
     );
-    state.cases.get("overlay-0").case.status = "sent";
+    for (const editor of [firstEditor, secondEditor]) {
+      await editor.getByRole("button", { name: "Start pricing", exact: true }).waitFor();
+    }
+    state.cases.get("overlay-0").case.status = "cancelled";
     broadcast({ type: "case", detail: caseDetail() });
-    await openWorkflowTab(firstEditor);
-    await openWorkflowTab(secondEditor);
-    await firstEditor
-      .getByRole("button", { name: "Revise offer", exact: true })
-      .waitFor();
-    await secondEditor
-      .getByRole("button", { name: "Revise offer", exact: true })
-      .waitFor();
+    for (const editor of [firstEditor, secondEditor]) {
+      await editor.getByText("Read only", { exact: true }).waitFor();
+      await editor.getByRole("button", { name: "Start pricing", exact: true }).waitFor({ state: "hidden" });
+      assert.equal(await editor.getByRole("tab", { name: "Workflow", exact: true }).count(), 0);
+      await editor.getByRole("button", { name: "Workflow history", exact: true }).waitFor();
+    }
     assert.equal(
       api.requests.filter((request) => request.path === "commercial.cases.get")
         .length,
