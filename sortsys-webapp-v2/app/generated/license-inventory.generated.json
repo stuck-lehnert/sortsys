@@ -318,13 +318,6 @@
       },
       {
         "ecosystem": "Rust",
-        "name": "const-oid",
-        "version": "0.9.6",
-        "license": "Apache-2.0 OR MIT",
-        "source": "https://github.com/RustCrypto/formats/tree/master/const-oid"
-      },
-      {
-        "ecosystem": "Rust",
         "name": "core-foundation-sys",
         "version": "0.8.7",
         "license": "MIT OR Apache-2.0",
@@ -441,13 +434,6 @@
         "version": "2.11.1",
         "license": "MIT",
         "source": "https://github.com/ia0/data-encoding"
-      },
-      {
-        "ecosystem": "Rust",
-        "name": "der",
-        "version": "0.7.10",
-        "license": "Apache-2.0 OR MIT",
-        "source": "https://github.com/RustCrypto/formats/tree/master/der"
       },
       {
         "ecosystem": "Rust",
@@ -570,13 +556,6 @@
       },
       {
         "ecosystem": "Rust",
-        "name": "flume",
-        "version": "0.11.1",
-        "license": "Apache-2.0/MIT",
-        "source": "https://github.com/zesterer/flume"
-      },
-      {
-        "ecosystem": "Rust",
         "name": "foldhash",
         "version": "0.1.5",
         "license": "Zlib",
@@ -599,13 +578,6 @@
       {
         "ecosystem": "Rust",
         "name": "futures-core",
-        "version": "0.3.34",
-        "license": "MIT OR Apache-2.0",
-        "source": "https://github.com/rust-lang/futures-rs"
-      },
-      {
-        "ecosystem": "Rust",
-        "name": "futures-executor",
         "version": "0.3.34",
         "license": "MIT OR Apache-2.0",
         "source": "https://github.com/rust-lang/futures-rs"
@@ -969,24 +941,10 @@
       },
       {
         "ecosystem": "Rust",
-        "name": "libm",
-        "version": "0.2.16",
-        "license": "MIT",
-        "source": "https://github.com/rust-lang/compiler-builtins"
-      },
-      {
-        "ecosystem": "Rust",
         "name": "libredox",
         "version": "0.1.25",
         "license": "MIT",
         "source": "https://gitlab.redox-os.org/redox-os/libredox.git"
-      },
-      {
-        "ecosystem": "Rust",
-        "name": "libsqlite3-sys",
-        "version": "0.30.1",
-        "license": "MIT",
-        "source": "https://github.com/rusqlite/rusqlite"
       },
       {
         "ecosystem": "Rust",
@@ -1074,27 +1032,6 @@
       },
       {
         "ecosystem": "Rust",
-        "name": "num-bigint-dig",
-        "version": "0.8.6",
-        "license": "MIT/Apache-2.0",
-        "source": "https://github.com/dignifiedquire/num-bigint"
-      },
-      {
-        "ecosystem": "Rust",
-        "name": "num-integer",
-        "version": "0.1.47",
-        "license": "MIT OR Apache-2.0",
-        "source": "https://github.com/rust-num/num-integer"
-      },
-      {
-        "ecosystem": "Rust",
-        "name": "num-iter",
-        "version": "0.1.46",
-        "license": "MIT OR Apache-2.0",
-        "source": "https://github.com/rust-num/num-iter"
-      },
-      {
-        "ecosystem": "Rust",
         "name": "num-traits",
         "version": "0.2.19",
         "license": "MIT OR Apache-2.0",
@@ -1138,13 +1075,6 @@
       {
         "ecosystem": "Rust",
         "name": "pem-rfc7468",
-        "version": "0.7.0",
-        "license": "Apache-2.0 OR MIT",
-        "source": "https://github.com/RustCrypto/formats/tree/master/pem-rfc7468"
-      },
-      {
-        "ecosystem": "Rust",
-        "name": "pem-rfc7468",
         "version": "1.0.0",
         "license": "Apache-2.0 OR MIT",
         "source": "https://github.com/RustCrypto/formats"
@@ -1176,20 +1106,6 @@
         "version": "0.2.19",
         "license": "Apache-2.0 OR MIT",
         "source": "https://github.com/taiki-e/pin-project-lite"
-      },
-      {
-        "ecosystem": "Rust",
-        "name": "pkcs1",
-        "version": "0.7.5",
-        "license": "Apache-2.0 OR MIT",
-        "source": "https://github.com/RustCrypto/formats/tree/master/pkcs1"
-      },
-      {
-        "ecosystem": "Rust",
-        "name": "pkcs8",
-        "version": "0.10.2",
-        "license": "Apache-2.0 OR MIT",
-        "source": "https://github.com/RustCrypto/formats/tree/master/pkcs8"
       },
       {
         "ecosystem": "Rust",
@@ -1417,13 +1333,6 @@
       },
       {
         "ecosystem": "Rust",
-        "name": "rsa",
-        "version": "0.9.10",
-        "license": "MIT OR Apache-2.0",
-        "source": "https://github.com/RustCrypto/RSA"
-      },
-      {
-        "ecosystem": "Rust",
         "name": "rustc-hash",
         "version": "2.1.4",
         "license": "Apache-2.0 OR MIT",
@@ -1620,20 +1529,6 @@
       },
       {
         "ecosystem": "Rust",
-        "name": "spin",
-        "version": "0.9.9",
-        "license": "MIT",
-        "source": "https://github.com/mvdnes/spin-rs.git"
-      },
-      {
-        "ecosystem": "Rust",
-        "name": "spki",
-        "version": "0.7.3",
-        "license": "Apache-2.0 OR MIT",
-        "source": "https://github.com/RustCrypto/formats/tree/master/spki"
-      },
-      {
-        "ecosystem": "Rust",
         "name": "spki",
         "version": "0.8.1",
         "license": "Apache-2.0 OR MIT",
@@ -1669,21 +1564,7 @@
       },
       {
         "ecosystem": "Rust",
-        "name": "sqlx-mysql",
-        "version": "0.8.6",
-        "license": "MIT OR Apache-2.0",
-        "source": "https://github.com/launchbadge/sqlx"
-      },
-      {
-        "ecosystem": "Rust",
         "name": "sqlx-postgres",
-        "version": "0.8.6",
-        "license": "MIT OR Apache-2.0",
-        "source": "https://github.com/launchbadge/sqlx"
-      },
-      {
-        "ecosystem": "Rust",
-        "name": "sqlx-sqlite",
         "version": "0.8.6",
         "license": "MIT OR Apache-2.0",
         "source": "https://github.com/launchbadge/sqlx"
