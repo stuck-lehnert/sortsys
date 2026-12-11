@@ -29,10 +29,14 @@ type Kind = "invoice" | "progress_invoice" | "final_invoice";
 export function CommercialBillingForm({
   projectId,
   source,
+  measuredSource,
+  pendingContract,
   onCreated,
 }: {
-  projectId: string;
+  projectId?: string;
   source?: CommercialDerivationSource;
+  measuredSource?: CommercialDerivationSource;
+  pendingContract?: boolean;
   onCreated: (id: string) => void;
 }) {
   const today = new Date().toISOString().slice(0, 10);
@@ -55,6 +59,7 @@ export function CommercialBillingForm({
   const [busy, setBusy] = useState(false);
   const [createdId, setCreatedId] = useState<string>();
   useEffect(() => {
+    if (!projectId) return;
     let active = true;
     void client
       .query(
@@ -127,6 +132,8 @@ export function CommercialBillingForm({
       const doc = contractDocument(parent.documents, source);
       if (!doc) throw new Error("workflow-reference-required");
       const loaded = await loadCommercialDocument(parentId, doc.id);
+      if (source?.version !== undefined && loaded.version !== source.version)
+        throw new Error("The source document changed; please refresh it");
       const [org, orgError] = await client.query(
         "settings.organization.get",
         undefined,
@@ -137,20 +144,31 @@ export function CommercialBillingForm({
         ? await client.query("customers.get", { id: parent.case.customerId })
         : [undefined, undefined];
       if (customerError) throw customerError;
-      let measured: string | undefined;
-      if (measurement && basis === "work") {
-        const [detail, err] = await client.query("commercial.cases.get", {
-          id: measurement,
+      let measured: Awaited<ReturnType<typeof loadCommercialDocument>> | undefined;
+      let measuredId: string | undefined;
+      if ((measuredSource || measurement) && (kind !== "progress_invoice" || basis === "work")) {
+        const measurementCaseId = measuredSource?.caseId ?? measurement;
+        const [detail, err] = await client.query("commercial.cases.get", { id: measurementCaseId }, {
+          strategy: "network-only",
         });
-        const file = detail?.documents.find((d) => d.purpose === "measurement");
-        if (err || !file) throw err ?? new Error("load-failed");
-        measured = (await loadCommercialDocument(measurement, file.id)).xml;
+        if (err || !detail) throw err ?? new Error("load-failed");
+        const file = detail.documents.find((d) =>
+          d.purpose === "measurement" && (!measuredSource || d.id === measuredSource.documentId),
+        );
+        if (!file) throw new Error("load-failed");
+        if (detail.case.status !== "approved" || detail.case.parentCaseId !== parentId)
+          throw new Error("workflow-measurement-approval");
+        measured = await loadCommercialDocument(measurementCaseId, file.id);
+        if (measuredSource && measured.version !== measuredSource.version)
+          throw new Error("The source document changed; please refresh it");
+        measuredId = file.id;
       }
+      const invoiceTitle = title.trim() || Array.from(`${kindLabel(kind)} · ${parent.case.title}`).slice(0, 127).join("");
       const xml = createInvoiceXml(loaded.xml, {
         kind,
-        title: title.trim() || `${kindLabel(kind)} · ${parent.case.title}`,
+        title: invoiceTitle,
         referenceXml: loaded.referenceXml ?? undefined,
-        measurementXml: measured,
+        measurementXml: measured?.xml,
         lumpSum:
           kind === "progress_invoice" && basis === "lump_sum"
             ? lumpSum.replace(",", ".")
@@ -174,7 +192,7 @@ export function CommercialBillingForm({
         const [value, err] = await client.mutate("commercial.cases.create", {
           kind,
           scopeItemIds: [],
-          title: title.trim() || `${kindLabel(kind)} · ${parent.case.title}`,
+          title: invoiceTitle,
           projectId,
           parentCaseId: parentId,
           billingBasis: kind === "progress_invoice" ? basis : "work",
@@ -191,8 +209,8 @@ export function CommercialBillingForm({
         xml,
         readOnly: false,
         netAmount: documentAmount(xml),
-        sourceDocumentId: doc.id,
-        sourceVersion: loaded.version,
+        sourceDocumentId: measuredId ?? doc.id,
+        sourceVersion: measured?.version ?? loaded.version,
       });
       onCreated(id);
     } catch (err) {
@@ -214,9 +232,17 @@ export function CommercialBillingForm({
           {error}
         </MyCallout>
       )}
+      {pendingContract && (
+        <p className="text-sm text-muted">
+          {uiText(
+            "Der Entwurf kann sofort bearbeitet werden. Zum Ausstellen muss das Angebot angenommen und einem Projekt zugeordnet sein.",
+            "The draft can be edited now. To issue it, accept the offer and assign it to a project.",
+          )}
+        </p>
+      )}
       {source ? (
         <p className="break-all text-sm text-muted">
-          {uiText("Grundlage", "Source document")} · {source.fileName}
+          {uiText("Grundlage", "Source document")} · {measuredSource?.fileName ?? source.fileName}
         </p>
       ) : (
         <Select
@@ -293,7 +319,7 @@ export function CommercialBillingForm({
               setTitle(e.target.value)
             }
           />
-          {kind === "progress_invoice" && (
+          {kind === "progress_invoice" && !measuredSource && (
             <Select
               labelText={uiText("Abrechnung nach", "Billing basis")}
               value={basis}
@@ -328,7 +354,7 @@ export function CommercialBillingForm({
                 setLumpSum(e.target.value)
               }
             />
-          ) : (
+          ) : !measuredSource && (
             <Select
               labelText={uiText("Mengenbasis", "Quantity basis")}
               value={measurement}

@@ -118,6 +118,13 @@ export function createInvoiceXml(
         item.element.getAttribute("ID")!,
       ),
   );
+  if (measured) {
+    const pricedIds = new Set(contract.items
+      .filter((entry) => contract.value(entry.element, "NotAppl") !== "Yes")
+      .map((entry) => entry.element.getAttribute("ID")));
+    if ([...selected].some((id) => !pricedIds.has(id)))
+      throw new Error("billing-measurement-scope");
+  }
   for (const item of [...boq.getElementsByTagNameNS(ns, "Item")]) {
     const id = item.getAttribute("ID")!;
     if (!selected.has(id) || target.value(item, "NotAppl") === "Yes") {

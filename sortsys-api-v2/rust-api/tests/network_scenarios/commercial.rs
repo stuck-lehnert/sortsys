@@ -386,6 +386,58 @@ async fn contractor_workflows_preserve_native_contracts_and_project_invariants()
     )
     .await;
     rpc.mutation("commercial.documents.create",json!({"caseId":offer,"purpose":"offer","fileName":"Native.x84","xml":"<GAEB>Updated calculation</GAEB>","readOnly":false,"netAmount":"1200.00","replaceDocumentId":bid,"expectedVersion":1,"sourceDocumentId":inquiry,"sourceVersion":2}),Some(token)).await;
+    let derived_scope = create_case(
+        &rpc,
+        token,
+        json!({"kind":"inquiry","title":"Reused scope","parentCaseId":offer}),
+    )
+    .await;
+    let derived_lv = document(
+        &rpc,
+        token,
+        &derived_scope,
+        "inquiry",
+        None,
+        Some((&bid, 2)),
+    )
+    .await;
+    let prepared_measurement = create_case(
+        &rpc,
+        token,
+        json!({"kind":"measurement","title":"Prepare measurement","parentCaseId":offer,"scopeItemIds":["item-1"]}),
+    )
+    .await;
+    let prepared_takeoff = document(
+        &rpc,
+        token,
+        &prepared_measurement,
+        "measurement",
+        None,
+        Some((&bid, 2)),
+    )
+    .await;
+    let prepared_invoice = create_case(
+        &rpc,
+        token,
+        json!({"kind":"invoice","title":"Prepare invoice","parentCaseId":offer}),
+    )
+    .await;
+    rpc.expect_error(
+        "commercial.invoices.issue",
+        Method::POST,
+        json!({"id":prepared_invoice}),
+        Some(token),
+        "BAD_REQUEST",
+    )
+    .await;
+    transition(&rpc, token, &prepared_invoice, "draft", "cancelled").await;
+    let source_detail = rpc
+        .query("commercial.cases.get", json!({"id":offer}), Some(token))
+        .await;
+    assert_eq!(source_detail["case"]["status"], "draft");
+    let derived = source_detail["derivedDocuments"].as_array().unwrap();
+    assert!(derived.iter().any(|doc| doc["id"] == derived_lv));
+    assert!(derived.iter().any(|doc| doc["id"] == prepared_takeoff));
     rpc.expect_error(
         "commercial.cases.createProject",
         Method::POST,
@@ -429,6 +481,12 @@ async fn contractor_workflows_preserve_native_contracts_and_project_invariants()
         .await;
     assert_eq!(project, repeated);
     let project_id = &project["id"];
+    for child in [&derived_scope, &prepared_measurement, &prepared_invoice] {
+        let detail = rpc
+            .query("commercial.cases.get", json!({"id":child}), Some(token))
+            .await;
+        assert_eq!(detail["case"]["projectId"], *project_id);
+    }
     let detail = rpc
         .query("commercial.cases.get", json!({"id":offer}), Some(token))
         .await;

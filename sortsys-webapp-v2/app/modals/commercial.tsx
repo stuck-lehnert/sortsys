@@ -23,7 +23,7 @@ import { useLocation } from "react-router";
 import { useMyModals } from "~/hooks/useMyModals";
 
 const Workspace = lazy(() => import("~/components/CommercialWorkspace"));
-type Options = { onClosed?: () => void };
+type Options = { onClosed?: () => void; initialDocumentId?: string };
 const openCases = new Set<string>();
 const documentLocation = (caseId: string) => {
   const background = new URL(window.location.href);
@@ -106,7 +106,12 @@ export function showCommercialWorkspace(
           }}
         >
           <Suspense fallback={<PendingEditor />}>
-            <Workspace caseId={caseId} onClose={finish} closeRef={handle} />
+            <Workspace
+              caseId={caseId}
+              initialDocumentId={options.initialDocumentId}
+              onClose={finish}
+              closeRef={handle}
+            />
           </Suspense>
         </CommercialDialogFrame>
       ) : null;

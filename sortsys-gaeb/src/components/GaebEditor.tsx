@@ -21,11 +21,12 @@ import {
 import { Input } from "@heroui/react";
 import { Button, Modal } from "@sortsys/react-components";
 import { GaebPositionSearch } from "./GaebPositionSearch";
-import { GaebRibbon } from "./GaebRibbon";
+import { GaebRibbon, type GaebWorkflowTools } from "./GaebRibbon";
 import { EInvoiceExportDialog, type EInvoiceRecipientDefaults } from "./EInvoiceExportDialog";
 import { GaebDocumentSplit } from "./GaebDocumentSplit";
 import FolderAdd from "@carbon/icons-react/es/FolderAdd";
 import View from "@carbon/icons-react/es/View";
+import DocumentTasks from "@carbon/icons-react/es/DocumentTasks";
 import type { SharedFields, LiveSelection } from "../core/sharedFields";
 import {
   rememberPositions,
@@ -106,7 +107,8 @@ export type GaebEditorProps = {
   loadEInvoiceRecipient?: () => Promise<EInvoiceRecipientDefaults>;
   invoiceDueDate?: string;
   fileActions?: React.ReactNode;
-  toolbarActions?: React.ReactNode;
+  workflowTools?: GaebWorkflowTools;
+  plannedActions?: React.ReactNode;
   derivationActions?: React.ReactNode;
   workflowNotice?: React.ReactNode;
 };
@@ -191,7 +193,8 @@ export function GaebEditor({
   loadEInvoiceRecipient,
   invoiceDueDate,
   fileActions,
-  toolbarActions,
+  workflowTools,
+  plannedActions,
   derivationActions,
   workflowNotice,
 }: GaebEditorProps) {
@@ -1157,18 +1160,13 @@ export function GaebEditor({
       <GaebRibbon
         locale={locale}
         measurementMode={model.phase === "31"}
+        canEdit={canEdit && phaseCanEdit(model.phase) && !model.signed}
+        canEditHierarchy={canEdit && phaseCanEdit(model.phase) && !model.signed &&
+          model.phase !== "31" && !(reference && model.phase === "84")}
         collapsed={view.ribbonCollapsed}
         onCollapsedChange={(value) => updateView({ ribbonCollapsed: value })}
-        file={
+        output={
           <>
-            {fileActions}
-            <EditorIconButton
-              showLabel
-              onClick={() => void printDocument()}
-              shortcut="Control+p Meta+p"
-              label={t("Drucken", "Print")}
-              icon={Printer}
-            />
             {model.phase === "89" && (
               <EditorIconButton
                 showLabel
@@ -1178,18 +1176,28 @@ export function GaebEditor({
                 icon={Download}
               />
             )}
-            {validation && !validation.value.valid && (
-              <EditorIconButton
-                showLabel
-                onClick={() => setValidationOpen(true)}
-                label={t("Prüfmeldungen", "Validation issues")}
-                icon={WarningAlt}
-              />
-            )}
+            {fileActions}
+            <EditorIconButton
+              showLabel
+              onClick={() => void printDocument()}
+              shortcut="Control+p Meta+p"
+              label={t("Drucken", "Print")}
+              icon={Printer}
+            />
           </>
         }
-        workflow={toolbarActions}
+        outputFirst={model.phase === "89"}
+        file={validation && !validation.value.valid && (
+          <EditorIconButton
+            showLabel
+            onClick={() => setValidationOpen(true)}
+            label={t("Prüfmeldungen", "Validation issues")}
+            icon={WarningAlt}
+          />
+        )}
+        workflow={workflowTools}
         derivation={derivationActions}
+        planned={plannedActions}
         history={
           <>
             <EditorIconButton
@@ -1284,19 +1292,32 @@ export function GaebEditor({
             shortcut="Control+Enter Meta+Enter"
           />
         }
-        section={
+        deleteSelection={
+          <EditorIconButton
+            showLabel
+            label={entry?.kind === "category" ? t("Titel löschen", "Delete section") : t("Position löschen", "Delete item")}
+            icon={TrashCan}
+            shortcut="Alt+Backspace"
+            disabled={!hierarchyEditable || !entry}
+            onClick={() => {
+              setOutlineOpen(true);
+              requestAnimationFrame(() => outlineCommands.current?.deleteEntry());
+            }}
+          />
+        }
+        section={!isTradePhase(model.phase) && (
           <EditorIconButton
             showLabel
             label={t("Titel hinzufügen", "Add section")}
             icon={FolderAdd}
             shortcut="Control+Shift+Enter Meta+Shift+Enter"
-            disabled={!hierarchyEditable || isTradePhase(model.phase)}
+            disabled={!hierarchyEditable}
             onClick={() => {
               setOutlineOpen(true);
               requestAnimationFrame(() => outlineCommands.current?.addTitle());
             }}
           />
-        }
+        )}
         navigation={
           <EditorIconButton
             showLabel
@@ -1305,6 +1326,14 @@ export function GaebEditor({
             data-gaeb-outline-toggle
             aria-expanded={outlineOpen}
             onClick={() => setOutlineOpen((value) => !value)}
+          />
+        }
+        review={
+          <EditorIconButton
+            showLabel
+            label={t("Dokument prüfen", "Validate document")}
+            icon={DocumentTasks}
+            onClick={() => setValidationOpen(true)}
           />
         }
         fields={
@@ -1349,7 +1378,7 @@ export function GaebEditor({
         }
         quick={
           <>
-            {(!canEdit || model.signed) && (
+          {(!canEdit || !phaseCanEdit(model.phase) || model.signed) && (
               <span className="gaeb-ribbon-note">
                 {t("Nur lesen", "Read only")}
               </span>
@@ -1683,7 +1712,11 @@ export function GaebEditor({
         closeButtonLabel={t("Schließen", "Close")}
         onRequestClose={() => setValidationOpen(false)}
       >
-        <ul className="list-disc space-y-2 pl-5">
+        {checking || !validation || validation.source !== model.source ? (
+          <p role="status">{t("Dokument wird geprüft …", "Validating document …")}</p>
+        ) : validation.value.valid ? (
+          <p role="status">{t("Die Datei entspricht dem GAEB-Schema.", "The file conforms to the GAEB schema.")}</p>
+        ) : <ul className="list-disc space-y-2 pl-5">
           {validation?.value.issues.map((issue, index) => (
             <li key={index}>
               {issue.line ? `${t("Zeile", "Line")} ${issue.line}: ` : ""}
@@ -1692,7 +1725,7 @@ export function GaebEditor({
                 : issue.message}
             </li>
           ))}
-        </ul>
+        </ul>}
       </Modal>
       <Modal
         open={shortcutsOpen}

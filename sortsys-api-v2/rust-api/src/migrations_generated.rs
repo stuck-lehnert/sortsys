@@ -229,4 +229,8 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
         "261211120000_independent_offer_scope",
         include_str!("../migrations/261211120000_independent_offer_scope.sql"),
     ),
+    (
+        "261211160000_commercial_derivations",
+        include_str!("../migrations/261211160000_commercial_derivations.sql"),
+    ),
 ];

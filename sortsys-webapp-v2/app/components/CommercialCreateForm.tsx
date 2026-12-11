@@ -18,16 +18,9 @@ import {
   readGaebFile,
   storeCommercialDocument,
   type CommercialKind,
+  type GaebDerivationSource,
 } from "~/lib/commercial";
 import { MyCallout } from "~/components/MyCallout";
-
-export type OfferSource = {
-  xml: string;
-  fileName: string;
-  referenceXml?: string | null;
-  documentId?: string;
-  version?: bigint;
-};
 
 export function CommercialCreateForm({
   kind = "offer",
@@ -40,7 +33,7 @@ export function CommercialCreateForm({
   kind?: CommercialKind;
   projectId?: string;
   projectTitle?: string;
-  source?: OfferSource;
+  source?: GaebDerivationSource;
   onCreated: (id: string) => void;
   hideHeading?: boolean;
 }) {
@@ -51,7 +44,7 @@ export function CommercialCreateForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [createdId, setCreatedId] = useState<string>();
-  const [imported, setImported] = useState<OfferSource>();
+  const [imported, setImported] = useState<GaebDerivationSource>();
   const inputRef = useRef<HTMLInputElement>(null);
   const selectedSource = source ?? imported;
   const importInquiry = async (file: File) => {
@@ -77,7 +70,9 @@ export function CommercialCreateForm({
       const sourceModel = selectedSource
         ? new GaebDocument(selectedSource.xml, selectedSource.fileName)
         : undefined;
-      const inquiry = sourceModel?.phase === "83" ? selectedSource : undefined;
+      const inquiry = sourceModel?.phase === "83" && !selectedSource?.documentId
+        ? selectedSource
+        : undefined;
       const [organization, organizationError] = await client.query(
         "settings.organization.get",
         undefined,
@@ -118,6 +113,7 @@ export function CommercialCreateForm({
       if (!existing.documents.some((doc) => doc.purpose === "offer")) {
         let sourceDocumentId = selectedSource?.documentId;
         let sourceVersion = selectedSource?.version;
+        let sourceProjectFileId = selectedSource?.sourceProjectFileId;
         if (inquiry) {
           const savedInquiry = existing.documents.find((doc) => doc.purpose === "inquiry");
           if (savedInquiry) {
@@ -132,10 +128,13 @@ export function CommercialCreateForm({
               fileName: `${inquiry.fileName.replace(/[\\/]/g, "_").replace(/\.[^.]+$/, "")}.x83`,
               xml: inquiry.xml,
               readOnly: sourceModel?.signed === true,
+              sourceProjectFileId,
+              sourceVersion,
             });
             sourceDocumentId = original.id;
             sourceVersion = 1n;
           }
+          sourceProjectFileId = undefined;
         }
         await storeCommercialDocument({
           caseId: id,
@@ -145,6 +144,7 @@ export function CommercialCreateForm({
           readOnly: false,
           netAmount: documentAmount(offerXml),
           sourceDocumentId,
+          sourceProjectFileId,
           sourceVersion,
         });
       }

@@ -271,9 +271,10 @@ test(
     );
     assert.equal(await page.evaluate(() => window.__nativePrints), 0);
     assert.deepEqual(await page.locator(".gaeb-ribbon-group-label").allTextContents(), [
-      "Schrift",
-      "Absatz",
       "Positionen",
+      "Text",
+      "Ansicht",
+      "Ausgabe",
     ]);
     assert.equal(await page.locator(".gaeb-status").count(), 0);
     const button = page.getByRole("button", {
@@ -408,8 +409,9 @@ test("X89 exports XRechnung and the identical XML in a ZUGFeRD PDF", { timeout: 
       await page.locator('input[type="file"]').first().setInputFiles({
         name, mimeType: "application/xml", buffer: Buffer.from(xml),
       });
-      await page.getByRole("tab", { name: "Datei", exact: true }).click();
-      await page.getByRole("button", { name: "E-Rechnung exportieren", exact: true }).click();
+      await page.getByRole("tab", { name: "Start", exact: true }).click();
+      await page.getByRole("tabpanel", { name: "Start", exact: true })
+        .getByRole("button", { name: "E-Rechnung exportieren", exact: true }).click();
     };
     const details = {
       "Leitweg-ID oder Käuferreferenz": "991-12345-68",
@@ -532,7 +534,12 @@ test("ribbon tabs group real commands, retain text selection and support keyboar
   await page.getByRole("tabpanel", { name: "Datei", exact: true })
     .getByRole("button", { name: "Drucken", exact: true }).waitFor();
   await page.getByRole("tab", { name: "Datei", exact: true }).press("ArrowRight");
-  await page.getByRole("tabpanel", { name: "Start", exact: true }).waitFor();
+  const home = page.getByRole("tabpanel", { name: "Start", exact: true });
+  await home.getByRole("button", { name: "Dokument prüfen", exact: true }).click();
+  const validation = page.getByRole("dialog", { name: "Prüfmeldungen", exact: true });
+  await validation.getByText("Die Datei entspricht dem GAEB-Schema.").waitFor();
+  await validation.getByRole("button", { name: "Schließen", exact: true }).click();
+  await home.waitFor();
   if (process.env.SORTSYS_UI_SCREENSHOTS)
     await page.screenshot({
       path: join(
@@ -4966,10 +4973,13 @@ test("alternative, cost, trade and billing chains produce native schema-valid do
     new URL("./fixtures/native-seed/demo.x94", import.meta.url),
     "utf8",
   );
+  const scopes = await Promise.all(["80", "81", "82", "83", "52"].map((phase) =>
+    readFile(new URL(`./fixtures/native-seed/demo.x${phase}`, import.meta.url), "utf8"),
+  ));
   const page = await browser.newPage();
   await page.goto(base);
   const result = await page.evaluate(
-    async ({ fixture, quote }) => {
+    async ({ fixture, quote, scopes }) => {
       const {
         GaebDocument,
         deriveGaebDocument,
@@ -4993,6 +5003,12 @@ test("alternative, cost, trade and billing chains produce native schema-valid do
         });
         return d;
       };
+      for (const scope of scopes) {
+        await check(deriveGaebDocument(scope, "84", { editableOffer: true }), "84");
+        await check(deriveGaebDocument(scope, "31"), "31");
+        await check(deriveGaebDocument(scope, "93"), "93");
+        await check(deriveGaebDocument(scope, "83"), "83");
+      }
       await check(deriveGaebDocument(fixture, "85"), "85");
       let cost = await check(deriveGaebDocument(fixture, "52"), "52");
       cost = new GaebDocument(
@@ -5095,7 +5111,7 @@ test("alternative, cost, trade and billing chains produce native schema-valid do
         small: small.value(small.child(small.root, "Invoice"), "TotalGross"),
       };
     },
-    { fixture, quote },
+    { fixture, quote, scopes },
   );
   for (const r of result.checks)
     assert.equal(r.valid, true, `X${r.phase}: ${JSON.stringify(r.issues)}`);

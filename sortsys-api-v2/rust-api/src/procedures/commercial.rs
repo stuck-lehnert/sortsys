@@ -121,11 +121,21 @@ pub(crate) async fn get_case(
     let (auth, pool) = access(state, context, false).await?;
     let case = case_by_id(&pool, id).await?;
     let documents = super::commercial_documents::list(&pool, &case).await?;
+    let derived_documents = sqlx::query_as(
+        "SELECT d.id,d.case_id,d.file_name,d.source_document_id FROM commercial_documents d \
+         JOIN commercial_documents source ON source.id=d.source_document_id \
+         WHERE source.case_id=$1 AND d.case_id<>$1 ORDER BY d.created_at DESC,d.id DESC",
+    )
+    .bind(id)
+    .fetch_all(&pool)
+    .await
+    .map_err(internal)?;
     let events=sqlx::query_as::<_,CaseEvent>("SELECT event.id,event.action,event.previous_status,event.status,event.created_at,CONCAT_WS(' ',actor.first_name,actor.last_name) AS actor FROM commercial_case_events event LEFT JOIN users actor ON actor.id=event.created_by_user_id WHERE event.case_id=$1 ORDER BY event.created_at,event.id").bind(id).fetch_all(&pool).await.map_err(internal)?;
     let invoice = super::commercial_billing::details(&pool, id).await?;
     Ok(CaseDetail {
         case,
         documents,
+        derived_documents,
         events,
         invoice,
         can_manage: auth.can_do("manage:projects"),
@@ -139,6 +149,7 @@ async fn create_case(
     let (auth, pool) = access(state, context, true).await?;
     trim_required(&mut input.title, "title", 127)?;
     if ![
+        "inquiry",
         "offer",
         "variation",
         "alternative",
@@ -159,7 +170,15 @@ async fn create_case(
             "A new main offer must start before a new project",
         ));
     }
-    if !matches!(input.kind.as_str(), "offer" | "alternative") && input.project_id.is_none() {
+    let prepares_work = matches!(
+        input.kind.as_str(),
+        "measurement" | "calculation" | "procurement" | "subcontract"
+    );
+    let invoice = super::commercial_billing::is_invoice(&input.kind);
+    if input.project_id.is_none()
+        && !(matches!(input.kind.as_str(), "offer" | "alternative" | "inquiry")
+            || (prepares_work || invoice) && input.parent_case_id.is_some())
+    {
         return Err(bad_request("This workflow belongs to an existing project"));
     }
     if let Some(project) = input.project_id {
@@ -173,29 +192,15 @@ async fn create_case(
             return Err(bad_request("The project must be active"));
         }
     }
-    if matches!(input.kind.as_str(), "measurement" | "subcontract")
-        && (input.parent_case_id.is_none() || input.scope_item_ids.is_empty())
+    if (matches!(input.kind.as_str(), "measurement" | "subcontract")
+        && input.scope_item_ids.is_empty())
+        || (input.kind == "subcontract" && input.parent_case_id.is_none())
     {
         return Err(bad_request(
             "Choose an accepted contract and its work items",
         ));
     }
-    if let Some(parent) = input.parent_case_id {
-        let parent = case_by_id(&pool, parent).await?;
-        if parent.project_id != input.project_id
-            || !["offer", "variation", "alternative"].contains(&parent.kind.as_str())
-            || (input.kind != "alternative" && parent.status != "accepted")
-            || (input.kind == "alternative"
-                && !["draft", "sent", "accepted"].contains(&parent.status.as_str()))
-        {
-            return Err(bad_request("Choose an accepted contract in this project"));
-        }
-    }
-    if (input.kind == "alternative"
-        || super::commercial_billing::is_invoice(&input.kind)
-        || input.kind == "calculation")
-        && input.parent_case_id.is_none()
-    {
+    if (input.kind == "alternative" || invoice) && input.parent_case_id.is_none() {
         return Err(bad_request("Choose the related contract or main offer"));
     }
     if input.billing_basis.is_some() && !super::commercial_billing::is_invoice(&input.kind) {
@@ -221,21 +226,9 @@ async fn create_case(
     {
         return Err(bad_request("Invalid work package scope"));
     }
-    if input.customer_id.is_none()
-        && matches!(
-            input.kind.as_str(),
-            "variation" | "measurement" | "invoice" | "progress_invoice" | "final_invoice"
-        )
-        && let Some(project) = input.project_id
-    {
-        input.customer_id = sqlx::query_scalar("SELECT customer_id FROM projects WHERE id=$1")
-            .bind(project)
-            .fetch_one(&pool)
-            .await
-            .map_err(internal)?;
-    }
     let actor = auth.user.id.parse::<i64>().map_err(internal)?;
     let prefix = match input.kind.as_str() {
+        "inquiry" => "LV",
         "offer" => "ANG",
         "variation" => "NTR",
         "subcontract" => "VER",
@@ -246,7 +239,44 @@ async fn create_case(
         _ => "AUF",
     };
     let mut tx = pool.begin().await.map_err(internal)?;
-    if super::commercial_billing::is_invoice(&input.kind) {
+    if let Some(parent) = input.parent_case_id {
+        let parent = locked_case(&mut tx, parent).await?;
+        let contract = matches!(parent.kind.as_str(), "offer" | "variation" | "alternative");
+        let preparatory = matches!(parent.status.as_str(), "draft" | "sent" | "accepted");
+        let allowed = match input.kind.as_str() {
+            "inquiry" => true,
+            "measurement" | "calculation" | "procurement" => {
+                (contract && preparatory)
+                    || (matches!(
+                        parent.kind.as_str(),
+                        "inquiry" | "subcontract" | "calculation"
+                    ) && parent.status != "cancelled")
+            }
+            "subcontract" | "alternative" | "invoice" | "progress_invoice" | "final_invoice" => {
+                contract && preparatory
+            }
+            _ => contract && parent.status == "accepted",
+        };
+        if parent.project_id != input.project_id || !allowed {
+            return Err(bad_request(
+                "Choose the related contract or scope in this project",
+            ));
+        }
+        if input.customer_id.is_none() && (invoice || input.kind == "measurement") {
+            input.customer_id = parent.customer_id;
+        }
+    }
+    if input.customer_id.is_none()
+        && (invoice || matches!(input.kind.as_str(), "variation" | "measurement"))
+        && let Some(project) = input.project_id
+    {
+        input.customer_id = sqlx::query_scalar("SELECT customer_id FROM projects WHERE id=$1")
+            .bind(project)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(internal)?;
+    }
+    if invoice {
         super::commercial_billing::check_creation(
             &mut tx,
             input.parent_case_id.unwrap(),
@@ -254,7 +284,6 @@ async fn create_case(
         )
         .await?;
     }
-    let invoice = super::commercial_billing::is_invoice(&input.kind);
     let basis = basis.to_owned();
     let reference = if matches!(input.kind.as_str(), "offer" | "alternative") {
         offer_numbering::allocate_number(&mut tx, Utc::now().date_naive()).await?
@@ -312,7 +341,9 @@ fn valid_transition(kind: &str, from: &str, to: &str) -> bool {
                 | ("draft", "cancelled")
         ),
         "calculation" => matches!((from, to), ("draft", "approved") | ("draft", "cancelled")),
-        "invoice" | "progress_invoice" | "final_invoice" => from == "draft" && to == "cancelled",
+        "inquiry" | "invoice" | "progress_invoice" | "final_invoice" => {
+            from == "draft" && to == "cancelled"
+        }
         _ => false,
     }
 }
@@ -330,6 +361,19 @@ async fn transition_case(
     }
     if !valid_transition(&locked.kind, &locked.status, &input.status) {
         return Err(bad_request("This workflow transition is not allowed"));
+    }
+    if locked.kind == "subcontract" && input.status == "awarded" {
+        let accepted: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM commercial_cases c JOIN commercial_cases parent ON parent.id=c.parent_case_id \
+             WHERE c.id=$1 AND c.project_id=parent.project_id AND parent.status='accepted')",
+        )
+        .bind(input.id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(internal)?;
+        if !accepted {
+            return Err(bad_request("Choose an accepted project contract"));
+        }
     }
     if let Some(project) = locked.project_id {
         let active: bool =
@@ -529,6 +573,24 @@ async fn create_project(
         sqlx::query("UPDATE commercial_cases SET project_id=$2 WHERE id=(SELECT parent_case_id FROM commercial_cases WHERE id=$1) AND project_id IS NULL")
             .bind(id).bind(project_id).execute(&mut *tx).await.map_err(internal)?;
     }
+    loop {
+        let updated = sqlx::query(
+            "WITH RECURSIVE linked(id) AS ( \
+                SELECT $1::bigint UNION SELECT child.id FROM commercial_cases child \
+                JOIN linked ON child.parent_case_id=linked.id WHERE child.project_id IS NULL OR child.project_id=$2 \
+             ) UPDATE commercial_cases SET project_id=$2 WHERE id IN (SELECT id FROM linked) AND project_id IS NULL",
+        )
+        .bind(id)
+        .bind(project_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(internal)?;
+        // A child creation already holding its parent lock can commit while
+        // the first update waits. The next statement sees the committed child.
+        if updated.rows_affected() == 0 {
+            break;
+        }
+    }
     sqlx::query("INSERT INTO project_financial_entries(project_id,type,amount,comment,created_by_user_id,commercial_case_id) SELECT $2,'offer',net_amount::double precision,reference||': '||title,$3,id FROM commercial_cases WHERE id=$1 ON CONFLICT(commercial_case_id) DO NOTHING").bind(id).bind(project_id).bind(actor).execute(&mut *tx).await.map_err(internal)?;
     event(
         &mut tx,
@@ -561,9 +623,19 @@ pub fn document_editable(case: &CommercialCase, purpose: &str, read_only: bool) 
         return false;
     }
     match purpose {
-        "confirmation" => matches!(case.status.as_str(), "accepted" | "awarded"),
+        "confirmation" => confirmation_editable(case),
         "order" | "purchase_order" => matches!(case.status.as_str(), "requested" | "accepted"),
         _ => case.status == "draft",
+    }
+}
+
+pub fn confirmation_editable(case: &CommercialCase) -> bool {
+    match case.kind.as_str() {
+        "offer" | "variation" | "alternative" => {
+            matches!(case.status.as_str(), "draft" | "sent" | "accepted")
+        }
+        "subcontract" => case.status == "awarded",
+        _ => false,
     }
 }
 
@@ -573,7 +645,7 @@ pub struct CommercialCase {
     pub id: Id,
     pub reference: String,
     #[ts(
-        type = "'offer'|'variation'|'alternative'|'subcontract'|'measurement'|'procurement'|'calculation'|'invoice'|'progress_invoice'|'final_invoice'"
+        type = "'offer'|'variation'|'alternative'|'subcontract'|'measurement'|'procurement'|'calculation'|'invoice'|'progress_invoice'|'final_invoice'|'inquiry'"
     )]
     pub kind: String,
     #[ts(
@@ -603,9 +675,18 @@ pub struct CommercialCase {
 pub(crate) struct CaseDetail {
     case: CommercialCase,
     documents: Vec<super::commercial_documents::Document>,
+    derived_documents: Vec<DerivedDocument>,
     events: Vec<CaseEvent>,
     can_manage: bool,
     invoice: Option<super::commercial_billing::InvoiceDetails>,
+}
+#[derive(Serialize, FromRow, TS)]
+#[serde(rename_all = "camelCase")]
+struct DerivedDocument {
+    id: Id,
+    case_id: Id,
+    file_name: String,
+    source_document_id: Id,
 }
 #[derive(Serialize, FromRow, TS)]
 #[serde(rename_all = "camelCase")]

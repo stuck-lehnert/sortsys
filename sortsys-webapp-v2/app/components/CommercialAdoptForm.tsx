@@ -17,6 +17,8 @@ export type ExistingContractSource = {
   phase: "84" | "85" | "86" | "87";
   referenceXml?: string;
   referenceName?: string;
+  sourceProjectFileId?: string;
+  version?: bigint;
 };
 
 /** Give a legacy project a native contract without recreating its bookkeeping. */
@@ -78,6 +80,8 @@ export function CommercialAdoptForm({
               referenceXml: source.referenceXml ?? null,
               offerXml: offerXml ?? null,
               netAmount,
+              sourceProjectFileId: source.sourceProjectFileId,
+              sourceVersion: source.version,
             },
           );
           if (failure || !value) throw failure ?? new Error("adoption-failed");

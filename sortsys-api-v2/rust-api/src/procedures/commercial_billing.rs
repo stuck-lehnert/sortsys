@@ -136,10 +136,9 @@ async fn billing_context(
     let (_, pool) = commercial::access(state, context, false).await?;
     let parent = commercial::case_by_id(&pool, input.contract_case_id).await?;
     if !matches!(parent.kind.as_str(), "offer" | "variation" | "alternative")
-        || parent.status != "accepted"
-        || parent.project_id.is_none()
+        || !matches!(parent.status.as_str(), "draft" | "sent" | "accepted")
     {
-        return Err(bad_request("Choose an accepted project contract"));
+        return Err(bad_request("Choose the related offer or contract"));
     }
     let mut tx = pool.begin().await.map_err(internal)?;
     let invoices = prior(&mut tx, parent.id).await?;
@@ -151,7 +150,7 @@ async fn billing_context(
         has_final_invoice,
     })
 }
-/// Called while the accepted contract is locked, before inserting any invoice.
+/// Serialize invoice drafts against their shared offer or contract.
 pub async fn check_creation(
     connection: &mut PgConnection,
     parent: Id,
@@ -177,6 +176,28 @@ pub async fn check_creation(
         ));
     }
     Ok(())
+}
+
+/// Lock in the same order as project assignment, which updates the contract's
+/// prepared invoices while holding the contract lock.
+pub async fn lock_invoice_parent(
+    connection: &mut PgConnection,
+    case_id: Id,
+) -> RpcResult<Option<CommercialCase>> {
+    let parent_id = sqlx::query_scalar(
+        "SELECT parent_case_id FROM commercial_cases WHERE id=$1 AND parent_case_id IS NOT NULL \
+         AND kind IN ('invoice','progress_invoice','final_invoice')",
+    )
+    .bind(case_id)
+    .fetch_optional(&mut *connection)
+    .await
+    .map_err(internal)?;
+    match parent_id {
+        Some(parent_id) => commercial::locked_case(connection, parent_id)
+            .await
+            .map(Some),
+        None => Ok(None),
+    }
 }
 fn cents(value: &str) -> RpcResult<i128> {
     let mut parts = value.split('.');
@@ -264,11 +285,6 @@ pub async fn validate_document(
     let parent = case
         .parent_case_id
         .ok_or_else(|| bad_request("Choose a contract"))?;
-    sqlx::query("SELECT id FROM commercial_cases WHERE id=$1 FOR UPDATE")
-        .bind(parent)
-        .fetch_one(&mut *connection)
-        .await
-        .map_err(internal)?;
     let doc = roxmltree::Document::parse(xml).map_err(|_| bad_request("Invalid invoice XML"))?;
     let root = doc.root_element();
     if root.tag_name().namespace() != Some("http://www.gaeb.de/GAEB_DA_XML/DA89/3.3") {
@@ -530,9 +546,17 @@ async fn issue_invoice(
     let (auth, pool) = commercial::access(state, context, true).await?;
     let actor = auth.user.id.parse::<i64>().map_err(internal)?;
     let mut tx = pool.begin().await.map_err(internal)?;
+    let contract = lock_invoice_parent(&mut tx, input.id).await?;
     let case = commercial::locked_case(&mut tx, input.id).await?;
     if !is_invoice(&case.kind) || case.status != "draft" {
         return Err(commercial::conflict("Only an invoice draft can be issued"));
+    }
+    let contract = contract.ok_or_else(|| bad_request("Choose a contract"))?;
+    if contract.status != "accepted"
+        || case.project_id.is_none()
+        || case.project_id != contract.project_id
+    {
+        return Err(bad_request("Choose an accepted project contract"));
     }
     let row:(Id,String,String,i64)=sqlx::query_as("SELECT id,object_key,file_name,version FROM commercial_documents WHERE case_id=$1 AND purpose='invoice' FOR UPDATE").bind(case.id).fetch_optional(&mut *tx).await.map_err(internal)?.ok_or_else(not_found)?;
     let storage = xml_documents::required_storage(state, &auth.tenant).await?;

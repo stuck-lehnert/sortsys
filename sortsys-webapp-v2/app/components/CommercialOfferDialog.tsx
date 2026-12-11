@@ -24,6 +24,7 @@ import { useCommercialDialogFrame } from "./CommercialDialogFrame";
 import { MyCallout } from "./MyCallout";
 import { MyTable } from "./MyTable";
 import type { GaebWorkspaceHandle } from "./GaebFileModal";
+import type { InCaseDerivationKind } from "./CommercialDerivationDialog";
 import { uiText } from "~/lib/i18n";
 import { formatDate } from "~/lib/format";
 import {
@@ -40,7 +41,6 @@ const GaebWorkspace = lazy(() => import("./GaebFileModal"));
 type Actions = {
   deleteOffer: () => Promise<boolean>;
   startPricing: () => void;
-  createAlternative: () => void;
   openDocument: (id: string) => void;
   importInquiry: () => void;
   importOrder: () => void;
@@ -50,7 +50,7 @@ type Actions = {
   reject: () => void;
   withdraw: () => void;
   createProject: () => void;
-  createConfirmation: () => void;
+  deriveInCase: (kind: InCaseDerivationKind, sourceId: string, version: bigint) => Promise<void>;
   finalizeConfirmation: () => void;
   createOffer: () => void;
   download: (doc: CommercialDocument) => void;
@@ -137,160 +137,155 @@ export function CommercialOfferDialog({
       )}
     </>
   );
-  const toolbar = (
-    <>
-      {canManage &&
-        current.kind !== "alternative" &&
-        (offer || inquiry) &&
-        ["draft", "sent", "accepted"].includes(current.status) && (
-          <EditorIconButton
-            showLabel
-            icon={DocumentAdd}
-            label={uiText("Nebenangebot erstellen", "Create alternative offer")}
-            disabled={busy}
-            onClick={actions.createAlternative}
-          />
-        )}
-
-      {canManage && current.kind !== "alternative" && draft && !offer && (
+  const offerOpen = !!active && active.id === offer?.id;
+  const inquiryOpen = active?.phase === "83";
+  const orderOpen = !!active && active.id === order?.id;
+  const confirmationOpen = !!active && active.id === confirmation?.id;
+  const offerOrOrder = offerOpen || orderOpen;
+  const canDeleteOffer = canManage && !current.projectId &&
+    ["offer", "alternative"].includes(current.kind) && (offerOpen || !active);
+  const canReviseOffer = canManage && offerOpen && current.status === "sent";
+  const canWithdrawOffer = canManage && offerOpen && ["draft", "sent"].includes(current.status);
+  const primaryActions = [
+    canManage && current.kind !== "alternative" && draft && !offer && (inquiryOpen || !active) && (
+      <EditorIconButton
+        key="import-inquiry"
+        showLabel
+        icon={Upload}
+        label={uiText("Leistungsanfrage einlesen", "Read work inquiry")}
+        disabled={busy}
+        onClick={actions.importInquiry}
+      />
+    ),
+    canManage &&
+      current.kind !== "alternative" &&
+      draft &&
+      ((!offer && !active) || (inquiryOpen && (!offer || sourceStale)) || (offerOpen && sourceStale)) && (
         <EditorIconButton
+          key="pricing"
           showLabel
-          icon={Upload}
-          label={uiText("Leistungsanfrage einlesen", "Read work inquiry")}
+          icon={Calculator}
+          label={
+            !offer
+              ? uiText("Kalkulation beginnen", "Start pricing")
+              : uiText("Kalkulation aktualisieren", "Update pricing")
+          }
+          disabled={busy || !inquiry}
+          onClick={actions.startPricing}
+        />
+      ),
+    canManage &&
+      draft &&
+      offer &&
+      !sourceStale &&
+      offerOpen && (
+        <EditorIconButton
+          key="submit"
+          showLabel
+          icon={DocumentExport}
+          label={uiText("Abgabe erfassen", "Record submission")}
           disabled={busy}
-          onClick={actions.importInquiry}
+          onClick={actions.submit}
         />
-      )}
-      {canManage &&
-        current.kind !== "alternative" &&
-        draft &&
-        (!offer || sourceStale) && (
-          <EditorIconButton
-            showLabel
-            icon={Calculator}
-            label={
-              !offer
-                ? uiText("Kalkulation beginnen", "Start pricing")
-                : uiText("Kalkulation aktualisieren", "Update pricing")
-            }
-            disabled={busy || !inquiry}
-            onClick={actions.startPricing}
-          />
-        )}
-      {canManage &&
-        draft &&
-        offer &&
-        !sourceStale &&
-        active?.id === offer.id && (
-          <EditorIconButton
-            showLabel
-            icon={DocumentExport}
-            label={uiText("Abgabe erfassen", "Record submission")}
-            disabled={busy}
-            onClick={actions.submit}
-          />
-        )}
-      {canManage && current.status === "sent" && (
+      ),
+    canManage && offerOrOrder && current.status === "sent" && (
+      <EditorIconButton
+        key="accept"
+        showLabel
+        icon={DocumentSigned}
+        label={uiText("Annahme erfassen", "Record acceptance")}
+        disabled={busy || awaitingReview}
+        onClick={actions.accept}
+      />
+    ),
+    canManage &&
+      current.status === "accepted" &&
+      (offerOrOrder || confirmationOpen) &&
+      !current.projectId &&
+      ["offer", "alternative"].includes(current.kind) && (
         <EditorIconButton
-          showLabel
-          icon={DocumentSigned}
-          label={uiText("Annahme erfassen", "Record acceptance")}
-          disabled={busy || awaitingReview}
-          onClick={actions.accept}
-        />
-      )}
-      {canManage &&
-        current.status === "accepted" &&
-        !current.projectId &&
-        ["offer", "alternative"].includes(current.kind) && (
-          <EditorIconButton
-            showLabel
-            icon={DocumentAdd}
-            label={uiText(
-              "Projekt aus Angebot anlegen",
-              "Create project from offer",
-            )}
-            disabled={busy}
-            onClick={actions.createProject}
-          />
-        )}
-      {canManage && ["sent", "accepted"].includes(current.status) && !order && (
-        <EditorIconButton
-          showLabel
-          icon={Upload}
-          label={uiText("Auftrag des Kunden öffnen", "Open customer order")}
-          disabled={busy}
-          onClick={actions.importOrder}
-        />
-      )}
-      {canManage && current.status === "accepted" && (order || offer) && !confirmation && (
-        <EditorIconButton
+          key="create-project"
           showLabel
           icon={DocumentAdd}
           label={uiText(
-            "Auftragsbestätigung erstellen",
-            "Create order confirmation",
+            "Projekt aus Angebot anlegen",
+            "Create project from offer",
           )}
-          disabled={busy || awaitingReview}
-          onClick={actions.createConfirmation}
-        />
-      )}
-      {canManage && confirmation && !confirmation.readOnly && (
-        <EditorIconButton
-          showLabel
-          icon={Checkmark}
-          label={uiText("Bestätigung abschließen", "Finalize confirmation")}
           disabled={busy}
-          onClick={actions.finalizeConfirmation}
+          onClick={actions.createProject}
         />
-      )}
-      {visibleDocuments
-        .filter((doc) => doc.id !== active?.id)
-        .map((doc) => (
-          <EditorIconButton
-            key={doc.id}
-            showLabel
-            icon={
-              doc.purpose === "offer"
-                ? Calculator
-                : doc.purpose === "inquiry"
-                  ? DocumentTasks
-                  : Document
-            }
-            label={
-              doc.purpose === "offer"
-                ? doc.independentScope
-                  ? uiText("Angebot (X84) öffnen", "Open offer (X84)")
-                  : uiText("Kalkulation öffnen", "Open pricing")
-                : doc.purpose === "inquiry"
-                  ? offer?.independentScope
-                    ? uiText("Leistungsverzeichnis (X83) öffnen", "Open bill of quantities (X83)")
-                    : canManage && draft && !doc.readOnly
-                    ? uiText("Leistungsumfang bearbeiten", "Edit scope of work")
-                    : uiText("Leistungsumfang ansehen", "View scope of work")
-                  : doc.purpose === "order"
-                    ? uiText("Kundenauftrag ansehen", "View customer order")
-                    : doc.purpose === "confirmation"
-                      ? uiText(
-                          "Auftragsbestätigung öffnen",
-                          "Open order confirmation",
-                        )
-                      : purposeLabel(doc, current.kind)
-            }
-            disabled={busy}
-            onClick={() => actions.openDocument(doc.id)}
-          />
-        ))}
-      {order && offer && (
-        <EditorIconButton
-          showLabel
-          icon={Checkmark}
-          label={uiText("Auftrag prüfen", "Review customer order")}
-          disabled={busy || review.pending}
-          onClick={() => setReviewOpen(true)}
-        />
-      )}
-      {canManage && current.status === "sent" && (
+      ),
+    canManage && offerOpen && ["sent", "accepted"].includes(current.status) && !order && (
+      <EditorIconButton
+        key="open-order"
+        showLabel
+        icon={Upload}
+        label={uiText("Auftrag des Kunden öffnen", "Open customer order")}
+        disabled={busy}
+        onClick={actions.importOrder}
+      />
+    ),
+    canManage && current.status === "accepted" && confirmationOpen && confirmation && !confirmation.readOnly && (
+      <EditorIconButton
+        key="finalize-confirmation"
+        showLabel
+        icon={Checkmark}
+        label={uiText("Bestätigung abschließen", "Finalize confirmation")}
+        disabled={busy}
+        onClick={actions.finalizeConfirmation}
+      />
+    ),
+    offerOrOrder && order && offer && (
+    <EditorIconButton
+      key="review-order"
+      showLabel
+      icon={Checkmark}
+      label={uiText("Auftrag prüfen", "Review customer order")}
+      disabled={busy || review.pending}
+      onClick={() => setReviewOpen(true)}
+    />
+    ),
+  ].filter(Boolean);
+  const relatedDocuments = visibleDocuments
+    .filter((doc) => doc.id !== active?.id)
+    .map((doc) => (
+      <EditorIconButton
+        key={doc.id}
+        showLabel
+        icon={
+          doc.purpose === "offer"
+            ? Calculator
+            : doc.purpose === "inquiry"
+              ? DocumentTasks
+              : Document
+        }
+        label={
+          doc.purpose === "offer"
+            ? doc.independentScope
+              ? uiText("Angebot (X84) öffnen", "Open offer (X84)")
+              : uiText("Kalkulation öffnen", "Open pricing")
+            : doc.purpose === "inquiry"
+              ? offer?.independentScope
+                ? uiText("Leistungsverzeichnis (X83) öffnen", "Open bill of quantities (X83)")
+                : canManage && draft && !doc.readOnly
+                ? uiText("Leistungsumfang bearbeiten", "Edit scope of work")
+                : uiText("Leistungsumfang ansehen", "View scope of work")
+              : doc.purpose === "order"
+                ? uiText("Kundenauftrag ansehen", "View customer order")
+                : doc.purpose === "confirmation"
+                  ? uiText(
+                      "Auftragsbestätigung öffnen",
+                      "Open order confirmation",
+                    )
+                  : purposeLabel(doc, current.kind)
+        }
+        disabled={busy}
+        onClick={() => actions.openDocument(doc.id)}
+      />
+    ));
+  const administration = (canReviseOffer || canWithdrawOffer || canDeleteOffer) ? (
+    <>
+      {canReviseOffer && (
         <>
           <EditorIconButton
             showLabel
@@ -308,7 +303,7 @@ export function CommercialOfferDialog({
           />
         </>
       )}
-      {canManage && ["draft", "sent"].includes(current.status) && (
+      {canWithdrawOffer && (
         <EditorIconButton
           showLabel
           icon={Close}
@@ -317,29 +312,35 @@ export function CommercialOfferDialog({
           onClick={actions.withdraw}
         />
       )}
-      <EditorIconButton
-        showLabel
-        icon={RecentlyViewed}
-        label={uiText("Vorgangsverlauf", "Workflow history")}
-        onClick={() => setHistoryOpen(true)}
-      />
-      {canManage && ["offer", "alternative"].includes(current.kind) && (
+      {canDeleteOffer && (
         <EditorIconButton
           showLabel
           icon={TrashCan}
-          label={uiText("Angebot löschen", "Delete offer")}
+          label={current.kind === "alternative"
+            ? uiText("Nebenangebot löschen", "Delete alternative offer")
+            : uiText("Angebot löschen", "Delete offer")}
           disabled={busy}
           onClick={() => setDeleteOpen(true)}
         />
       )}
     </>
+  ) : undefined;
+  const workflowHistory = (
+    <EditorIconButton
+      showLabel
+      icon={RecentlyViewed}
+      label={uiText("Vorgangsverlauf", "Workflow history")}
+      onClick={() => setHistoryOpen(true)}
+    />
   );
   return (
     <>
       <Modal
         open={deleteOpen}
         danger
-        modalHeading={uiText("Angebot löschen?", "Delete offer?")}
+        modalHeading={current.kind === "alternative"
+          ? uiText("Nebenangebot löschen?", "Delete alternative offer?")
+          : uiText("Angebot löschen?", "Delete offer?")}
         primaryButtonText={uiText("Endgültig löschen", "Delete permanently")}
         secondaryButtonText={uiText("Abbrechen", "Cancel")}
         primaryButtonDisabled={busy || !!current.projectId}
@@ -390,7 +391,8 @@ export function CommercialOfferDialog({
             documentTitle={active.purpose === "offer" || active.purpose === "alternative" ? current.title : undefined}
             projectTitle={current.projectTitle ?? undefined}
             documentKind={current.kind}
-            derivationContract={current}
+            derivationContext={detail}
+            onDeriveInCase={actions.deriveInCase}
             onCaseChange={onCaseChange}
             fileActions={
               <EditorIconButton
@@ -401,7 +403,13 @@ export function CommercialOfferDialog({
                 onClick={() => actions.download(active)}
               />
             }
-            toolbarActions={toolbar}
+            confirmationBlocked={busy || awaitingReview}
+            workflowTools={{
+              actions: primaryActions.length ? primaryActions : undefined,
+              documents: relatedDocuments.length ? relatedDocuments : undefined,
+              administration,
+              history: workflowHistory,
+            }}
             workflowNotice={notice}
           />
         </Suspense>
@@ -419,7 +427,10 @@ export function CommercialOfferDialog({
           ) : (
             <>
               <div className="flex flex-wrap items-center gap-2 border-b border-border p-3">
-                {toolbar}
+                {primaryActions}
+                {relatedDocuments}
+                {workflowHistory}
+                {administration}
               </div>
               {notice}
               {canManage && draft && current.kind !== "alternative" && (
@@ -448,7 +459,10 @@ export function CommercialOfferDialog({
           closeButtonLabel={uiText("Schließen", "Close")}
         >
           <div className="flex flex-wrap items-center gap-2 border-b border-border p-3">
-            {toolbar}
+            {primaryActions}
+            {relatedDocuments}
+            {workflowHistory}
+            {administration}
           </div>
           {notice}
           {canManage && draft && current.kind !== "alternative" && (

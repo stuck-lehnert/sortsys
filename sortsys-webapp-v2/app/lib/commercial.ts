@@ -3,6 +3,7 @@ import {
   GaebDocument,
   readGaebInput,
   deriveGaebDocument,
+  GAEB_PHASES,
   gaebPhaseAccent,
   gaebNetAmount,
   validateGaebInBrowser,
@@ -19,8 +20,18 @@ export type CommercialKind = CommercialCase["kind"];
 export type CommercialDerivationSource = {
   caseId: string;
   documentId?: string;
+  version?: bigint;
   adoptedPhase?: GaebPhase;
   fileName: string;
+};
+
+export type GaebDerivationSource = {
+  xml: string;
+  fileName: string;
+  referenceXml?: string | null;
+  documentId?: string;
+  sourceProjectFileId?: string;
+  version?: bigint;
 };
 
 export function contractDocument(
@@ -39,6 +50,7 @@ export function contractDocument(
   );
 }
 export const commercialAccents: Record<CommercialKind, GaebAccent> = {
+  inquiry: "inquiry",
   offer: "offer",
   alternative: "offer",
   variation: "offer",
@@ -50,11 +62,14 @@ export const commercialAccents: Record<CommercialKind, GaebAccent> = {
   subcontract: "trade",
   procurement: "trade",
 };
-export const commercialDocumentAccent = (kind: CommercialKind, phase?: string | null) =>
-  phase === "83" ? gaebPhaseAccent("83") : commercialAccents[kind];
+export const commercialDocumentAccent = (kind: CommercialKind, phase?: string | null) => {
+  const activePhase = GAEB_PHASES.find((value) => value === phase);
+  return activePhase ? gaebPhaseAccent(activePhase) : commercialAccents[kind];
+};
 
 export const kindLabel = (kind: CommercialKind) =>
   ({
+    inquiry: uiText("Leistungsverzeichnis", "Bill of quantities"),
     offer: uiText("Angebot", "Offer"),
     alternative: uiText("Nebenangebot", "Alternative offer"),
     procurement: uiText("Preisanfrage", "Price inquiry"),
@@ -87,7 +102,9 @@ export const purposeLabel = (
 ) =>
   ({
     inquiry:
-      kind === "subcontract"
+      kind === "inquiry"
+        ? kindLabel(kind)
+        : kind === "subcontract"
         ? uiText("Leistungsanfrage", "Work inquiry")
         : doc.readOnly
           ? uiText("Anfrage des Auftraggebers", "Customer inquiry")
@@ -244,8 +261,8 @@ export function commercialError(error: unknown): string {
     [
       "workflow-quantity-difference",
       uiText(
-        "Die Mengen im Nachunternehmerangebot weichen von der Anfrage ab. Kläre die Mengen und öffne das korrigierte Angebot.",
-        "The subcontractor's quantities differ from the inquiry. Resolve them and open the corrected offer.",
+        "Die angebotenen Mengen weichen vom zugehörigen Leistungsverzeichnis ab. Prüfe die Mengen vor dem Ableiten.",
+        "The offered quantities differ from the associated bill of quantities. Check them before deriving a document.",
       ),
     ],
     [
@@ -330,6 +347,34 @@ export function commercialError(error: unknown): string {
       ),
     ],
     [
+      "billing-measurement-scope",
+      uiText(
+        "Mindestens eine Aufmaßposition fehlt im bepreisten Leistungsumfang. Prüfe, ob Aufmaß und Auftrag zusammengehören.",
+        "At least one measured item is missing from the priced scope. Check that the measurement belongs to this contract.",
+      ),
+    ],
+    [
+      "workflow-measurement-approval",
+      uiText(
+        "Für die Abrechnung braucht das Aufmaß eine Freigabe und einen Auftrag mit passenden Preisen.",
+        "Billing requires an approved measurement and a contract with matching prices.",
+      ),
+    ],
+    [
+      "workflow-purchase-draft-exists",
+      uiText(
+        "Für diese Anfrage gibt es bereits einen Bestellentwurf zu einem anderen Angebot. Öffne den Entwurf im Tab „Vorgang“.",
+        "This inquiry already has a purchase draft for a different quote. Open it from the Workflow tab.",
+      ),
+    ],
+    [
+      "choose an accepted project contract",
+      uiText(
+        "Dafür muss das Angebot angenommen und einem Projekt zugeordnet sein.",
+        "Accept the related offer and assign it to a project before completing this step.",
+      ),
+    ],
+    [
       "workflow-reference-required",
       uiText(
         "Zu dieser Preisdatei wird das zugehörige Leistungsverzeichnis benötigt.",
@@ -346,8 +391,8 @@ export function commercialError(error: unknown): string {
     [
       "workflow-scope-required",
       uiText(
-        "Wähle mindestens eine Position für den Leistungsumfang.",
-        "Select at least one item for the scope of work.",
+        "Für das neue Dokument wird mindestens eine Position aus der Grundlage benötigt.",
+        "The new document needs at least one item from the source document.",
       ),
     ],
     [
@@ -420,13 +465,41 @@ export async function loadCommercialDocument(caseId: string, id: string) {
   return value;
 }
 export const documentAmount = gaebNetAmount;
+export async function deriveConfirmation(
+  contract: Pick<CommercialCase, "id" | "reference" | "title" | "customerName">,
+  sourceId: string,
+  version?: bigint,
+  organization?: Pick<DerivationOptions, "ownCompany" | "ownAddress">,
+) {
+  const source = await loadCommercialDocument(contract.id, sourceId);
+  if (version !== undefined && source.version !== version)
+    throw new Error("The source document changed; please refresh it");
+  const xml = await deriveChecked(source.xml, "87", {
+    referenceXml: source.referenceXml ?? undefined,
+    ...organization,
+    partnerName: contract.customerName ?? undefined,
+    title: contract.title,
+  });
+  return storeCommercialDocument({
+    caseId: contract.id,
+    purpose: "confirmation",
+    fileName: `${contract.reference}-Bestaetigung.x87`,
+    xml,
+    readOnly: false,
+    netAmount: documentAmount(xml),
+    sourceDocumentId: sourceId,
+    sourceVersion: source.version,
+  });
+}
 export const editableDocument = (
   item: CommercialCase,
   doc: CommercialDocument,
 ) =>
   !doc.readOnly &&
   (doc.purpose === "confirmation"
-    ? ["accepted", "awarded"].includes(item.status)
+    ? (item.kind === "subcontract"
+        ? item.status === "awarded"
+        : ["draft", "sent", "accepted"].includes(item.status))
     : doc.purpose === "order" || doc.purpose === "purchase_order"
       ? ["requested", "accepted"].includes(item.status)
       : item.status === "draft") &&

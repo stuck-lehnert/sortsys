@@ -129,6 +129,12 @@
   border-top: 1px solid var(--ss-border, var(--border, #ddd));
   scrollbar-width: thin;
 }
+@media (min-width: 1100px) {
+  .gaeb-ribbon-panel[data-ribbon-home] {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+}
 .gaeb-ribbon-group {
   display: flex;
   flex-direction: column;
@@ -143,6 +149,9 @@
 }
 .gaeb-ribbon-group:last-child {
   border-inline-end: 0;
+}
+.gaeb-ribbon-panel[data-ribbon-home] .gaeb-ribbon-group:not(:first-child) {
+  padding-inline: 8px;
 }
 .gaeb-ribbon-group-controls {
   display: flex;
@@ -807,7 +816,7 @@
 .gaeb-takeoff-tools {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 .gaeb-takeoff-options {
   display: flex;
@@ -816,6 +825,9 @@
   min-width: 160px;
   max-width: 210px;
   padding-inline: 4px;
+}
+.gaeb-takeoff-options:has(> label:only-child) {
+  min-width: 136px;
 }
 .gaeb-takeoff-options label {
   display: flex;

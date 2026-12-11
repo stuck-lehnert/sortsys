@@ -245,7 +245,7 @@ export function deriveGaebDocument(
       throw new Error("workflow-missing-prices");
     if (
       source.phase === "84" &&
-      phase === "86" &&
+      (phase === "86" || phase === "87") &&
       priced &&
       prices &&
       prices.quantity(priced) &&

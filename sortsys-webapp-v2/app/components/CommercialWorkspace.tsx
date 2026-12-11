@@ -10,6 +10,7 @@ import Compare from "@carbon/icons-react/es/Compare";
 import RecentlyViewed from "@carbon/icons-react/es/RecentlyViewed";
 import {
   lazy,
+  Fragment,
   Suspense,
   useCallback,
   useImperativeHandle,
@@ -39,7 +40,9 @@ import type {
   GaebWorkspaceHandle,
   GaebSavedRevision,
 } from "~/components/GaebFileModal";
+import type { InCaseDerivationKind } from "./CommercialDerivationDialog";
 import { CommercialOfferDialog } from "~/components/CommercialOfferDialog";
+import { MyDropdown } from "./MyDropdown";
 import { MyCallout } from "~/components/MyCallout";
 import { MyTable } from "~/components/MyTable";
 import { useSessionInfo } from "~/hooks/useSessionInfo";
@@ -49,6 +52,7 @@ import {
   commercialDocumentAccent,
   commercialError,
   deriveChecked,
+  deriveConfirmation,
   documentAmount,
   documentHeading,
   editableDocument,
@@ -68,10 +72,12 @@ const GaebWorkspace = lazy(() => import("~/components/GaebFileModal"));
 export type CommercialWorkspaceHandle = { requestClose: () => void };
 export default function CommercialWorkspace({
   caseId,
+  initialDocumentId,
   onClose,
   closeRef,
 }: {
   caseId: string;
+  initialDocumentId?: string;
   onClose: () => void;
   closeRef?: React.Ref<CommercialWorkspaceHandle>;
 }) {
@@ -91,7 +97,7 @@ export default function CommercialWorkspace({
   const [detail, setDetail] = useState<CommercialDetail>();
   const detailRef = useRef(detail);
   detailRef.current = detail;
-  const [activeId, setActiveId] = useState<string>();
+  const [activeId, setActiveId] = useState(initialDocumentId);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<"accept" | "award" | null>(null);
@@ -208,7 +214,7 @@ export default function CommercialWorkspace({
   }, []);
   useEffect(() => {
     setDetail(undefined);
-    setActiveId(undefined);
+    setActiveId(initialDocumentId);
     setError("");
     setReviewKey("");
     setDifferences([]);
@@ -219,7 +225,7 @@ export default function CommercialWorkspace({
     return () => {
       active = false;
     };
-  }, [refresh]);
+  }, [refresh, initialDocumentId]);
   const run = async (action: () => Promise<void>) => {
     if (busy) return;
     setBusy(true);
@@ -388,43 +394,34 @@ export default function CommercialWorkspace({
       });
       setActiveId(result.id);
     });
-  const createConfirmation = () =>
+  const createConfirmation = (basis: CommercialDocument, expectedVersion: bigint) =>
     run(async () => {
-      const basis = order ?? offer;
       if (!item || !basis) return;
-      const source = await loadCommercialDocument(item.id, basis.id);
-      const xml = await deriveChecked(source.xml, "87", {
-        referenceXml: source.referenceXml ?? undefined,
-        ...(await ownOrganization()),
-        partnerName: item.customerName ?? undefined,
-        title: item.title,
-      });
-      const result = await storeCommercialDocument({
-        caseId: item.id,
-        purpose: "confirmation",
-        fileName: `${item.reference}-Bestaetigung.x87`,
-        xml,
-        readOnly: false,
-        netAmount: documentAmount(xml),
-        sourceDocumentId: basis.id,
-        sourceVersion: source.version,
-      });
+      const result = await deriveConfirmation(item, basis.id, expectedVersion, await ownOrganization());
       setActiveId(result.id);
     });
-  const award = () =>
+  const award = (sourceId = candidate, expectedVersion?: bigint, record = true) =>
     run(async () => {
-      if (!item || !candidate || !inquiry) return;
-      const bid = await loadCommercialDocument(item.id, candidate);
+      if (!item || !sourceId || !inquiry) return;
+      const bid = await loadCommercialDocument(item.id, sourceId);
+      if (expectedVersion !== undefined && bid.version !== expectedVersion)
+        throw new Error("The source document changed; please refresh it");
       const source = await loadCommercialDocument(item.id, inquiry.id);
-      const supplierDoc = suppliers.find((doc) => doc.id === candidate)!;
-      const xml = await deriveChecked(bid.xml, purchasing ? "96" : "86", {
+      const supplierDoc = suppliers.find((doc) => doc.id === sourceId);
+      if (!supplierDoc) throw new Error("workflow-reference-required");
+      const existing = order;
+      const keepDraft = purchasing && existing?.sourceDocumentId === sourceId &&
+        existing.sourceVersion === bid.version;
+      if (!record && existing && !keepDraft) throw new Error("workflow-purchase-draft-exists");
+      const xml = keepDraft
+        ? (await loadCommercialDocument(item.id, existing.id)).xml
+        : await deriveChecked(bid.xml, purchasing ? "96" : "86", {
         referenceXml: source.xml,
         ...(await ownOrganization()),
         partnerName: supplierDoc.partnerName ?? undefined,
         title: item.title,
       });
-      const existing = order;
-      const result = await storeCommercialDocument({
+      const result = keepDraft ? existing : await storeCommercialDocument({
         caseId: item.id,
         purpose: purchasing ? "purchase_order" : "order",
         fileName: `${item.reference}-Beauftragung.x${purchasing ? "96" : "86"}`,
@@ -436,16 +433,55 @@ export default function CommercialWorkspace({
         expectedVersion: existing?.version,
         netAmount: documentAmount(xml),
       });
-      const ids = new GaebDocument(xml, "order.x86").items.map((entry) =>
-        entry.element.getAttribute("ID")!,
-      );
-      await transition("awarded", {
-        selectedOfferDocumentId: candidate,
-        awardedItemIds: ids,
-      });
+      if (record) {
+        const ids = new GaebDocument(xml, purchasing ? "order.x96" : "order.x86").items.map((entry) =>
+          entry.element.getAttribute("ID")!,
+        );
+        await transition("awarded", { selectedOfferDocumentId: sourceId, awardedItemIds: ids });
+      }
       setActiveId(result.id);
       setConfirm(null);
     });
+  const createAlternative = (basis: CommercialDocument, expectedVersion: bigint) =>
+    run(async () => {
+      if (!item || !basis) return;
+      const loaded = await loadCommercialDocument(item.id, basis.id);
+      if (expectedVersion !== undefined && loaded.version !== expectedVersion)
+        throw new Error("The source document changed; please refresh it");
+      const title = Array.from(`Nebenangebot · ${item.title}`).slice(0, 127).join("");
+      const xml = await deriveChecked(loaded.xml, "85", {
+        referenceXml: loaded.referenceXml ?? undefined,
+        title,
+        ...(await ownOrganization()),
+      });
+      const [value, error] = await client.mutate("commercial.cases.create", {
+        kind: "alternative",
+        scopeItemIds: [],
+        title,
+        projectId: item.projectId,
+        parentCaseId: item.id,
+        customerId: item.customerId,
+      });
+      if (error || !value) throw error ?? new Error("create-failed");
+      await storeCommercialDocument({
+        caseId: value.id,
+        purpose: "alternative",
+        fileName: `${item.reference}-Nebenangebot.x85`,
+        xml,
+        readOnly: false,
+        netAmount: documentAmount(xml),
+        sourceDocumentId: basis.id,
+        sourceVersion: loaded.version,
+      });
+      showCommercialWorkspace(modals, value.id);
+    });
+  const deriveInCase = (kind: InCaseDerivationKind, sourceId: string, version: bigint) => {
+    const basis = documents.find((doc) => doc.id === sourceId);
+    if (!basis) return Promise.reject(new Error("workflow-reference-required"));
+    if (kind === "confirmation") return createConfirmation(basis, version);
+    if (kind === "alternative") return createAlternative(basis, version);
+    return award(sourceId, version, false);
+  };
   const phases: Record<
     string,
     "83" | "84" | "86" | "87" | "93" | "94" | "96" | "97"
@@ -932,43 +968,7 @@ export default function CommercialWorkspace({
             }
           },
           startPricing: () => void deriveOffer(),
-          createAlternative: () =>
-            void run(async () => {
-              const source = offer ?? inquiry;
-              if (!source) return;
-              const loaded = await loadCommercialDocument(
-                current.id,
-                source.id,
-              );
-              const xml = await deriveChecked(loaded.xml, "85", {
-                referenceXml: loaded.referenceXml ?? undefined,
-                title: `Nebenangebot · ${current.title}`,
-                ...(await ownOrganization()),
-              });
-              const [value, error] = await client.mutate(
-                "commercial.cases.create",
-                {
-                  kind: "alternative",
-                  scopeItemIds: [],
-                  title: `Nebenangebot · ${current.title}`.slice(0, 127),
-                  projectId: current.projectId,
-                  parentCaseId: current.id,
-                  customerId: current.customerId,
-                },
-              );
-              if (error || !value) throw error ?? new Error("create-failed");
-              await storeCommercialDocument({
-                caseId: value.id,
-                purpose: "alternative",
-                fileName: `${current.reference}-Nebenangebot.x85`,
-                xml,
-                readOnly: false,
-                netAmount: documentAmount(xml),
-                sourceDocumentId: source.id,
-                sourceVersion: loaded.version,
-              });
-              showCommercialWorkspace(modals, value.id);
-            }),
+          deriveInCase,
           openDocument: (id) =>
             void run(async () => {
               setActiveId(id);
@@ -991,7 +991,6 @@ export default function CommercialWorkspace({
               navigate(`/projects/${value.id}/contract`);
               onClose();
             }),
-          createConfirmation: () => void createConfirmation(),
           finalizeConfirmation: () =>
             void run(async () => {
               if (!confirmation) return;
@@ -1033,204 +1032,207 @@ export default function CommercialWorkspace({
       </CommercialOfferDialog>
     );
   }
-  const toolbar = (
-    <>
-      {editable && invoiceKind && current.status === "draft" && (
+  const activeInquiry = !!active && active.id === inquiry?.id;
+  const activeQuote = !!active && suppliers.some((doc) => doc.id === active.id);
+  const primaryActions = [
+    editable && invoiceKind && current.status === "draft" && current.projectId && (
+      <EditorIconButton
+        key="issue-invoice"
+        showLabel
+        icon={DocumentExport}
+        label={uiText("Rechnung ausstellen", "Issue invoice")}
+        disabled={busy}
+        onClick={() =>
+          void run(async () => {
+            const invoiceFile = documents.find((document) => document.purpose === "invoice");
+            if (!invoiceFile) throw new Error("load-failed");
+            const { xml } = await loadCommercialDocument(current.id, invoiceFile.id);
+            const invoice = new GaebDocument(xml, invoiceFile.fileName);
+            if (!(await validateGaebInBrowser(xml, invoice.identity)).valid) {
+              throw new Error(uiText(
+                "Vor dem Ausstellen die GAEB-Fehler im Rechnungsentwurf korrigieren.",
+                "Correct the GAEB errors in the draft before issuing the invoice.",
+              ));
+            }
+            const [_, error] = await client.mutate(
+              "commercial.invoices.issue",
+              { id: current.id },
+            );
+            if (error) throw error;
+          })
+        }
+      />
+    ),
+    editable &&
+      invoiceKind &&
+      ["sent", "partially_paid", "paid"].includes(current.status) && (
         <EditorIconButton
+          key="payments"
+          showLabel
+          icon={Checkmark}
+          label={
+            current.status === "paid"
+              ? uiText("Zahlungen ansehen", "View payments")
+              : uiText("Zahlungseingang", "Record payment")
+          }
+          onClick={() => setPaymentOpen(true)}
+        />
+      ),
+    editable &&
+      current.kind === "calculation" &&
+      current.status === "draft" && (
+        <EditorIconButton
+          key="approve-costing"
+          showLabel
+          icon={Checkmark}
+          label={uiText("Kalkulation freigeben", "Approve calculation")}
+          disabled={busy}
+          onClick={() => void run(() => transition("approved"))}
+        />
+      ),
+    editable &&
+      ["subcontract", "procurement"].includes(current.kind) &&
+      current.status === "draft" &&
+      activeInquiry && (
+        <EditorIconButton
+          key="record-inquiry"
           showLabel
           icon={DocumentExport}
-          label={uiText("Rechnung ausstellen", "Issue invoice")}
+          label={uiText("Anfrage protokollieren", "Record inquiry")}
+          disabled={busy}
+          onClick={() => void run(() => transition("requested"))}
+        />
+      ),
+    editable &&
+      ["subcontract", "procurement"].includes(current.kind) &&
+      current.status === "requested" && (activeInquiry || activeQuote) && (
+        <EditorIconButton
+          key="open-quote"
+          showLabel
+          icon={Upload}
+          label={
+            purchasing
+              ? uiText("Lieferantenangebot öffnen", "Open supplier quote")
+              : uiText(
+                  "Nachunternehmerangebot öffnen",
+                  "Open subcontractor offer",
+                )
+          }
+          disabled={busy}
+          onClick={() => setSupplierImportOpen(true)}
+        />
+      ),
+    ["subcontract", "procurement"].includes(current.kind) &&
+      suppliers.length > 0 && (activeInquiry || activeQuote || active?.id === order?.id) && (
+        <EditorIconButton
+          key="compare-quotes"
+          showLabel
+          icon={Compare}
+          label={uiText(
+            "Einkaufsangebote vergleichen",
+            "Compare purchase offers",
+          )}
+          disabled={busy || !sourceModel}
+          onClick={() => setComparisonOpen(true)}
+        />
+      ),
+    editable &&
+      ["subcontract", "procurement"].includes(current.kind) &&
+      current.status === "awarded" &&
+      (confirmation ? active?.id === confirmation.id : !!order && active?.id === order.id) &&
+      (!confirmation ? (
+        <EditorIconButton
+          key="import-confirmation"
+          showLabel
+          icon={Upload}
+          label={
+            purchasing
+              ? uiText(
+                  "Bestätigung des Lieferanten öffnen",
+                  "Open supplier confirmation",
+                )
+              : uiText(
+                  "Bestätigung des Nachunternehmers öffnen",
+                  "Open subcontractor confirmation",
+                )
+          }
           disabled={busy}
           onClick={() =>
-            void run(async () => {
-              const invoiceFile = documents.find((document) => document.purpose === "invoice");
-              if (!invoiceFile) throw new Error("load-failed");
-              const { xml } = await loadCommercialDocument(current.id, invoiceFile.id);
-              const invoice = new GaebDocument(xml, invoiceFile.fileName);
-              if (!(await validateGaebInBrowser(xml, invoice.identity)).valid) {
-                throw new Error(uiText(
-                  "Vor dem Ausstellen die GAEB-Fehler im Rechnungsentwurf korrigieren.",
-                  "Correct the GAEB errors in the draft before issuing the invoice.",
-                ));
-              }
-              const [_, error] = await client.mutate(
-                "commercial.invoices.issue",
-                { id: current.id },
-              );
-              if (error) throw error;
-            })
+            openUpload(purchasing ? "supplier_confirmation" : "confirmation")
           }
         />
-      )}
-      {editable &&
-        invoiceKind &&
-        ["sent", "partially_paid", "paid"].includes(current.status) && (
+      ) : (
+        <EditorIconButton
+          key="record-confirmation"
+          showLabel
+          icon={Checkmark}
+          label={uiText("Bestätigung erfassen", "Record confirmation")}
+          disabled={busy}
+          onClick={() => void run(() => transition("confirmed"))}
+        />
+      )),
+    editable &&
+      current.kind === "measurement" &&
+      current.status === "draft" && (
+        <EditorIconButton
+          key="record-measurement"
+          showLabel
+          icon={DocumentExport}
+          label={uiText("Einreichung erfassen", "Record submission")}
+          disabled={busy || !active}
+          onClick={() => void run(() => transition("submitted"))}
+        />
+      ),
+    editable &&
+      current.kind === "measurement" &&
+      current.status === "submitted" && (
+        <Fragment key="review-measurement">
           <EditorIconButton
             showLabel
             icon={Checkmark}
-            label={
-              current.status === "paid"
-                ? uiText("Zahlungen ansehen", "View payments")
-                : uiText("Zahlungseingang", "Record payment")
-            }
-            onClick={() => setPaymentOpen(true)}
-          />
-        )}
-      {editable &&
-        current.kind === "calculation" &&
-        current.status === "draft" && (
-          <EditorIconButton
-            showLabel
-            icon={Checkmark}
-            label={uiText("Kalkulation freigeben", "Approve calculation")}
+            label={uiText("Aufmaß freigeben", "Approve measurement")}
             disabled={busy}
             onClick={() => void run(() => transition("approved"))}
           />
-        )}
-      {editable &&
-        ![
-          "accepted",
-          "confirmed",
-          "approved",
-          "paid",
-          "partially_paid",
-          "cancelled",
-        ].includes(current.status) &&
-        !(invoiceKind && current.status !== "draft") && (
           <EditorIconButton
             showLabel
             icon={Edit}
-            label={uiText("Zurückziehen", "Withdraw")}
+            label={uiText("Überarbeiten", "Revise")}
             disabled={busy}
-            onClick={() => void run(() => transition("cancelled"))}
+            onClick={() => void run(() => transition("draft"))}
           />
-        )}
-
-      {editable &&
-        ["subcontract", "procurement"].includes(current.kind) &&
-        current.status === "draft" &&
-        inquiry && (
-          <EditorIconButton
-            showLabel
-            icon={DocumentExport}
-            label={uiText("Anfrage protokollieren", "Record inquiry")}
-            disabled={busy}
-            onClick={() => void run(() => transition("requested"))}
-          />
-        )}
-      {editable &&
-        ["subcontract", "procurement"].includes(current.kind) &&
-        current.status === "requested" && (
-          <EditorIconButton
-            showLabel
-            icon={Upload}
-            label={
-              purchasing
-                ? uiText("Lieferantenangebot öffnen", "Open supplier quote")
-                : uiText(
-                    "Nachunternehmerangebot öffnen",
-                    "Open subcontractor offer",
-                  )
-            }
-            disabled={busy}
-            onClick={() => setSupplierImportOpen(true)}
-          />
-        )}
-      {["subcontract", "procurement"].includes(current.kind) &&
-        suppliers.length > 0 && (
-          <EditorIconButton
-            showLabel
-            icon={Compare}
-            label={uiText(
-              "Einkaufsangebote vergleichen",
-              "Compare purchase offers",
-            )}
-            disabled={busy || !sourceModel}
-            onClick={() => setComparisonOpen(true)}
-          />
-        )}
-      {editable &&
-        ["subcontract", "procurement"].includes(current.kind) &&
-        current.status === "awarded" &&
-        (!confirmation ? (
-          <EditorIconButton
-            showLabel
-            icon={Upload}
-            label={
-              purchasing
-                ? uiText(
-                    "Bestätigung des Lieferanten öffnen",
-                    "Open supplier confirmation",
-                  )
-                : uiText(
-                    "Bestätigung des Nachunternehmers öffnen",
-                    "Open subcontractor confirmation",
-                  )
-            }
-            disabled={busy}
-            onClick={() =>
-              openUpload(purchasing ? "supplier_confirmation" : "confirmation")
-            }
-          />
-        ) : (
-          <EditorIconButton
-            showLabel
-            icon={Checkmark}
-            label={uiText("Bestätigung erfassen", "Record confirmation")}
-            disabled={busy}
-            onClick={() => void run(() => transition("confirmed"))}
-          />
-        ))}
-      {editable &&
-        current.kind === "measurement" &&
-        current.status === "draft" && (
-          <EditorIconButton
-            showLabel
-            icon={DocumentExport}
-            label={uiText("Einreichung erfassen", "Record submission")}
-            disabled={busy || !active}
-            onClick={() => void run(() => transition("submitted"))}
-          />
-        )}
-      {editable &&
-        current.kind === "measurement" &&
-        current.status === "submitted" && (
-          <>
-            <EditorIconButton
-              showLabel
-              icon={Checkmark}
-              label={uiText("Aufmaß freigeben", "Approve measurement")}
-              disabled={busy}
-              onClick={() => void run(() => transition("approved"))}
-            />
-            <EditorIconButton
-              showLabel
-              icon={Edit}
-              label={uiText("Überarbeiten", "Revise")}
-              disabled={busy}
-              onClick={() => void run(() => transition("draft"))}
-            />
-          </>
-        )}
-      {documents
-        .filter((doc) => doc.id !== active?.id)
-        .map((doc) => (
-          <EditorIconButton
-            key={doc.id}
-            showLabel
-            icon={Document}
-            label={`${purposeLabel(doc, current.kind)}${doc.partnerName ? ` · ${doc.partnerName}` : ""}`}
-            disabled={busy}
-            onClick={() => void run(async () => setActiveId(doc.id))}
-          />
-        ))}
-      <EditorIconButton
-        showLabel
-        icon={RecentlyViewed}
-        label={uiText("Vorgangsverlauf", "Workflow history")}
-        onClick={() => setHistoryOpen(true)}
-      />
-    </>
+        </Fragment>
+      ),
+  ].filter(Boolean);
+  const relatedDocuments = documents
+    .filter((doc) => doc.id !== active?.id)
+    .map((doc) => ({
+      id: doc.id,
+      label: `${purposeLabel(doc, current.kind)}${doc.partnerName ? ` · ${doc.partnerName}` : ""}`,
+      disabled: busy,
+      onClick: () => void run(async () => setActiveId(doc.id)),
+    }));
+  const canWithdraw = editable &&
+    current.kind !== "inquiry" &&
+    ["invoice", "inquiry", "price_inquiry", "measurement", "calculation"].includes(active?.purpose ?? "") &&
+    !["accepted", "confirmed", "approved", "paid", "partially_paid", "cancelled"].includes(current.status) &&
+    !(invoiceKind && current.status !== "draft");
+  const administration = canWithdraw ? (
+    <EditorIconButton
+      showLabel
+      icon={Edit}
+      label={uiText("Zurückziehen", "Withdraw")}
+      disabled={busy}
+      onClick={() => void run(() => transition("cancelled"))}
+    />
+  ) : undefined;
+  const workflowHistory = (
+    <EditorIconButton
+      showLabel
+      icon={RecentlyViewed}
+      label={uiText("Vorgangsverlauf", "Workflow history")}
+      onClick={() => setHistoryOpen(true)}
+    />
   );
   const notice = error ? (
     <MyCallout
@@ -1261,6 +1263,8 @@ export default function CommercialWorkspace({
             documentTitle={current.title}
             projectTitle={current.projectTitle ?? undefined}
             documentKind={current.kind}
+            derivationContext={detail}
+            onDeriveInCase={deriveInCase}
             customerId={current.customerId}
             invoiceDueDate={detail.invoice?.dueDate}
             editable={editable && editableDocument(current, active)}
@@ -1279,7 +1283,21 @@ export default function CommercialWorkspace({
                 onClick={() => void download(active)}
               />
             }
-            toolbarActions={toolbar}
+            workflowTools={{
+              actions: primaryActions.length ? primaryActions : undefined,
+              documents: relatedDocuments.length > 3 ? (
+                <MyDropdown
+                  size="sm"
+                  icon={Document}
+                  label={uiText("Datei öffnen", "Open file")}
+                  items={relatedDocuments}
+                />
+              ) : relatedDocuments.length ? relatedDocuments.map(({ id, ...action }) => (
+                <EditorIconButton key={id} showLabel icon={Document} {...action} />
+              )) : undefined,
+              administration,
+              history: workflowHistory,
+            }}
             workflowNotice={notice}
           />
         </Suspense>

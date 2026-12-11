@@ -1,13 +1,17 @@
 import { useGaebViewPreferences } from "~/hooks/useGaebViewPreferences";
+import { useMyModals } from "~/hooks/useMyModals";
 import { useSessionInfo } from "~/hooks/useSessionInfo";
+import { showCommercialWorkspace } from "~/modals/commercial";
 import { MyCallout } from "./MyCallout";
 import { MyDropdown } from "./MyDropdown";
+import { GaebPlannedActions } from "./GaebPlannedActions";
 import { Icons } from "~/lib/icons";
 import {
   CommercialDerivationDialog,
   derivationLabel,
   type Derivation,
   type DerivationKind,
+  type InCaseDerivationKind,
 } from "./CommercialDerivationDialog";
 import {
   useCallback,
@@ -31,6 +35,7 @@ import {
   type Collaborator,
   type ConnectionStatus,
   type GaebPhase,
+  type GaebEditorProps,
 } from "@sortsys/gaeb";
 import "@sortsys/gaeb/styles.css";
 import { useCommercialDialogFrame } from "./CommercialDialogFrame";
@@ -40,7 +45,6 @@ import type { QueryResult } from "@sortsys/v2-client";
 import {
   commercialDocumentAccent,
   commercialError,
-  type CommercialCase,
   type CommercialDetail,
   type CommercialKind,
 } from "~/lib/commercial";
@@ -72,13 +76,15 @@ type Props = (
   documentKind?: CommercialKind;
   customerId?: string | null;
   invoiceDueDate?: string;
-  derivationContract?: Pick<CommercialCase, "projectId" | "projectTitle" | "status">;
+  derivationContext?: Pick<CommercialDetail, "case" | "documents" | "derivedDocuments">;
+  onDeriveInCase?: (kind: InCaseDerivationKind, sourceId: string, version: bigint) => Promise<void>;
+  confirmationBlocked?: boolean;
   editable?: boolean;
   workspaceRef?: React.Ref<GaebWorkspaceHandle>;
   onSaved?: (revision: GaebSavedRevision) => void;
   onCaseChange?: (detail: CommercialDetail) => void;
   fileActions?: React.ReactNode;
-  toolbarActions?: React.ReactNode;
+  workflowTools?: GaebEditorProps["workflowTools"];
   workflowNotice?: React.ReactNode;
 };
 export default function GaebFileModal({
@@ -95,18 +101,21 @@ export default function GaebFileModal({
   documentKind,
   customerId,
   invoiceDueDate,
-  derivationContract,
+  derivationContext,
+  onDeriveInCase,
+  confirmationBlocked,
   editable,
   workspaceRef,
   onSaved,
   onCaseChange,
   fileActions,
-  toolbarActions,
+  workflowTools,
   workflowNotice,
 }: Props) {
   const { locale } = useI18n();
   const editorLocale = locale === "en" ? "en" : "de";
   const frame = useCommercialDialogFrame();
+  const modals = useMyModals();
   const permissions = useSessionInfo();
   const [session, setSession] = useState<Session | null>(null);
   const [documentPhase, setDocumentPhase] = useState<GaebPhase | null>(null);
@@ -311,18 +320,47 @@ export default function GaebFileModal({
     if (!dirty || (await editor.current?.save())) close();
     else setDiscard(true);
   };
-  const contractProjectId = derivationContract?.status === "accepted"
-    ? derivationContract.projectId
-    : undefined;
+  const workflow = derivationContext?.case;
+  const workflowProjectId = workflow?.projectId ?? projectId;
+  const contract = workflow && ["offer", "variation", "alternative"].includes(workflow.kind)
+    && ["draft", "sent", "accepted"].includes(workflow.status) ? workflow : undefined;
   const pricedScope = phase === "84" || phase === "85" || phase === "86" || phase === "87";
-  const derivationKinds: DerivationKind[] = [];
-  if (session && permissions.canDo("manage:projects") && (phase === "83" || pricedScope)) {
-    derivationKinds.push("offer");
-    if (pricedScope && (contractProjectId || projectId)) derivationKinds.push("invoice");
-    if (pricedScope && contractProjectId) {
-      derivationKinds.push("measurement", "calculation", "procurement", "subcontract");
+  const deriveKinds = (): DerivationKind[] => {
+    if (!session || !permissions.canDo("manage:projects")) return [];
+    if (phase === "31")
+      return workflow?.kind === "measurement" && workflow.parentCaseId ? ["invoice"] : [];
+    if (phase === "94")
+      return workflow?.kind === "procurement" && workflow.status === "requested" &&
+        onDeriveInCase ? ["purchaseOrder"] : [];
+    if (!pricedScope && phase !== "80" && phase !== "81" && phase !== "82" && phase !== "83" && phase !== "52") return [];
+    const kinds: DerivationKind[] = ["offer"];
+    if (phase !== "83") kinds.push("inquiry");
+    if (pricedScope && (contract || projectId)) kinds.push("invoice");
+    if ((projectId || contract && onDeriveInCase) && (phase === "84" || phase === "85" || phase === "86") &&
+        !derivationContext?.documents.some((doc) => doc.purpose === "confirmation")) {
+      kinds.push("confirmation");
     }
-  }
+    if (contract && contract.kind !== "alternative" && onDeriveInCase && (phase === "83" || phase === "84" || phase === "86"))
+      kinds.push("alternative");
+    const scopeWorkflow = contract || !workflow || (["inquiry", "calculation", "subcontract"].includes(workflow.kind) &&
+      workflow.status !== "cancelled");
+    if (scopeWorkflow && (workflowProjectId || workflow)) {
+      kinds.push("measurement");
+      if (phase !== "52") kinds.push("calculation");
+      kinds.push("procurement");
+      if (contract) kinds.push("subcontract");
+    }
+    return kinds;
+  };
+  const derivationKinds = deriveKinds();
+  const derivedDocuments = derivationContext?.derivedDocuments?.filter(
+    (doc) => doc.sourceDocumentId === documentId,
+  ) ?? [];
+  const refreshDerivations = async () => {
+    if (!caseId) return;
+    const [detail] = await client.query("commercial.cases.get", { id: caseId }, { strategy: "network-only" });
+    if (detail) onCaseRef.current?.(detail);
+  };
   const startDerivation = async (kind: DerivationKind) => {
     if (deriving) return;
     setDeriving(true);
@@ -330,37 +368,68 @@ export default function GaebFileModal({
     try {
       await view.flush();
       if (!(await editor.current?.save())) throw new Error("save-failed");
-      if (kind !== "offer" && caseId && documentId && contractProjectId) {
-        setDerivation({
-          kind,
-          projectId: contractProjectId,
-          projectTitle: derivationContract?.projectTitle ?? undefined,
-          source: { caseId, documentId, fileName: session?.fileName ?? fileName },
-        });
-        return;
-      }
       const current = await loadCurrent();
+      const source = {
+        ...current,
+        documentId,
+        sourceProjectFileId: fileId,
+      };
+      const caseSource = caseId && documentId
+        ? { caseId, documentId, version: current.version, fileName: current.fileName }
+        : undefined;
       if (kind === "offer") {
-        setDerivation({
-          kind,
-          source: { ...current, documentId, version: documentId ? current.version : undefined },
-        });
-      } else if (projectId && kind === "invoice") {
-        const source = new GaebDocument(current.xml, current.fileName);
-        const sourcePhase = source.phase;
-        if (sourcePhase !== "84" && sourcePhase !== "85" && sourcePhase !== "86" && sourcePhase !== "87") {
+        setDerivation({ kind, source });
+      } else if (projectId && (kind === "invoice" || kind === "confirmation")) {
+        const sourcePhase = new GaebDocument(current.xml, current.fileName).phase;
+        if (sourcePhase !== "84" && sourcePhase !== "85" && sourcePhase !== "86" && sourcePhase !== "87")
           throw new Error("workflow-reference-required");
-        }
         setDerivation({
           kind: "adopt",
+          target: kind,
           projectId,
           source: {
             xml: current.xml,
             name: current.fileName.replace(/\.[dp](84|85|86|87)$/i, ".x$1"),
             phase: sourcePhase,
             referenceXml: current.referenceXml ?? undefined,
+            sourceProjectFileId: fileId,
+            version: current.version,
           },
         });
+      } else if (kind === "confirmation" || kind === "alternative" || kind === "purchaseOrder") {
+        if (!documentId || !onDeriveInCase) throw new Error("workflow-reference-required");
+        await onDeriveInCase(kind, documentId, current.version);
+      } else if (kind !== "invoice") {
+        setDerivation({
+          kind,
+          projectId: workflowProjectId,
+          projectTitle: workflow?.projectTitle ?? undefined,
+          parent: caseSource,
+          source,
+        });
+      } else if (phase === "31" && workflow?.parentCaseId && caseSource) {
+        const [parent, error] = await client.query("commercial.cases.get", { id: workflow.parentCaseId }, {
+          strategy: "network-only",
+        });
+        if (error || !parent) throw error ?? new Error("load-failed");
+        if (workflow.status !== "approved" || !["offer", "variation", "alternative"].includes(parent.case.kind))
+          throw new Error("workflow-measurement-approval");
+        setDerivation({
+          kind,
+          projectId: parent.case.projectId ?? undefined,
+          source: { caseId: parent.case.id, fileName: parent.case.title },
+          measurement: caseSource,
+          pendingContract: parent.case.status !== "accepted" || !parent.case.projectId,
+        });
+      } else if (contract && caseSource) {
+        setDerivation({
+          kind,
+          projectId: workflowProjectId,
+          source: caseSource,
+          pendingContract: contract.status !== "accepted" || !workflowProjectId,
+        });
+      } else {
+        throw new Error("workflow-reference-required");
       }
     } catch (error) {
       setDerivationError(commercialError(error));
@@ -411,7 +480,24 @@ export default function GaebFileModal({
       } : undefined}
       invoiceDueDate={invoiceDueDate}
       fileActions={fileActions}
-      toolbarActions={toolbarActions}
+      workflowTools={{
+        ...workflowTools,
+        documents: derivedDocuments.length ? (
+          <>
+            {workflowTools?.documents}
+            <MyDropdown
+              size="sm"
+              icon={Icons.DocumentAdd}
+              label={uiText("Abgeleitete Dateien", "Derived files")}
+              items={derivedDocuments.map((doc) => ({
+                label: doc.fileName,
+                onClick: () => showCommercialWorkspace(modals, doc.caseId, { initialDocumentId: doc.id }),
+              }))}
+            />
+          </>
+        ) : workflowTools?.documents,
+      }}
+      plannedActions={phase && permissions.canDo("manage:projects") ? <GaebPlannedActions phase={phase} /> : undefined}
       derivationActions={derivationKinds.length ? (
         <MyDropdown
           size="sm"
@@ -419,7 +505,7 @@ export default function GaebFileModal({
           label={uiText("Ableiten", "Derive")}
           items={derivationKinds.map((kind) => ({
             label: derivationLabel(kind),
-            disabled: deriving,
+            disabled: deriving || (kind === "confirmation" && confirmationBlocked),
             onClick: () => void startDerivation(kind),
           }))}
         />
@@ -530,7 +616,11 @@ export default function GaebFileModal({
         </Modal>
       )}
       {derivation && (
-        <CommercialDerivationDialog derivation={derivation} onClose={() => setDerivation(undefined)} />
+        <CommercialDerivationDialog
+          derivation={derivation}
+          onClose={() => setDerivation(undefined)}
+          onCreated={() => void refreshDerivations()}
+        />
       )}
       <Modal
         open={discard}

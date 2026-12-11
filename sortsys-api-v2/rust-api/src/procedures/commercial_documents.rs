@@ -18,7 +18,7 @@ use sqlx::{FromRow, PgPool};
 use std::{collections::HashSet, sync::Arc};
 use ts_rs::TS;
 
-const DOCUMENT_SELECT: &str = "SELECT d.id,d.case_id,d.purpose,d.phase,d.file_name,d.version,d.read_only,d.independent_scope,d.source_document_id,d.source_version,source.version AS source_current_version,d.partner_name,d.net_amount::text AS net_amount,d.created_at,d.modified_at FROM commercial_documents d LEFT JOIN commercial_documents source ON source.id=d.source_document_id";
+const DOCUMENT_SELECT: &str = "SELECT d.id,d.case_id,d.purpose,d.phase,d.file_name,d.version,d.read_only,d.independent_scope,d.source_document_id,d.source_project_file_id,d.source_project_file_version,d.source_version,source.version AS source_current_version,d.partner_name,d.net_amount::text AS net_amount,d.created_at,d.modified_at FROM commercial_documents d LEFT JOIN commercial_documents source ON source.id=d.source_document_id";
 pub(crate) const EDITABLE_OFFER_MARKER: &str = "sortsys:editable-offer:v1";
 pub fn register(
     builder: ProcedureRegistryBuilder,
@@ -116,15 +116,15 @@ async fn get_document(
         if visited.len() >= 8 || !visited.insert(id) {
             break;
         }
-        let reference=sqlx::query_as::<_,ReferenceDocument>("SELECT d.case_id,d.phase,d.file_name,d.object_key,d.source_document_id,d.independent_scope,c.project_id FROM commercial_documents d JOIN commercial_cases c ON c.id=d.case_id WHERE d.id=$1").bind(id).fetch_optional(&mut *tx).await.map_err(internal)?.ok_or_else(not_found)?;
-        if reference.case_id != case.id
-            && !(case.kind == "alternative" && Some(reference.case_id) == case.parent_case_id)
-            && (case.project_id.is_none() || reference.project_id != case.project_id)
-        {
-            return Err(not_found());
-        }
+        let revision = (row.purpose == "measurement" && visited.len() == 1)
+            .then_some(row.source_version)
+            .flatten();
+        let reference=sqlx::query_as::<_,ReferenceDocument>("SELECT d.phase,d.file_name,COALESCE(s.object_key,d.object_key) AS object_key,d.source_document_id,d.independent_scope FROM commercial_documents d LEFT JOIN commercial_document_snapshots s ON s.document_id=d.id AND s.version=$2 WHERE d.id=$1").bind(id).bind(revision).fetch_optional(&mut *tx).await.map_err(internal)?.ok_or_else(not_found)?;
         if reference.independent_scope
-            || matches!(reference.phase.as_str(), "83" | "85" | "86" | "87")
+            || matches!(
+                reference.phase.as_str(),
+                "80" | "81" | "82" | "83" | "85" | "86" | "87" | "52"
+            )
         {
             reference_xml = Some(
                 xml_documents::download_xml_object(
@@ -137,6 +137,29 @@ async fn get_document(
             break;
         }
         source = reference.source_document_id;
+    }
+    if row.purpose == "measurement" && reference_xml.is_none() {
+        let source: Option<(Id, String, String)> = sqlx::query_as(
+            "SELECT f.project_id,f.object_key,f.file_name FROM project_files f JOIN commercial_documents d \
+             ON d.source_project_file_id=f.id WHERE d.id=$1 AND f.status='uploaded' AND f.office_version=d.source_project_file_version",
+        )
+        .bind(row.id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(internal)?;
+        if let Some((project_id, key, file_name)) = source
+            && super::project_files::access_allowed(
+                &pool,
+                &auth,
+                project_id,
+                super::project_files::FileAction::View,
+                None,
+            )
+            .await?
+        {
+            reference_xml =
+                Some(xml_documents::download_xml_object(&storage, &key, &file_name).await?);
+        }
     }
     let source_current = if let Some(id) = row.source_document_id {
         Some(
@@ -215,6 +238,9 @@ async fn create_document(
     }
     let actor = auth.user.id.parse::<i64>().map_err(internal)?;
     let mut tx = pool.begin().await.map_err(internal)?;
+    if input.purpose == "invoice" {
+        super::commercial_billing::lock_invoice_parent(&mut tx, input.case_id).await?;
+    }
     let case = commercial::locked_case(&mut tx, input.case_id).await?;
     let independent_scope = input.purpose == "offer"
         && matches!(case.kind.as_str(), "offer" | "variation")
@@ -222,7 +248,10 @@ async fn create_document(
     let allowed = match input.purpose.as_str() {
         "inquiry" => {
             case.status == "draft"
-                && matches!(case.kind.as_str(), "offer" | "variation" | "subcontract")
+                && matches!(
+                    case.kind.as_str(),
+                    "inquiry" | "offer" | "variation" | "subcontract"
+                )
         }
         "offer" => {
             if case.kind == "subcontract" {
@@ -237,12 +266,7 @@ async fn create_document(
                 "offer" | "variation" | "alternative" | "subcontract"
             ) && matches!(case.status.as_str(), "sent" | "accepted" | "requested")
         }
-        "confirmation" => {
-            matches!(
-                case.kind.as_str(),
-                "offer" | "variation" | "alternative" | "subcontract"
-            ) && (case.status == "accepted" || case.status == "awarded")
-        }
+        "confirmation" => commercial::confirmation_editable(&case),
         "measurement" => case.kind == "measurement" && case.status == "draft",
         "alternative" => case.kind == "alternative" && case.status == "draft",
         "calculation" => case.kind == "calculation" && case.status == "draft",
@@ -285,57 +309,65 @@ async fn create_document(
     {
         return Err(bad_request("Enter the subcontractor's company name"));
     }
+    if input.source_document_id.is_some() && input.source_project_file_id.is_some() {
+        return Err(bad_request("Choose one source document"));
+    }
     if let Some(source_id) = input.source_document_id {
         if Some(source_id) == input.replace_document_id {
             return Err(bad_request("A document cannot refer to itself"));
         }
-        let source=sqlx::query_as::<_,SourceDocument>("SELECT d.case_id,d.phase,d.version,c.project_id,c.status FROM commercial_documents d JOIN commercial_cases c ON c.id=d.case_id WHERE d.id=$1").bind(source_id).fetch_optional(&mut *tx).await.map_err(internal)?.ok_or_else(not_found)?;
+        let source=sqlx::query_as::<_,SourceDocument>("SELECT d.case_id,d.phase,d.version,c.project_id,c.parent_case_id,c.status FROM commercial_documents d JOIN commercial_cases c ON c.id=d.case_id WHERE d.id=$1 FOR SHARE OF d").bind(source_id).fetch_optional(&mut *tx).await.map_err(internal)?.ok_or_else(not_found)?;
         if input.source_version != Some(source.version) {
             return Err(commercial::conflict(
                 "The source document changed; please refresh it",
             ));
         }
+        let purpose = input.purpose.as_str();
+        let follows_parent = case.parent_case_id == Some(source.case_id)
+            && case.project_id == source.project_id
+            && matches!(
+                purpose,
+                "inquiry"
+                    | "measurement"
+                    | "calculation"
+                    | "invoice"
+                    | "alternative"
+                    | "price_inquiry"
+            );
+        let invoices_measured_work = purpose == "invoice"
+            && source.phase == "31"
+            && source.status == "approved"
+            && case.parent_case_id.is_some()
+            && case.parent_case_id == source.parent_case_id
+            && case.project_id == source.project_id;
         if source.case_id != case.id
-            && !(case.kind == "alternative" && Some(source.case_id) == case.parent_case_id)
-            && !(independent_scope
-                && input.replace_document_id.is_none()
-                && matches!(source.phase.as_str(), "84" | "85" | "86" | "87"))
-            && (case.project_id.is_none()
-                || source.project_id != case.project_id
-                || source.status != "accepted"
-                || ![
-                    "inquiry",
-                    "measurement",
-                    "calculation",
-                    "invoice",
-                    "alternative",
-                    "price_inquiry",
-                ]
-                .contains(&input.purpose.as_str()))
+            && !follows_parent
+            && !invoices_measured_work
+            && !(independent_scope && input.replace_document_id.is_none())
         {
             return Err(not_found());
-        }
-        if source.phase == "87" && !independent_scope && case.parent_case_id != Some(source.case_id)
-        {
-            return Err(bad_request(
-                "The order confirmation must belong to the selected contract",
-            ));
         }
         let source_ok = match input.purpose.as_str() {
             "offer" => {
                 source.phase == "83"
                     || (independent_scope
-                        && matches!(source.phase.as_str(), "84" | "85" | "86" | "87"))
+                        && matches!(
+                            source.phase.as_str(),
+                            "80" | "81" | "82" | "84" | "85" | "86" | "87" | "52"
+                        ))
             }
             "order" => matches!(source.phase.as_str(), "84" | "85"),
             "confirmation" => matches!(source.phase.as_str(), "84" | "85" | "86"),
             "inquiry" | "measurement" | "price_inquiry" => {
-                matches!(source.phase.as_str(), "84" | "85" | "86" | "87")
+                matches!(
+                    source.phase.as_str(),
+                    "80" | "81" | "82" | "83" | "84" | "85" | "86" | "87" | "52"
+                )
             }
             "calculation" | "invoice" => {
                 matches!(
                     source.phase.as_str(),
-                    "83" | "84" | "85" | "86" | "87" | "31"
+                    "80" | "81" | "82" | "83" | "84" | "85" | "86" | "87" | "31"
                 )
             }
             "alternative" => {
@@ -350,6 +382,23 @@ async fn create_document(
             return Err(bad_request(
                 "The source document has the wrong workflow phase",
             ));
+        }
+        if purpose == "measurement" {
+            sqlx::query(
+                "INSERT INTO commercial_document_snapshots(document_id,version,object_key,event) \
+                 SELECT id,version,object_key,'derivation' FROM commercial_documents WHERE id=$1 \
+                 ON CONFLICT(document_id,version) DO NOTHING",
+            )
+            .bind(source_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(internal)?;
+        }
+    } else if let Some(file_id) = input.source_project_file_id {
+        let project_id =
+            check_project_file_source(&mut tx, &pool, &auth, file_id, input.source_version).await?;
+        if case.project_id != Some(project_id) && case.kind != "offer" {
+            return Err(not_found());
         }
     } else if input.source_version.is_some() {
         return Err(bad_request("Missing source document"));
@@ -388,9 +437,9 @@ async fn create_document(
     let key = object_storage::build_commercial_object_key(&storage, case.id, &input.file_name);
     xml_documents::upload_xml(&storage, &key, &input.xml).await?;
     let result = if let Some(row) = &replacing {
-        sqlx::query_scalar::<_,Id>("UPDATE commercial_documents SET file_name=$2,object_key=$3,version=version+1,size_bytes=$4,read_only=$5,source_document_id=$6,source_version=$7,partner_name=$8,net_amount=$9::numeric,independent_scope=$10,modified_at=NOW() WHERE id=$1 RETURNING id").bind(row.id).bind(&input.file_name).bind(&key).bind(input.xml.len() as i64).bind(input.read_only).bind(input.source_document_id).bind(input.source_version).bind(&input.partner_name).bind(&input.net_amount).bind(independent_scope).fetch_one(&mut *tx).await
+        sqlx::query_scalar::<_,Id>("UPDATE commercial_documents SET file_name=$2,object_key=$3,version=version+1,size_bytes=$4,read_only=$5,source_document_id=$6,source_version=$7,partner_name=$8,net_amount=$9::numeric,independent_scope=$10,source_project_file_id=$11,source_project_file_version=$12,modified_at=NOW() WHERE id=$1 RETURNING id").bind(row.id).bind(&input.file_name).bind(&key).bind(input.xml.len() as i64).bind(input.read_only).bind(input.source_document_id).bind(input.source_document_id.and(input.source_version)).bind(&input.partner_name).bind(&input.net_amount).bind(independent_scope).bind(input.source_project_file_id).bind(input.source_project_file_id.and(input.source_version)).fetch_one(&mut *tx).await
     } else {
-        sqlx::query_scalar::<_,Id>("INSERT INTO commercial_documents(case_id,purpose,phase,file_name,object_key,size_bytes,read_only,source_document_id,source_version,partner_name,net_amount,created_by_user_id,independent_scope) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::numeric,$12,$13) RETURNING id").bind(case.id).bind(&input.purpose).bind(phase).bind(&input.file_name).bind(&key).bind(input.xml.len() as i64).bind(input.read_only).bind(input.source_document_id).bind(input.source_version).bind(&input.partner_name).bind(&input.net_amount).bind(actor).bind(independent_scope).fetch_one(&mut *tx).await
+        sqlx::query_scalar::<_,Id>("INSERT INTO commercial_documents(case_id,purpose,phase,file_name,object_key,size_bytes,read_only,source_document_id,source_version,partner_name,net_amount,created_by_user_id,independent_scope,source_project_file_id,source_project_file_version) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::numeric,$12,$13,$14,$15) RETURNING id").bind(case.id).bind(&input.purpose).bind(phase).bind(&input.file_name).bind(&key).bind(input.xml.len() as i64).bind(input.read_only).bind(input.source_document_id).bind(input.source_document_id.and(input.source_version)).bind(&input.partner_name).bind(&input.net_amount).bind(actor).bind(independent_scope).bind(input.source_project_file_id).bind(input.source_project_file_id.and(input.source_version)).fetch_one(&mut *tx).await
     };
     let id = match result {
         Ok(id) => id,
@@ -424,6 +473,36 @@ async fn create_document(
     }
     Ok(CreatedDocument { id })
 }
+async fn check_project_file_source(
+    connection: &mut sqlx::PgConnection,
+    pool: &PgPool,
+    auth: &AuthResult,
+    file_id: Id,
+    expected_version: Option<i64>,
+) -> RpcResult<Id> {
+    let (project_id, version): (Id, i64) = sqlx::query_as(
+        "SELECT project_id,office_version FROM project_files WHERE id=$1 AND status='uploaded' FOR SHARE",
+    )
+    .bind(file_id)
+    .fetch_optional(connection)
+    .await
+    .map_err(internal)?
+    .ok_or_else(not_found)?;
+    super::project_files::ensure_access(
+        pool,
+        auth,
+        project_id,
+        super::project_files::FileAction::View,
+        None,
+    )
+    .await?;
+    if expected_version != Some(version) {
+        return Err(commercial::conflict(
+            "The source document changed; please refresh it",
+        ));
+    }
+    Ok(project_id)
+}
 fn has_independent_offer_scope(xml: &str) -> RpcResult<bool> {
     if !xml.contains(EDITABLE_OFFER_MARKER) {
         return Ok(false);
@@ -448,6 +527,7 @@ async fn save_document(
     let (auth, pool) = commercial::access(state, context, true).await?;
     xml_documents::validate_xml(&input.xml)?;
     let mut tx = pool.begin().await.map_err(internal)?;
+    super::commercial_billing::lock_invoice_parent(&mut tx, input.case_id).await?;
     let case = commercial::locked_case(&mut tx, input.case_id).await?;
     let row=sqlx::query_as::<_,StoredDocument>("SELECT id,case_id,purpose,phase,file_name,version,read_only,independent_scope,object_key,source_document_id,source_version FROM commercial_documents WHERE id=$1 AND case_id=$2 FOR UPDATE").bind(input.id).bind(case.id).fetch_optional(&mut *tx).await.map_err(internal)?.ok_or_else(not_found)?;
     if !commercial::document_editable(&case, &row.purpose, row.read_only) {
@@ -640,6 +720,8 @@ pub struct Document {
     pub read_only: bool,
     pub independent_scope: bool,
     pub source_document_id: Option<Id>,
+    pub source_project_file_id: Option<Id>,
+    pub source_project_file_version: Option<i64>,
     pub source_version: Option<i64>,
     pub source_current_version: Option<i64>,
     pub partner_name: Option<String>,
@@ -661,13 +743,11 @@ struct StoredDocument {
 }
 #[derive(FromRow)]
 struct ReferenceDocument {
-    case_id: Id,
     phase: String,
     file_name: String,
     object_key: String,
     source_document_id: Option<Id>,
     independent_scope: bool,
-    project_id: Option<Id>,
 }
 #[derive(FromRow)]
 struct SourceDocument {
@@ -675,6 +755,7 @@ struct SourceDocument {
     phase: String,
     version: i64,
     project_id: Option<Id>,
+    parent_case_id: Option<Id>,
     status: String,
 }
 #[derive(Deserialize, TS)]
@@ -719,6 +800,9 @@ struct CreateInput {
     #[serde(default)]
     #[ts(optional=nullable)]
     source_document_id: Option<Id>,
+    #[serde(default)]
+    #[ts(optional=nullable)]
+    source_project_file_id: Option<Id>,
     #[serde(default)]
     #[ts(optional=nullable)]
     source_version: Option<i64>,
@@ -770,6 +854,12 @@ struct AdoptInput {
     offer_xml: Option<String>,
     reference_xml: Option<String>,
     net_amount: String,
+    #[serde(default)]
+    #[ts(optional=nullable)]
+    source_project_file_id: Option<Id>,
+    #[serde(default)]
+    #[ts(optional=nullable)]
+    source_version: Option<i64>,
 }
 async fn adopt_contract(
     state: &AppState,
@@ -814,6 +904,15 @@ async fn adopt_contract(
         .await
         .map_err(internal)?
         .ok_or_else(not_found)?;
+    if let Some(file_id) = input.source_project_file_id {
+        let project_id =
+            check_project_file_source(&mut tx, &pool, &auth, file_id, input.source_version).await?;
+        if project_id != input.project_id {
+            return Err(not_found());
+        }
+    } else if input.source_version.is_some() {
+        return Err(bad_request("Missing source document"));
+    }
     let exists: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM commercial_cases WHERE project_id=$1 AND kind='offer')",
     )
@@ -847,16 +946,18 @@ async fn adopt_contract(
         let mut previous: Option<Id> = None;
         for (purpose, phase, name, xml) in documents {
             let independent_scope = phase == "84" && has_independent_offer_scope(xml)?;
+            let project_file = if phase == input.source_phase { input.source_project_file_id } else { None };
             let key = object_storage::build_commercial_object_key(&storage, id, name);
             uploaded.push(key.clone());
             xml_documents::upload_xml(&storage, &key, xml).await?;
             let document_id = sqlx::query_scalar::<_, Id>(
-                "INSERT INTO commercial_documents(case_id,purpose,phase,file_name,object_key,size_bytes,read_only,created_by_user_id,net_amount,source_document_id,source_version,independent_scope) VALUES($1,$2,$3,$4,$5,$6,TRUE,$7,$8::numeric,$9,$10,$11) RETURNING id",
+                "INSERT INTO commercial_documents(case_id,purpose,phase,file_name,object_key,size_bytes,read_only,created_by_user_id,net_amount,source_document_id,source_version,independent_scope,source_project_file_id,source_project_file_version) VALUES($1,$2,$3,$4,$5,$6,TRUE,$7,$8::numeric,$9,$10,$11,$12,$13) RETURNING id",
             )
             .bind(id).bind(purpose).bind(phase).bind(name).bind(&key)
             .bind(xml.len() as i64).bind(actor)
             .bind(if phase == "83" { None } else { Some(&input.net_amount) })
             .bind(previous).bind(previous.map(|_| 1_i64)).bind(independent_scope)
+            .bind(project_file).bind(project_file.and(input.source_version))
             .fetch_one(&mut *tx).await.map_err(internal)?;
             previous = Some(document_id);
         }

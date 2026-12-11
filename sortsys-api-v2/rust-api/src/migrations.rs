@@ -63,6 +63,6 @@ mod tests {
             assert!(!sql.trim().is_empty());
             previous = name;
         }
-        assert_eq!(MIGRATIONS.len(), 57);
+        assert_eq!(MIGRATIONS.len(), 58);
     }
 }

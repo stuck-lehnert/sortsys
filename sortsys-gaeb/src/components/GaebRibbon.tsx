@@ -5,6 +5,13 @@ import ChevronDown from "@carbon/icons-react/es/ChevronDown";
 import { EditorIconButton } from "./EditorIconButton";
 import { text, type GaebLocale } from "../messages";
 
+export type GaebWorkflowTools = {
+  actions?: ReactNode;
+  documents?: ReactNode;
+  administration?: ReactNode;
+  history?: ReactNode;
+};
+
 function Group({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="gaeb-ribbon-group" role="group" aria-label={label}>
@@ -21,11 +28,17 @@ export function GaebRibbon(props: {
   collapsed: boolean;
   onCollapsedChange: (collapsed: boolean) => void;
   file: ReactNode;
-  workflow?: ReactNode;
+  output: ReactNode;
+  outputFirst?: boolean;
+  workflow?: GaebWorkflowTools;
   derivation?: ReactNode;
+  planned?: ReactNode;
   history: ReactNode;
   formatting: ReactNode;
+  canEdit: boolean;
+  canEditHierarchy: boolean;
   position: ReactNode;
+  deleteSelection: ReactNode;
   section: ReactNode;
   paragraph: ReactNode;
   takeoff?: ReactNode;
@@ -33,20 +46,25 @@ export function GaebRibbon(props: {
   attachments?: ReactNode;
   navigation: ReactNode;
   fields: ReactNode;
+  review: ReactNode;
   quick: ReactNode;
   presence: ReactNode;
 }) {
   const [selected, setSelected] = useState<string>("home");
   const collapsed = props.collapsed;
   const setCollapsed = props.onCollapsedChange;
-  const activeTab = selected === "workflow" && !props.workflow ? "home" : selected;
+  const { actions, documents, administration, history: workflowHistory } = props.workflow ?? {};
+  const hasWorkflow = !!(actions || documents || administration);
+  const activeTab = (selected === "workflow" && !hasWorkflow) || (selected === "insert" && !props.canEdit)
+    ? "home"
+    : selected;
   const t = (de: string, en: string) => text(props.locale, de, en);
   const tabs = [
     ["file", t("Datei", "File")],
     ["home", t("Start", "Home")],
-    ["insert", t("Einfügen", "Insert")],
+    ...(props.canEdit ? [["insert", t("Einfügen", "Insert")]] : []),
     ["view", t("Ansicht", "View")],
-    ...(props.workflow ? [["workflow", t("Vorgang", "Workflow")]] : []),
+    ...(hasWorkflow ? [["workflow", t("Vorgang", "Workflow")]] : []),
   ];
   return (
     <header className="gaeb-toolbar gaeb-office-ribbon">
@@ -97,57 +115,87 @@ export function GaebRibbon(props: {
         </div>
         <div className="gaeb-ribbon-content" hidden={collapsed}>
           <TabPanel id="file" className="gaeb-ribbon-panel">
-            <Group label={t("Dokument", "Document")}>{props.file}</Group>
+            <Group label={t("Dokument", "Document")}>
+              {props.output}
+              {props.file}
+            </Group>
             {props.attachments && (
               <Group label={t("Anlagen", "Attachments")}>
                 {props.attachments}
               </Group>
             )}
           </TabPanel>
-          <TabPanel id="home" className="gaeb-ribbon-panel">
+          <TabPanel id="home" className="gaeb-ribbon-panel" data-ribbon-home>
+            {props.derivation && (
+              <Group label={t("Folgedokumente", "Follow-on documents")}>{props.derivation}</Group>
+            )}
+            {(actions || workflowHistory) && (
+              <Group label={t("Vorgang", "Workflow")}>
+                {actions}
+                {workflowHistory}
+              </Group>
+            )}
+            {documents && (
+              <Group label={t("Zugehörige Dateien", "Related files")}>{documents}</Group>
+            )}
+            {props.outputFirst && <Group label={t("Ausgabe", "Output")}>{props.output}</Group>}
             {props.measurementMode && props.takeoff && (
               <Group label={t("Aufmaß", "Measurement")}>{props.takeoff}</Group>
             )}
             {!props.measurementMode && (
               <>
-                <Group label={t("Schrift", "Font")}>{props.formatting}</Group>
-                <Group label={t("Absatz", "Paragraph")}>
-                  {props.paragraph}
-                </Group>
-                <Group label={t("Positionen", "Items")}>
-                  {props.position}
-                  {props.navigation}
-                </Group>
-                {props.takeoff && (
-                  <Group label={t("Aufmaß", "Measurement")}>
+                {props.canEditHierarchy && (
+                  <Group label={t("Positionen", "Items")}>
+                    {props.position}
+                    {props.section}
+                    {props.deleteSelection}
+                  </Group>
+                )}
+                {props.canEdit && (
+                  <Group label={t("Text", "Text")}>
+                    {props.formatting}
+                    {props.paragraph}
+                  </Group>
+                )}
+                {props.canEdit && props.takeoff && (
+                  <Group label={t("Kalkulation", "Costing")}>
                     {props.takeoff}
                   </Group>
                 )}
               </>
             )}
-            {props.derivation && (
-              <Group label={t("Folgedokumente", "Follow-on documents")}>{props.derivation}</Group>
+            <Group label={t("Ansicht", "View")}>{props.navigation}{props.review}</Group>
+            {!props.outputFirst && <Group label={t("Ausgabe", "Output")}>{props.output}</Group>}
+            {props.planned && (
+              <Group label={t("Weitere Werkzeuge", "More tools")}>{props.planned}</Group>
             )}
           </TabPanel>
-          <TabPanel id="insert" className="gaeb-ribbon-panel">
+          {props.canEdit && <TabPanel id="insert" className="gaeb-ribbon-panel">
             {!props.measurementMode && (
               <>
-                <Group label={t("Gliederung", "Outline")}>
-                  {props.position}
-                  {props.section}
-                </Group>
+                {props.canEditHierarchy && (
+                  <Group label={t("Gliederung", "Outline")}>
+                    {props.position}
+                    {props.section}
+                  </Group>
+                )}
                 <Group label={t("Text", "Text")}>{props.paragraph}</Group>
               </>
             )}
             {props.takeoff && (
               <Group label={t("Aufmaß", "Measurement")}>{props.takeoff}</Group>
             )}
-          </TabPanel>
-          {props.workflow && (
+          </TabPanel>}
+          {hasWorkflow && (
             <TabPanel id="workflow" className="gaeb-ribbon-panel">
-              <Group label={t("Vorgangsaktionen", "Workflow actions")}>
-                {props.workflow}
-              </Group>
+              {actions && <Group label={t("Vorgang", "Workflow")}>{actions}</Group>}
+              {documents && <Group label={t("Zugehörige Dateien", "Related files")}>{documents}</Group>}
+              {(administration || workflowHistory) && (
+                <Group label={t("Verwaltung", "Administration")}>
+                  {workflowHistory}
+                  {administration}
+                </Group>
+              )}
             </TabPanel>
           )}
           <TabPanel id="view" className="gaeb-ribbon-panel">

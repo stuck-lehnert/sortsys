@@ -18,39 +18,58 @@ import {
   storeCommercialDocument,
   type CommercialCase,
   type CommercialDerivationSource,
-  type CommercialDocument,
+  type GaebDerivationSource,
 } from "~/lib/commercial";
 import { MyCallout } from "~/components/MyCallout";
+
+export const projectDerivationTargets = {
+  inquiry: { phase: "83", purpose: "inquiry" },
+  measurement: { phase: "31", purpose: "measurement" },
+  procurement: { phase: "93", purpose: "price_inquiry" },
+  calculation: { phase: "52", purpose: "calculation" },
+  subcontract: { phase: "83", purpose: "inquiry" },
+} as const;
+
+function scopeFromSource(source: GaebDerivationSource) {
+  const model = new GaebDocument(source.xml, source.fileName);
+  return model.phase === "84" && !model.hasOwnOfferScope && source.referenceXml
+    ? new GaebDocument(source.referenceXml, "reference.xml")
+    : model;
+}
 
 export function CommercialProjectForm({
   projectId,
   projectTitle,
   kind,
   documentSource,
+  editorSource,
   onCreated,
 }: {
-  projectId: string;
+  projectId?: string;
   projectTitle?: string;
-  kind: "subcontract" | "measurement" | "procurement" | "calculation";
+  kind: keyof typeof projectDerivationTargets;
   documentSource?: CommercialDerivationSource;
+  editorSource?: GaebDerivationSource;
   onCreated: (id: string) => void;
 }) {
   const session = useSessionInfo();
-  const [title, setTitle] = useState("");
+  const [title, setTitle] = useState(() => editorSource
+    ? Array.from(new GaebDocument(editorSource.xml, editorSource.fileName).title).slice(0, 100).join("")
+    : "");
   const [contracts, setContracts] = useState<CommercialCase[]>([]);
   const [parentId, setParentId] = useState(documentSource?.caseId ?? "");
-  const [source, setSource] = useState<{
-    doc: CommercialDocument;
-    xml: string;
-    referenceXml?: string;
+  const [source, setSource] = useState<(GaebDerivationSource & {
     scope: GaebDocument;
-  } | null>(null);
-  const [selected, setSelected] = useState<string[]>([]);
+  }) | null>(() => editorSource ? { ...editorSource, scope: scopeFromSource(editorSource) } : null);
+  const [selected, setSelected] = useState<string[]>(() =>
+    kind === "subcontract" ? [] : source?.scope.items.map((item) => item.element.getAttribute("ID")!) ?? [],
+  );
   const [occupied, setOccupied] = useState(new Set<string>());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [createdId, setCreatedId] = useState<string>();
   useEffect(() => {
+    if (!projectId || (editorSource && kind !== "subcontract")) return;
     let active = true;
     void client
       .query(
@@ -70,7 +89,7 @@ export function CommercialProjectForm({
             item.status === "accepted",
         );
         setContracts(contracts);
-        if (!documentSource) setParentId(contracts[0]?.id ?? "");
+        if (!documentSource && !editorSource) setParentId(contracts[0]?.id ?? "");
         setOccupied(
           new Set(
             (values ?? [])
@@ -92,9 +111,9 @@ export function CommercialProjectForm({
     return () => {
       active = false;
     };
-  }, [projectId, documentSource]);
+  }, [projectId, kind, documentSource, editorSource]);
   useEffect(() => {
-    if (!parentId) return;
+    if (!parentId || editorSource) return;
     let active = true;
     setBusy(true);
     setSource(null);
@@ -109,16 +128,11 @@ export function CommercialProjectForm({
       const doc = contractDocument(value.documents, documentSource);
       if (!doc) throw new Error("workflow-reference-required");
       const loaded = await loadCommercialDocument(parentId, doc.id);
-      const model = new GaebDocument(loaded.xml, doc.fileName);
-      const scope =
-        model.phase === "84" && !model.hasOwnOfferScope && loaded.referenceXml
-          ? new GaebDocument(loaded.referenceXml, "reference.xml")
-          : model;
+      const scope = scopeFromSource(loaded);
       if (active) {
         setSource({
-          doc,
-          xml: loaded.xml,
-          referenceXml: loaded.referenceXml ?? undefined,
+          ...loaded,
+          documentId: doc.id,
           scope,
         });
         setSelected(
@@ -137,27 +151,21 @@ export function CommercialProjectForm({
     return () => {
       active = false;
     };
-  }, [parentId, kind, documentSource]);
+  }, [parentId, kind, documentSource, editorSource]);
   const create = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!source) return;
+    if (!source || busy) return;
     setBusy(true);
     setError("");
     try {
-      const phase =
-        kind === "measurement"
-          ? "31"
-          : kind === "procurement"
-            ? "93"
-            : kind === "calculation"
-              ? "52"
-              : "83";
+      const { phase, purpose } = projectDerivationTargets[kind];
       const xml = await deriveChecked(source.xml, phase, {
-        referenceXml: source.referenceXml,
+        referenceXml: source.referenceXml ?? undefined,
         selectedItemIds: selected,
         ownCompany: session.tenant.companyName ?? undefined,
         title,
         projectTitle,
+        documentKind: kind,
       });
       let id = createdId;
       if (!id) {
@@ -165,7 +173,7 @@ export function CommercialProjectForm({
           kind,
           title,
           projectId,
-          parentCaseId: parentId,
+          parentCaseId: parentId || undefined,
           scopeItemIds: selected,
         });
         if (error || !value) throw error ?? new Error("create-failed");
@@ -174,19 +182,13 @@ export function CommercialProjectForm({
       }
       await storeCommercialDocument({
         caseId: id,
-        purpose:
-          kind === "measurement"
-            ? "measurement"
-            : kind === "procurement"
-              ? "price_inquiry"
-              : kind === "calculation"
-                ? "calculation"
-                : "inquiry",
-        fileName: `${title.replace(/[\\/]/g, "_")}.x${phase}`,
+        purpose,
+        fileName: `${Array.from(title.trim().replace(/[\\/]/g, "_")).slice(0, 60).join("")}.x${phase}`,
         xml,
         readOnly: false,
-        sourceDocumentId: source.doc.id,
-        sourceVersion: source.doc.version,
+        sourceDocumentId: source.documentId,
+        sourceProjectFileId: source.sourceProjectFileId,
+        sourceVersion: source.version,
       });
       onCreated(id);
     } catch (error) {
@@ -203,8 +205,8 @@ export function CommercialProjectForm({
       {kind === "subcontract" && (
         <p className="text-sm text-muted">
           {uiText(
-            "Wähle einen beauftragten Leistungsumfang und die Positionen für das Paket. Eigene Verkaufspreise werden nicht in die Anfrage übernommen.",
-            "Choose an accepted scope and the items for this package. Your own selling prices are excluded from the inquiry.",
+            "Wähle die Positionen für das Leistungspaket. Eigene Verkaufspreise werden nicht in die Anfrage übernommen.",
+            "Choose the items for the work package. Your own selling prices are excluded from the inquiry.",
           )}
         </p>
       )}
@@ -229,9 +231,9 @@ export function CommercialProjectForm({
         }
         disabled={busy || !!createdId}
       />
-      {documentSource ? (
+      {editorSource || documentSource ? (
         <p className="break-all text-sm text-muted">
-          {uiText("Grundlage", "Source document")} · {documentSource.fileName}
+          {uiText("Grundlage", "Source document")} · {editorSource?.fileName ?? documentSource?.fileName}
         </p>
       ) : (
         <Select
@@ -254,7 +256,7 @@ export function CommercialProjectForm({
           ))}
         </Select>
       )}
-      {!documentSource && !contracts.length && !busy && (
+      {!editorSource && !documentSource && !contracts.length && !busy && (
         <p className="text-sm">
           {uiText(
             "Es wird zuerst ein angenommenes Angebot oder ein angenommener Nachtrag in diesem Projekt benötigt.",
@@ -262,7 +264,15 @@ export function CommercialProjectForm({
           )}
         </p>
       )}
-      {source && (
+      {source && !source.scope.items.length && (
+        <p className="text-sm text-muted">
+          {uiText(
+            "Füge der Grundlage mindestens eine Position hinzu und öffne „Ableiten“ erneut.",
+            "Add at least one item to the source document, then open Derive again.",
+          )}
+        </p>
+      )}
+      {source && !!source.scope.items.length && (
         <>
           <div className="flex items-center justify-between gap-3">
             <span className="text-sm">
@@ -281,7 +291,7 @@ export function CommercialProjectForm({
                     .map((item) => item.element.getAttribute("ID")!)
                     .filter(
                       (id) =>
-                        kind === "measurement" ||
+                        kind !== "subcontract" ||
                         !occupied.has(`${parentId}:${id}`),
                     ),
                 )
@@ -330,7 +340,9 @@ export function CommercialProjectForm({
           loading={busy}
           disabled={!title.trim() || !source || !selected.length}
         >
-          {kind === "subcontract"
+          {kind === "inquiry"
+            ? uiText("Leistungsverzeichnis erstellen", "Create bill of quantities")
+            : kind === "subcontract"
             ? uiText("Leistungspaket anlegen", "Create work package")
             : kind === "procurement"
               ? uiText("Preisanfrage erstellen", "Create price inquiry")
