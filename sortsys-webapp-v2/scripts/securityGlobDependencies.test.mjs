@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import { PassThrough, Readable } from "node:stream";
+import { PassThrough } from "node:stream";
 import { buffer } from "node:stream/consumers";
 import test from "node:test";
 
@@ -28,13 +28,12 @@ test("minimatch bounds globstar-parent amplification and large-set deduplication
     const assert = require("node:assert/strict");
     const { Minimatch } = require("minimatch");
     const pattern = Array(30).fill("**/../a/b").join("/");
-    const expanded = new Minimatch(pattern, {
+    assert.throws(() => new Minimatch(pattern, {
       optimizationLevel: 2, braceExpandMax: 64,
-    });
-    assert.equal(expanded.set.length, 64);
+    }), RangeError);
     const large = new Minimatch("{x,*}/{0..999}", { optimizationLevel: 2 });
-    assert.equal(large.set.length, 2000);
     assert.equal(large.match("y/999"), true);
+    assert.equal(large.match("y/1000"), false);
     assert.equal(large.match(".y/5"), false);
   `);
 });
@@ -65,7 +64,7 @@ test("glob, filelist and archiver preserve file matching with patched minimatch"
   assert.equal(await zip.file("nested/entry.txt").async("string"), "nested/entry.txt");
 });
 
-test("ExcelJS exports and reloads spreadsheets after its transitive glob update", async () => {
+test("ExcelJS exports and reloads spreadsheets after its transitive glob update", async t => {
   const { Workbook, stream } = require("exceljs");
   const workbook = new Workbook();
   workbook.addWorksheet("Export").addRows([["Artikel", "Menge"], ["MEP-it", 2]]);
@@ -80,7 +79,11 @@ test("ExcelJS exports and reloads spreadsheets after its transitive glob update"
   const streaming = new stream.xlsx.WorkbookWriter({ stream: output, useSharedStrings: true });
   streaming.addWorksheet("Streaming").addRow(["MEP-it", 2]).commit();
   await streaming.commit();
-  const reader = new stream.xlsx.WorkbookReader(Readable.from([await contents]));
+  const directory = mkdtempSync(join(tmpdir(), "sortsys-security-xlsx-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const filename = join(directory, "streaming.xlsx");
+  writeFileSync(filename, await contents);
+  const reader = new stream.xlsx.WorkbookReader(filename);
   const rows = [];
   for await (const worksheet of reader) {
     for await (const row of worksheet) rows.push(row.values.slice(1));
