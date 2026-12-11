@@ -5006,96 +5006,49 @@ test("offer scope autosaves before pricing and changed quantities reuse the exis
   assert.equal(await page.locator(".gaeb-editor").count(), 0);
 });
 
-test("invalid units identify the field, retain drafts and stop retrying until corrected", async () => {
+test("invalid units show a field tooltip and persist in saved offers until corrected", async () => {
   const state = seedOverlayOffers(1, true);
-  api.respond("errorReports.report", { success: true });
   await openApplication("/offers", "en");
-  await page.getByText("Offer 0", { exact: true }).click();
+  const offer = page.getByText("Offer 0", { exact: true });
+  await offer.click();
   const dialog = page.getByRole("dialog").filter({ has: page.locator(".gaeb-editor") });
+  const workspace = dialog.locator(".gaeb-editor");
   const unit = dialog.getByRole("button", { name: "Unit", exact: true });
   await unit.and(page.locator(":enabled")).waitFor();
   await unit.focus();
   const input = dialog.locator("textarea.gaeb-canvas-input");
-  const diagnostic = page.waitForResponse((response) =>
-    response.url().includes("errorReports.report"),
-  );
   await input.fill("unknown-unit");
-  await dialog
-    .getByText("Saving waits for correction", { exact: true })
-    .waitFor();
-  assert.match(
-    await dialog.getByRole("alert").innerText(),
-    /Units may contain up to four characters/,
-  );
-  assert.equal(
-    await dialog
-      .locator('xpath=descendant-or-self::*[@data-schema-state="valid"]')
-      .count(),
-    0,
-  );
-  assert.equal(await input.inputValue(), "unknown-unit");
+  await workspace.and(page.locator('[data-save-state="saved"][data-schema-state="invalid"]')).waitFor();
+  assert.match(state.documents.get("scope-0").xml, /<QU>unknown-unit<\/QU>/);
+  assert.equal(await unit.getAttribute("aria-invalid"), "true");
+  assert.equal(await dialog.getByRole("alert").count(), 0);
+
   await dialog
     .locator(".gaeb-document-scroll")
     .click({ position: { x: 4, y: 4 } });
   await page.waitForFunction(() =>
     document.activeElement?.classList.contains("gaeb-editor"),
   );
-  await unit.focus();
-  assert.equal(
-    await input.inputValue(),
-    "unknown-unit",
-    "Deselecting preserves an invalid draft for correction",
-  );
-  const attempts = () =>
-    api.requests.filter(
-      (request) =>
-        request.path === "errorReports.report" &&
-        request.input.source === "gaeb.autosave",
-    );
-  await page.waitForFunction(() =>
-    document
-      .querySelector(".gaeb-status")
-      ?.textContent?.includes("Saving waits for correction"),
-  );
-  await diagnostic;
-  const before = attempts().length;
-  assert.ok(before > 0);
-  assert.equal(attempts()[0].input.message, "unit-too-long");
-  assert.equal(attempts()[0].input.metadata.stage, "drafts");
-  await page.waitForTimeout(5500);
-  assert.equal(
-    attempts().length,
-    before,
-    "Invalid input must not cause an automatic retry loop",
-  );
-  assert.equal(
-    api.requests.filter(
-      (request) => request.path === "commercial.documents.save",
-    ).length,
-    0,
-  );
+  const bounds = await unit.boundingBox();
+  assert.ok(bounds);
+  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  await dialog.getByRole("tooltip").getByText(/Units may contain up to four characters/).waitFor();
+  await page.mouse.move(4, 4);
   await checkPageLayout("gaeb-invalid-unit");
   await page.setViewportSize({ width: 390, height: 900 });
   await checkPageLayout("gaeb-invalid-unit-mobile");
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
-  const pending = page.getByRole("dialog", {
-    name: "Saving has not completed",
-    exact: true,
-  });
-  await pending
-    .getByRole("button", { name: "Continue editing", exact: true })
-    .click();
+  await dialog.waitFor({ state: "hidden" });
+  await page.setViewportSize({ width: 1400, height: 1000 });
+  await offer.click();
+  await unit.and(page.locator(":enabled")).waitFor();
   await unit.focus();
   assert.equal(await input.inputValue(), "unknown-unit");
   await input.fill("Stück");
-  await dialog
-    .locator('xpath=descendant-or-self::*[@data-save-state="saved"]')
-    .waitFor();
+  await workspace.and(page.locator('[data-save-state="saved"][data-schema-state="valid"]')).waitFor();
   assert.match(state.documents.get("scope-0").xml, /<QU>St<\/QU>/);
   assert.equal(await input.inputValue(), "St");
-  await dialog
-    .locator('xpath=descendant-or-self::*[@data-schema-state="valid"]')
-    .waitFor();
+  assert.equal(await unit.getAttribute("aria-invalid"), "false");
   assert.equal(await dialog.getByRole("alert").count(), 0);
 });
 
