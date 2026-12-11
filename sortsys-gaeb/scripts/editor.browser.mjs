@@ -368,7 +368,7 @@ test("outline width resizes by pointer and keyboard, survives reopening and stay
   await page.close();
 });
 
-test("embedded attachment downloads stay available under Insert without a file-details footer", async () => {
+test("embedded attachment downloads stay available under File without a file-details footer", async () => {
   const page = await browser.newPage();
   await page.goto(base);
   const xml = await page.evaluate(async () => {
@@ -383,9 +383,10 @@ test("embedded attachment downloads stay available under Insert without a file-d
     mimeType: "application/xml",
     buffer: Buffer.from(xml),
   });
-  await page.getByRole("tab", { name: "Einfügen", exact: true }).click();
+  await page.getByRole("tab", { name: "Datei", exact: true }).click();
+  const file = page.getByRole("tabpanel", { name: "Datei", exact: true });
   const downloaded = page.waitForEvent("download");
-  await page.getByRole("button", { name: "plan.pdf", exact: true }).click();
+  await file.getByRole("button", { name: "plan.pdf", exact: true }).click();
   assert.equal(
     await readFile(await (await downloaded).path(), "utf8"),
     "%PDF-1.7\nexample",
