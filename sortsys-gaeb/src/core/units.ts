@@ -1,8 +1,11 @@
 const unitKey = (value: string) =>
   value.normalize("NFKC").toLocaleLowerCase("de-DE").replace(/\s+/gu, " ");
 
-// GAEB DA XML 3.4 §12.1 refers to the STLB-Bau abbreviations. Use the same
-// units with superscripts for powers in the editor and newly written fields.
+// GAEB DA XML 3.4 (2026-09), Abschnitt 12.1, empfiehlt die STLB-Bau-Einheiten:
+// https://www.gaeb.de/wp-content/uploads/2026/12/Fachdokumentation_GAEB-DA-XML_3.4_2026-09.pdf#page=89
+// Tabelle der Abrechnungseinheiten und kombinierten Einheiten (STLB-Bau, Mai 2024):
+// https://www.gaeb.de/wp-content/uploads/2024/05/2024-05_AE_in_STLB-Bau.pdf
+// Der Editor und neu geschriebene GAEB-Felder verwenden hochgestellte Exponenten.
 const unitGroups: Record<string, string[]> = {
   h: ["std.", "stunde", "stunden", "hour", "hours", "hr", "hrs"],
   d: ["tag", "tage", "day", "days"],
