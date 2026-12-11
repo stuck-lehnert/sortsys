@@ -2759,10 +2759,11 @@ test("canvas selection paints blue background and white glyphs while retaining u
           data[offset + 2] === 255
         )
           blue.push({ x, y });
+        // Antialiasing can blend white glyphs with the blue selection.
         if (
-          data[offset] === 255 &&
-          data[offset + 1] === 255 &&
-          data[offset + 2] === 255
+          data[offset] >= 240 &&
+          data[offset + 1] >= 240 &&
+          data[offset + 2] >= 240
         )
           white.push({ x, y });
         if (data[offset] < 70 && data[offset + 1] < 70 && data[offset + 2] < 70)
