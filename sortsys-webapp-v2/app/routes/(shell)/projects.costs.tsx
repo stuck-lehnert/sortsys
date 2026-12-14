@@ -17,18 +17,9 @@ import { Icons } from "~/lib/icons";
 import { useEffect, useMemo } from "react";
 import { TableExportActions } from "~/components/TableExportActions";
 import { EXCEL_CURRENCY_NUM_FMT, EXCEL_PERCENT_NUM_FMT } from "~/lib/xlsx";
+import type { QueryResult } from "@sortsys/v2-client";
 
-type ProjectCostsOverviewRow = {
-  projectId: string;
-  title: string;
-  costs: number;
-  offersTotal: number;
-  invoicesTotal: number;
-  gainOrLoss: number | null;
-  hasInvoices: boolean;
-  finishedAt: Date | null;
-  responsibleProjectLeaderUserId: string | null;
-};
+type ProjectCostsOverviewRow = QueryResult<"projects.costs.overview">[number];
 
 type ProjectCostStatusFilter = "active" | "finished" | "all";
 
@@ -153,6 +144,16 @@ export default function ProjectCostsOverviewPage() {
     );
   }, [filterOptions]);
   const tableRows = (rows ?? []).map((row) => ({ ...row, id: row.projectId }));
+  const costColumns = [
+    ["workHours", uiText("Arbeitszeit", "Work hours")],
+    ["products", uiText("Produkte", "Products")],
+    ["specialRecords", uiText("Sonderposten", "Special items")],
+    ["subcontractorWorkHours", uiText("Nachunternehmer-Arbeitszeit", "Subcontractor work hours")],
+    ["toolTrackings", uiText("Werkzeuge", "Tools")],
+    ["laborOverhead", uiText("Lohngemeinkosten", "Labour overhead")],
+    ["materialOverhead", uiText("Materialgemeinkosten", "Material overhead")],
+    ["subcontractorOverhead", uiText("Nachunternehmergemeinkosten", "Subcontractor overhead")],
+  ] as const;
 
   return (
     <>
@@ -174,6 +175,11 @@ export default function ProjectCostsOverviewPage() {
           fileName="Kostenuebersicht"
           rows={tableRows}
           disabled={!rows}
+          excelAdditionalColumns={costColumns.map(([key, header]) => ({
+            header,
+            value: (row: ProjectCostsOverviewRow) => row.costBreakdown?.[key],
+            excelNumberFormat: EXCEL_CURRENCY_NUM_FMT,
+          }))}
           columns={[
             {
               header: uiText("Projekt"),

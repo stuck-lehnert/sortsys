@@ -11,6 +11,7 @@ export function TableExportActions<RowT>(props: {
   fileName: string;
   rows: RowT[] | (() => Promise<RowT[]> | RowT[]);
   columns: TableExportColumn<RowT>[];
+  excelAdditionalColumns?: TableExportColumn<RowT>[];
   subtitle?: string;
   disabled?: boolean;
 }) {
@@ -29,7 +30,9 @@ export function TableExportActions<RowT>(props: {
         title: props.title,
         fileName: props.fileName,
         rows,
-        columns: props.columns,
+        columns: format === 'excel' && props.excelAdditionalColumns
+          ? [...props.columns, ...props.excelAdditionalColumns]
+          : props.columns,
         subtitle: props.subtitle,
         modals,
       });

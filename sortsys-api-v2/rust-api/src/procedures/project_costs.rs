@@ -318,7 +318,8 @@ async fn overview_from_pool(pool: &sqlx::PgPool, input: Value) -> RpcResult<Valu
                 note.id,
                 note.project_id,
                 note.effective_timestamp,
-                COALESCE(product_cost.base_cost, 0) + COALESCE(special_cost.base_cost, 0) AS base_cost,
+                COALESCE(product_cost.base_cost, 0) AS products,
+                COALESCE(special_cost.base_cost, 0) AS special_records,
                 COALESCE(product_cost.record_count, 0) + COALESCE(special_cost.record_count, 0) AS record_count
             FROM product_delivery_notes AS note
             LEFT JOIN LATERAL (
@@ -362,10 +363,11 @@ async fn overview_from_pool(pool: &sqlx::PgPool, input: Value) -> RpcResult<Valu
         material AS (
             SELECT
                 note.project_id,
-                COALESCE(SUM(note.base_cost), 0) AS base_cost,
+                SUM(note.products) AS products,
+                SUM(note.special_records) AS special_records,
                 COALESCE(SUM(
                     CASE WHEN note.record_count > 0
-                    THEN note.base_cost * COALESCE(common.relative_factor, 0)
+                    THEN (note.products + note.special_records) * COALESCE(common.relative_factor, 0)
                          + COALESCE(common.constant, 0)
                     ELSE 0 END
                 ), 0) AS overhead
@@ -386,6 +388,8 @@ async fn overview_from_pool(pool: &sqlx::PgPool, input: Value) -> RpcResult<Valu
                 report.project_id,
                 report.day,
                 COALESCE(SUM(hours.hours * COALESCE(hours.cost_per_hour, 0))
+                    FILTER (WHERE hours.contract_type IN ('internal', 'external')), 0) AS work_hours,
+                COALESCE(SUM(hours.hours * COALESCE(hours.cost_per_hour, 0))
                     FILTER (WHERE hours.contract_type = 'internal'), 0) AS internal_cost,
                 COUNT(hours.id) FILTER (WHERE hours.contract_type = 'internal') AS internal_count,
                 COALESCE(SUM(hours.hours * COALESCE(hours.cost_per_hour, 0))
@@ -400,19 +404,20 @@ async fn overview_from_pool(pool: &sqlx::PgPool, input: Value) -> RpcResult<Valu
         labor AS (
             SELECT
                 report.project_id,
-                COALESCE(SUM(report.internal_cost + report.subcontractor_cost), 0) AS base_cost,
+                SUM(report.work_hours) AS work_hours,
+                SUM(report.subcontractor_cost) AS subcontractor_work_hours,
                 COALESCE(SUM(
                     CASE WHEN report.internal_count > 0
                     THEN report.internal_cost * COALESCE(fgk.relative_factor, 0)
                          + COALESCE(fgk.constant, 0)
                     ELSE 0 END
-                ), 0)
-                + COALESCE(SUM(
+                ), 0) AS labor_overhead,
+                COALESCE(SUM(
                     CASE WHEN report.subcontractor_count > 0
                     THEN report.subcontractor_cost * COALESCE(ngk.relative_factor, 0)
                          + COALESCE(ngk.constant, 0)
                     ELSE 0 END
-                ), 0) AS overhead
+                ), 0) AS subcontractor_overhead
             FROM report_base AS report
             LEFT JOIN LATERAL (
                 SELECT entry.relative_factor, entry.constant
@@ -446,26 +451,34 @@ async fn overview_from_pool(pool: &sqlx::PgPool, input: Value) -> RpcResult<Valu
             FROM tool_trackings AS tracking
             WHERE tracking.project_id IN (SELECT id FROM project_scope)
             GROUP BY tracking.project_id
+        ),
+        cost_breakdown AS (
+            SELECT
+                project.*,
+                COALESCE(material.products, 0) AS products,
+                COALESCE(material.special_records, 0) AS special_records,
+                COALESCE(labor.work_hours, 0) AS work_hours,
+                COALESCE(labor.subcontractor_work_hours, 0) AS subcontractor_work_hours,
+                COALESCE(tools.total, 0) AS tool_trackings,
+                COALESCE(labor.labor_overhead, 0) AS labor_overhead,
+                COALESCE(material.overhead, 0) AS material_overhead,
+                COALESCE(labor.subcontractor_overhead, 0) AS subcontractor_overhead
+            FROM project_scope AS project
+            LEFT JOIN material ON material.project_id = project.id
+            LEFT JOIN labor ON labor.project_id = project.id
+            LEFT JOIN tools ON tools.project_id = project.id
         )
         SELECT
-            project.id,
-            project.title,
-            project.address,
-            project.finished_at,
-            project.responsible_project_leader_user_id,
+            project.*,
             COALESCE(financial.offers_total, 0) AS offers_total,
             COALESCE(financial.invoices_total, 0) AS invoices_total,
             COALESCE(financial.invoice_count, 0) AS invoice_count,
-            COALESCE(material.base_cost, 0)
-                + COALESCE(material.overhead, 0)
-                + COALESCE(labor.base_cost, 0)
-                + COALESCE(labor.overhead, 0)
-                + COALESCE(tools.total, 0) AS costs
-        FROM project_scope AS project
+            project.products + project.special_records + project.work_hours
+                + project.subcontractor_work_hours + project.tool_trackings
+                + project.labor_overhead + project.material_overhead
+                + project.subcontractor_overhead AS costs
+        FROM cost_breakdown AS project
         LEFT JOIN financial ON financial.project_id = project.id
-        LEFT JOIN material ON material.project_id = project.id
-        LEFT JOIN labor ON labor.project_id = project.id
-        LEFT JOIN tools ON tools.project_id = project.id
         ORDER BY costs DESC, LOWER(project.title), project.id
         "#,
     )
@@ -484,6 +497,7 @@ async fn overview_from_pool(pool: &sqlx::PgPool, input: Value) -> RpcResult<Valu
                     "title": row.title,
                     "address": row.address.map(|address| address.0),
                     "costs": row.costs,
+                    "costBreakdown": row.cost_breakdown,
                     "offersTotal": row.offers_total,
                     "invoicesTotal": row.invoices_total,
                     "gainOrLoss": (row.invoice_count > 0)
@@ -1051,6 +1065,21 @@ struct OverviewRow {
     invoices_total: f64,
     invoice_count: i64,
     costs: f64,
+    #[sqlx(flatten)]
+    cost_breakdown: OverviewCostBreakdown,
+}
+
+#[derive(FromRow, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct OverviewCostBreakdown {
+    products: f64,
+    special_records: f64,
+    work_hours: f64,
+    subcontractor_work_hours: f64,
+    tool_trackings: f64,
+    labor_overhead: f64,
+    material_overhead: f64,
+    subcontractor_overhead: f64,
 }
 
 #[derive(FromRow)]

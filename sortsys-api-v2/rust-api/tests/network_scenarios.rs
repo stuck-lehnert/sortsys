@@ -3046,6 +3046,19 @@ async fn delivery_notes_use_the_earliest_price_when_no_historical_price_exists()
             .find(|entry| entry["projectId"] == project["id"])
             .unwrap();
         assert_eq!(project_overview["costs"], expected_cost);
+        assert_eq!(
+            project_overview["costBreakdown"],
+            json!({
+                "products": expected_cost,
+                "specialRecords": 0.0,
+                "workHours": 0.0,
+                "subcontractorWorkHours": 0.0,
+                "toolTrackings": 0.0,
+                "laborOverhead": 0.0,
+                "materialOverhead": 0.0,
+                "subcontractorOverhead": 0.0,
+            })
+        );
     }
 
     assert_selected_price(&rpc, token, &project, &note, &earliest_price, 60.0).await;
@@ -3443,6 +3456,54 @@ async fn products_delivery_notes_and_project_costs_use_real_postgres() {
         .query("projects.costs.filterOptions", Value::Null, Some(&token))
         .await;
     assert!(filter_options["finishingYears"].is_array());
+
+    for (kind, factor, constant) in [("fgk", 0.5, 5), ("mgk", 0.25, 4), ("ngk", 0.125, 6)] {
+        rpc.mutation(
+            "settings.costs.set",
+            json!({
+                "type": kind, "effectiveAt": "2026-01-01",
+                "relativeFactor": factor, "constant": constant,
+            }),
+            Some(&token),
+        )
+        .await;
+    }
+    rpc.mutation(
+        "projects.dailyReports.create",
+        json!({
+            "projectId": project["id"],
+            "day": "2026-02-01",
+            "workHours": [
+                { "hours": 2, "costPerHour": 20, "contractType": "internal" },
+                { "hours": 1, "costPerHour": 20, "contractType": "internal" },
+                { "hours": 2, "costPerHour": 15, "contractType": "external" },
+                { "hours": 2, "costPerHour": 40, "contractType": "subcontractor" }
+            ],
+        }),
+        Some(&token),
+    )
+    .await;
+    let tool = rpc
+        .mutation(
+            "tools.create",
+            json!({ "customId": 9101, "brand": "Ferris", "category": "Mixer" }),
+            Some(&token),
+        )
+        .await;
+    sqlx::query(
+        r#"
+        INSERT INTO tool_trackings (
+            tool_id, project_id, tool_usage_cost_per_day, started_at, ended_at
+        )
+        VALUES ($1, $2, 12.5, '2026-02-01T10:00:00Z', '2026-02-02T10:00:00Z')
+        "#,
+    )
+    .bind(Id::decode(tool["id"].as_str().unwrap()).unwrap().0)
+    .bind(Id::decode(project["id"].as_str().unwrap()).unwrap().0)
+    .execute(&fixture.tenant_pool)
+    .await
+    .unwrap();
+
     let overview = rpc
         .query(
             "projects.costs.overview",
@@ -3450,12 +3511,36 @@ async fn products_delivery_notes_and_project_costs_use_real_postgres() {
             Some(&token),
         )
         .await;
-    assert!(
-        overview
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|entry| entry["projectId"] == project["id"])
+    let project_overview = overview
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["projectId"] == project["id"])
+        .unwrap();
+    assert_eq!(
+        project_overview["costBreakdown"],
+        json!({
+            "products": 37.5,
+            "specialRecords": 8.0,
+            "workHours": 90.0,
+            "subcontractorWorkHours": 80.0,
+            "toolTrackings": 25.0,
+            "laborOverhead": 35.0,
+            "materialOverhead": 15.375,
+            "subcontractorOverhead": 16.0,
+        })
+    );
+    let project_costs = rpc
+        .query(
+            "projects.costs.get",
+            json!({ "projectId": project["id"] }),
+            Some(&token),
+        )
+        .await;
+    assert_eq!(project_overview["costs"], 306.875);
+    assert_eq!(
+        project_overview["costs"],
+        project_costs["totalCosts"]["overall"]
     );
 
     rpc.mutation(

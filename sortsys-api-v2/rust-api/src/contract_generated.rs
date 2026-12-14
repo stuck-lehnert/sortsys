@@ -642,7 +642,7 @@ pub const FULL_CONTRACT: &[RawContractSpec] = &[
         path: "projects.costs.overview",
         kind: ProcedureKind::Query,
         input_ts: "undefined | void | { status?: undefined | \"finished\" | \"active\" | \"all\"; closingYear?: undefined | null | number; responsibleProjectLeaderUserId?: undefined | null | string; }",
-        output_ts: "{ projectId: string; title: string; address: null | { city: string; streetAddress: string; country?: undefined | null | string; zip?: undefined | null | string; }; costs: number; offersTotal: number; invoicesTotal: number; gainOrLoss: null | number; hasInvoices: boolean; finishedAt: null | Date; responsibleProjectLeaderUserId: null | string; }[]",
+        output_ts: "{ projectId: string; title: string; address: null | { city: string; streetAddress: string; country?: undefined | null | string; zip?: undefined | null | string; }; costs: number; costBreakdown: { products: number; specialRecords: number; workHours: number; subcontractorWorkHours: number; toolTrackings: number; laborOverhead: number; materialOverhead: number; subcontractorOverhead: number; }; offersTotal: number; invoicesTotal: number; gainOrLoss: null | number; hasInvoices: boolean; finishedAt: null | Date; responsibleProjectLeaderUserId: null | string; }[]",
     },
     RawContractSpec {
         path: "projects.create",

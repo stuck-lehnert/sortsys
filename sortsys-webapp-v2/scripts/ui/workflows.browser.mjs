@@ -6582,6 +6582,79 @@ for (const [format, phase] of [
   });
 }
 
+test("the project costs overview exports each direct and overhead cost as a numeric Excel column", async () => {
+  api.respond("projects.costs.filterOptions", { finishingYears: [], projectLeaders: [] });
+  api.respond("projects.costs.overview", [{
+    projectId: "project-fixture",
+    title: "Testbaustelle",
+    address: null,
+    finishedAt: null,
+    responsibleProjectLeaderUserId: null,
+    costs: 306.875,
+    offersTotal: 500,
+    invoicesTotal: 450,
+    gainOrLoss: 143.125,
+    hasInvoices: true,
+    costBreakdown: {
+      workHours: 90,
+      products: 37.5,
+      specialRecords: 8,
+      subcontractorWorkHours: 80,
+      toolTrackings: 25,
+      laborOverhead: 35,
+      materialOverhead: 15.375,
+      subcontractorOverhead: 16,
+    },
+  }]);
+
+  const uploadUrl = `${server.origin}/project-costs-export`;
+  api.respond("office.exports.createUpload", ({ fileName, mimeType }) => {
+    assert.equal(fileName, "Kostenuebersicht.xlsx");
+    return {
+      sessionToken: "cost-export",
+      uploadUrl,
+      uploadMethod: "PUT",
+      uploadHeaders: { "Content-Type": mimeType },
+    };
+  });
+  const apiUrl = `${server.origin}/office-api.js`;
+  api.respond("office.exports.officeConfig", { apiUrl, canEdit: true, config: {} });
+  await context.route(apiUrl, (route) => route.fulfill({
+    contentType: "application/javascript",
+    body: "window.DocsAPI = { DocEditor: class { destroyEditor() {} } };",
+  }));
+  await context.route(uploadUrl, (route) => route.fulfill({ status: 200 }));
+  await openApplication("/projects/costs", "de");
+  await page.getByRole("link", { name: "Testbaustelle" }).waitFor();
+  const upload = page.waitForRequest((request) =>
+    request.method() === "PUT" && request.url() === uploadUrl,
+  );
+  await page.getByRole("button", { name: "Excel", exact: true }).click();
+  const bytes = (await upload).postDataBuffer();
+  await page.getByRole("dialog", { name: "Kostenuebersicht.xlsx" }).waitFor();
+  assert.ok(bytes);
+
+  const { default: ExcelJS } = await import("exceljs");
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(bytes);
+  const sheet = workbook.getWorksheet("Kostenübersicht");
+  assert.ok(sheet);
+  const columns = sheet.getRow(3).values.slice(1);
+  assert.deepEqual(columns.slice(0, 8), [
+    "Projekt", "Status", "Projektleiter", "Kosten", "Gewinn/Verlust (absolut)",
+    "Gewinn/Verlust (relativ)", "Angebotssummen", "Rechnungssummen",
+  ]);
+  assert.deepEqual(columns.slice(8), [
+    "Arbeitszeit", "Produkte", "Sonderposten", "Nachunternehmer-Arbeitszeit",
+    "Werkzeuge", "Lohngemeinkosten", "Materialgemeinkosten", "Nachunternehmergemeinkosten",
+  ]);
+  assert.equal(sheet.getCell("D4").value, 306.875);
+  assert.deepEqual(sheet.getRow(4).values.slice(9), [90, 37.5, 8, 80, 25, 35, 15.375, 16]);
+  for (let column = 9; column <= 16; column++) {
+    assert.match(sheet.getCell(4, column).numFmt, /€/);
+  }
+});
+
 test("existing XML with a legacy suffix uses the header phase and a modern filename", async () => {
   seedAdoption();
   const xml = await readFile(new URL("../../../sortsys-gaeb/scripts/fixtures/native-seed/demo.x87", import.meta.url));
