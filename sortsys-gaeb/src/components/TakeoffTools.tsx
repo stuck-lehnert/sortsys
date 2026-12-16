@@ -102,39 +102,44 @@ export function TakeoffTools(props: {
       <EditorIconButton
         showLabel
         icon={AddAlt}
+        caption={t("Maßansatz", "Measure")}
         label={t("Maßansatz hinzufügen", "Add measurement")}
         disabled={!enabled}
         onClick={() => add()}
       />
-      <EditorIconButton
-        showLabel
-        icon={TextHeading}
-        label={t("Zwischenüberschrift hinzufügen", "Add measurement heading")}
-        disabled={!enabled}
-        onClick={() => {
-          if (!entry) return;
-          const id = crypto.randomUUID();
-          if (
-            props.run(() =>
-              props.change((doc) =>
-                doc.addTakeoffHeading(
-                  getEntry(doc),
-                  { id, title: t("Neuer Bereich", "New section") },
-                  heading?.id ?? current?.id,
+      <div className="gaeb-stack">
+        <EditorIconButton
+          showLabel
+          icon={TextHeading}
+          caption={t("Überschrift", "Heading")}
+          label={t("Zwischenüberschrift hinzufügen", "Add measurement heading")}
+          disabled={!enabled}
+          onClick={() => {
+            if (!entry) return;
+            const id = crypto.randomUUID();
+            if (
+              props.run(() =>
+                props.change((doc) =>
+                  doc.addTakeoffHeading(
+                    getEntry(doc),
+                    { id, title: t("Neuer Bereich", "New section") },
+                    heading?.id ?? current?.id,
+                  ),
                 ),
-              ),
+              )
             )
-          )
-            props.focus(entry.key, id, `${entry.key}:heading:${id}`);
-        }}
-      />
-      <EditorIconButton
-        showLabel
-        icon={Copy}
-        label={t("Maßansatz duplizieren", "Duplicate measurement")}
-        disabled={!enabled || !current}
-        onClick={() => add(true)}
-      />
+              props.focus(entry.key, id, `${entry.key}:heading:${id}`);
+          }}
+        />
+        <EditorIconButton
+          showLabel
+          icon={Copy}
+          caption={t("Duplizieren", "Duplicate")}
+          label={t("Maßansatz duplizieren", "Duplicate measurement")}
+          disabled={!enabled || !current}
+          onClick={() => add(true)}
+        />
+      </div>
       <div className="gaeb-takeoff-options">
         <label>
           {t("Maßansatz", "Measurement")}
@@ -190,64 +195,67 @@ export function TakeoffTools(props: {
           </select>
         </label>
       </div>
-      <div className="gaeb-takeoff-options">
-        <label>
-          {t("Vorzeichen", "Sign")}
-          <select
-            aria-label={t("Zugang oder Abzug", "Addition or deduction")}
-            disabled={!enabled || !current}
-            value={current?.mode ?? "add"}
-            onChange={(event) =>
-              patch({ mode: event.target.value as MeasureMode })
-            }
-          >
-            {(["add", "deduct", "opening"] as const).map((mode) => (
-              <option
-                key={mode}
-                value={mode}
-                disabled={
-                  mode === "opening" &&
-                  !["area", "triangle", "trapezoid", "factor"].includes(
-                    current?.shape ?? "",
-                  )
-                }
-              >
-                {measureModeName(mode, locale)}
-              </option>
-            ))}
-          </select>
-        </label>
-        {current?.mode === "opening" ? (
+      {current && (
+        <div className="gaeb-takeoff-options">
           <label>
-            {t("Übermessen", "Do not deduct")}
+            {t("Vorzeichen", "Sign")}
             <select
-              aria-label={t("Übermessungsregel", "Opening deduction rule")}
-              disabled={!enabled}
-              value={current.threshold}
-              onChange={(event) => patch({ threshold: event.target.value })}
+              aria-label={t("Zugang oder Abzug", "Addition or deduction")}
+              disabled={!enabled || !current}
+              value={current?.mode ?? "add"}
+              onChange={(event) =>
+                patch({ mode: event.target.value as MeasureMode })
+              }
             >
-              <option value="">
-                {t("Alle Öffnungen abziehen", "Deduct every opening")}
-              </option>
-              <option value="2.5">
-                {t("Bis 2,50 m² je Öffnung", "Up to 2.50 m² per opening")}
-              </option>
-              <option value="0.5">
-                {t("Bis 0,50 m² je Öffnung", "Up to 0.50 m² per opening")}
-              </option>
-              {current.threshold &&
-                !["2.5", "0.5"].includes(current.threshold) && (
-                  <option value={current.threshold}>
-                    ≤ {current.threshold} m²
-                  </option>
-                )}
+              {(["add", "deduct", "opening"] as const).map((mode) => (
+                <option
+                  key={mode}
+                  value={mode}
+                  disabled={
+                    mode === "opening" &&
+                    !["area", "triangle", "trapezoid", "factor"].includes(
+                      current?.shape ?? "",
+                    )
+                  }
+                >
+                  {measureModeName(mode, locale)}
+                </option>
+              ))}
             </select>
           </label>
-        ) : null}
-      </div>
+          {current?.mode === "opening" ? (
+            <label>
+              {t("Übermessen", "Do not deduct")}
+              <select
+                aria-label={t("Übermessungsregel", "Opening deduction rule")}
+                disabled={!enabled}
+                value={current.threshold}
+                onChange={(event) => patch({ threshold: event.target.value })}
+              >
+                <option value="">
+                  {t("Alle Öffnungen abziehen", "Deduct every opening")}
+                </option>
+                <option value="2.5">
+                  {t("Bis 2,50 m² je Öffnung", "Up to 2.50 m² per opening")}
+                </option>
+                <option value="0.5">
+                  {t("Bis 0,50 m² je Öffnung", "Up to 0.50 m² per opening")}
+                </option>
+                {current.threshold &&
+                  !["2.5", "0.5"].includes(current.threshold) && (
+                    <option value={current.threshold}>
+                      ≤ {current.threshold} m²
+                    </option>
+                  )}
+              </select>
+            </label>
+          ) : null}
+        </div>
+      )}
       <EditorIconButton
         showLabel
         icon={TrashCan}
+        caption={t("Löschen", "Delete")}
         label={
           heading
             ? t("Zwischenüberschrift löschen", "Delete measurement heading")

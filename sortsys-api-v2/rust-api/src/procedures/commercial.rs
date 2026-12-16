@@ -17,7 +17,7 @@ use sqlx::{FromRow, PgConnection, PgPool};
 use std::sync::Arc;
 use ts_rs::TS;
 
-const CASE_SELECT: &str = "SELECT c.id,c.reference,c.kind,c.status,c.title,c.existing_contract,c.project_id,project.title AS project_title,c.parent_case_id,c.customer_id,customer.name AS customer_name,c.counterparty_name,c.currency,c.net_amount::text AS net_amount,c.valid_until,c.notes,c.scope_item_ids,c.selected_offer_document_id,c.accepted_at,c.created_at,c.modified_at FROM commercial_cases c LEFT JOIN customers customer ON customer.id=c.customer_id LEFT JOIN projects project ON project.id=c.project_id";
+const CASE_SELECT: &str = "SELECT c.id,c.reference,c.kind,c.status,c.title,c.existing_contract,c.project_id,project.title AS project_title,c.parent_case_id,c.customer_id,customer.name AS customer_name,c.counterparty_name,c.currency,c.net_amount::text AS net_amount,c.valid_until,c.planning,c.planning_revision,c.notes,c.scope_item_ids,c.selected_offer_document_id,c.accepted_at,c.created_at,c.modified_at FROM commercial_cases c LEFT JOIN customers customer ON customer.id=c.customer_id LEFT JOIN projects project ON project.id=c.project_id";
 
 pub fn register(
     builder: ProcedureRegistryBuilder,
@@ -27,6 +27,7 @@ pub fn register(
     let get = Arc::clone(&state);
     let create = Arc::clone(&state);
     let update = Arc::clone(&state);
+    let planning = Arc::clone(&state);
     let transition = Arc::clone(&state);
     builder
         .query("commercial.cases.list", move |context, input: ListInput| {
@@ -52,6 +53,13 @@ pub fn register(
             },
         )
         .mutation(
+            "commercial.cases.plan",
+            move |context, input: PlanningInput| {
+                let state = Arc::clone(&planning);
+                async move { plan_case(&state, &context, input).await }
+            },
+        )
+        .mutation(
             "commercial.cases.transition",
             move |context, input: TransitionInput| {
                 let state = Arc::clone(&transition);
@@ -73,6 +81,7 @@ pub fn register_contract(builder: ProcedureRegistryBuilder) -> ProcedureRegistry
         .query_stub::<CaseInput, CaseDetail>("commercial.cases.get")
         .mutation_stub::<CreateInput, CreatedId>("commercial.cases.create")
         .mutation_stub::<UpdateInput, Success>("commercial.cases.update")
+        .mutation_stub::<PlanningInput, Success>("commercial.cases.plan")
         .mutation_stub::<TransitionInput, Success>("commercial.cases.transition")
         .mutation_stub::<CaseInput, CreatedId>("commercial.cases.createProject")
 }
@@ -239,6 +248,7 @@ async fn create_case(
         _ => "AUF",
     };
     let mut tx = pool.begin().await.map_err(internal)?;
+    let mut planning = CommercialPlanning::default();
     if let Some(parent) = input.parent_case_id {
         let parent = locked_case(&mut tx, parent).await?;
         let contract = matches!(parent.kind.as_str(), "offer" | "variation" | "alternative");
@@ -261,6 +271,9 @@ async fn create_case(
             return Err(bad_request(
                 "Choose the related contract or scope in this project",
             ));
+        }
+        if invoice {
+            planning.terms = parent.planning.terms;
         }
         if input.customer_id.is_none() && (invoice || input.kind == "measurement") {
             input.customer_id = parent.customer_id;
@@ -291,10 +304,10 @@ async fn create_case(
         sqlx::query_scalar("SELECT $1||'-'||TO_CHAR(NOW(),'YYYY')||'-'||LPAD(nextval('commercial_case_number_seq')::text,6,'0')")
             .bind(prefix).fetch_one(&mut *tx).await.map_err(internal)?
     };
-    let id:Id=sqlx::query_scalar("INSERT INTO commercial_cases(reference,kind,title,project_id,parent_case_id,customer_id,counterparty_name,scope_item_ids,created_by_user_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id")
-      .bind(reference).bind(input.kind).bind(input.title).bind(input.project_id).bind(input.parent_case_id).bind(input.customer_id).bind(input.counterparty_name.map(|v|v.trim().chars().take(127).collect::<String>())).bind(serde_json::json!(input.scope_item_ids)).bind(actor).fetch_one(&mut *tx).await.map_err(internal)?;
+    let id:Id=sqlx::query_scalar("INSERT INTO commercial_cases(reference,kind,title,project_id,parent_case_id,customer_id,counterparty_name,scope_item_ids,created_by_user_id,planning) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id")
+      .bind(reference).bind(input.kind).bind(input.title).bind(input.project_id).bind(input.parent_case_id).bind(input.customer_id).bind(input.counterparty_name.map(|v|v.trim().chars().take(127).collect::<String>())).bind(serde_json::json!(input.scope_item_ids)).bind(actor).bind(sqlx::types::Json(&planning)).fetch_one(&mut *tx).await.map_err(internal)?;
     if invoice {
-        sqlx::query("INSERT INTO commercial_invoice_details(case_id,basis,vat_rate) VALUES($1,$2,$3::numeric)").bind(id).bind(basis).bind(input.vat_rate.unwrap_or_else(||"19.00".to_owned())).execute(&mut *tx).await.map_err(internal)?;
+        sqlx::query("INSERT INTO commercial_invoice_details(case_id,basis,vat_rate,due_date) VALUES($1,$2,$3::numeric,CURRENT_DATE + $4::integer)").bind(id).bind(basis).bind(input.vat_rate.unwrap_or_else(||"19.00".to_owned())).bind(planning.terms.payment_days).execute(&mut *tx).await.map_err(internal)?;
     }
     event(&mut tx, id, "created", None, "draft", actor).await?;
     tx.commit().await.map_err(internal)?;
@@ -307,11 +320,92 @@ async fn update_case(
 ) -> RpcResult<Success> {
     let (_, pool) = access(state, context, true).await?;
     trim_required(&mut input.title, "title", 127)?;
-    let updated=sqlx::query("UPDATE commercial_cases SET title=$2,customer_id=$3,counterparty_name=$4,valid_until=$5,notes=$6 WHERE id=$1 AND status='draft'")
+    let updated=sqlx::query("UPDATE commercial_cases SET title=$2,customer_id=$3,counterparty_name=$4,valid_until=$5,notes=$6,planning_revision=planning_revision+1 WHERE id=$1 AND status='draft'")
       .bind(input.id).bind(input.title).bind(input.customer_id).bind(input.counterparty_name.map(|v|v.trim().chars().take(127).collect::<String>())).bind(input.valid_until).bind(input.notes.map(|v|v.chars().take(10000).collect::<String>())).execute(&pool).await.map_err(internal)?;
     if updated.rows_affected() != 1 {
         return Err(conflict("Only drafts can be changed"));
     }
+    Ok(Success { success: true })
+}
+#[derive(Debug, Clone, Deserialize, Serialize, TS, Default)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub struct CommercialPlanning {
+    follow_up_on: Option<NaiveDate>,
+    delivery_on: Option<NaiveDate>,
+    received_on: Option<NaiveDate>,
+    pub terms: CommercialTerms,
+}
+
+// Rates are integer basis points. A cash discount or contractual retention
+// changes the payment conditions, never the invoice tax base or recorded cash.
+#[derive(Debug, Clone, Deserialize, Serialize, TS, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CommercialTerms {
+    pub payment_days: i32,
+    discount_days: i32,
+    discount_bps: i32,
+    retention_bps: i32,
+}
+impl Default for CommercialTerms {
+    fn default() -> Self {
+        Self {
+            payment_days: 14,
+            discount_days: 0,
+            discount_bps: 0,
+            retention_bps: 0,
+        }
+    }
+}
+impl CommercialTerms {
+    fn valid(&self) -> bool {
+        (0..=3650).contains(&self.payment_days)
+            && (0..=self.payment_days).contains(&self.discount_days)
+            && (0..=10000).contains(&self.discount_bps)
+            && (0..=10000).contains(&self.retention_bps)
+            && (self.discount_bps == 0) == (self.discount_days == 0)
+    }
+}
+
+#[derive(Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PlanningInput {
+    id: Id,
+    revision: i32,
+    valid_until: Option<NaiveDate>,
+    planning: CommercialPlanning,
+}
+async fn plan_case(
+    state: &AppState,
+    context: &RequestContext,
+    input: PlanningInput,
+) -> RpcResult<Success> {
+    let (_, pool) = access(state, context, true).await?;
+    let mut tx = pool.begin().await.map_err(internal)?;
+    let case = locked_case(&mut tx, input.id).await?;
+    let plan = &input.planning;
+    if input.revision != case.planning_revision {
+        return Err(conflict("Planning has changed"));
+    }
+    let trade = matches!(case.kind.as_str(), "procurement" | "subcontract");
+    let sales = matches!(case.kind.as_str(), "offer" | "alternative" | "variation");
+    let invoice = super::commercial_billing::is_invoice(&case.kind);
+    let draft = case.status == "draft";
+    if !plan.terms.valid()
+        || ((plan.delivery_on.is_some() || plan.received_on.is_some()) && !trade)
+        || (plan.received_on.is_some() && !matches!(case.status.as_str(), "awarded" | "confirmed"))
+        || (case.valid_until != input.valid_until && !(draft && (sales || trade)))
+        || (case.planning.terms != plan.terms && !(draft && (sales || invoice)))
+    {
+        return Err(bad_request("Invalid deadlines or payment terms"));
+    }
+    sqlx::query("UPDATE commercial_cases SET valid_until=$2, planning=$3, planning_revision=planning_revision+1 WHERE id=$1")
+        .bind(input.id).bind(input.valid_until).bind(sqlx::types::Json(plan))
+        .execute(&mut *tx).await.map_err(internal)?;
+    if invoice && draft {
+        sqlx::query("UPDATE commercial_invoice_details SET due_date=invoice_date+$2::integer WHERE case_id=$1")
+            .bind(input.id).bind(plan.terms.payment_days).execute(&mut *tx).await.map_err(internal)?;
+    }
+    tx.commit().await.map_err(internal)?;
     Ok(Success { success: true })
 }
 fn valid_transition(kind: &str, from: &str, to: &str) -> bool {
@@ -663,6 +757,9 @@ pub struct CommercialCase {
     pub currency: String,
     pub net_amount: Option<String>,
     pub valid_until: Option<NaiveDate>,
+    #[sqlx(json)]
+    pub planning: CommercialPlanning,
+    pub planning_revision: i32,
     pub notes: Option<String>,
     pub scope_item_ids: serde_json::Value,
     pub selected_offer_document_id: Option<Id>,

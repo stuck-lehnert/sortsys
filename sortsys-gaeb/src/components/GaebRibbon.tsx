@@ -1,5 +1,14 @@
-import { useState, type ReactNode } from "react";
-import { Tabs, TabList, Tab, TabPanel } from "react-aria-components";
+import { useState, useRef, useEffect, type ReactNode } from "react";
+import {
+  DialogTrigger,
+  Dialog,
+  Button as Trigger,
+  Popover,
+  Tabs,
+  TabList,
+  Tab,
+  TabPanel,
+} from "react-aria-components";
 import ChevronUp from "@carbon/icons-react/es/ChevronUp";
 import ChevronDown from "@carbon/icons-react/es/ChevronDown";
 import { EditorIconButton } from "./EditorIconButton";
@@ -7,6 +16,7 @@ import { text, type GaebLocale } from "../messages";
 
 export type GaebWorkflowTools = {
   actions?: ReactNode;
+  additional?: ReactNode;
   documents?: ReactNode;
   administration?: ReactNode;
   history?: ReactNode;
@@ -23,11 +33,33 @@ function Group({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+function Bundle({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <DialogTrigger>
+      <Trigger className="gaeb-bundle" aria-label={label}>
+        {label} <ChevronDown size={14} aria-hidden />
+      </Trigger>
+      <Popover className="gaeb-popover" placement="bottom start">
+        <Dialog aria-label={label} className="gaeb-bundle-content">
+          {children}
+        </Dialog>
+      </Popover>
+    </DialogTrigger>
+  );
+}
+
 export function GaebRibbon(props: {
   locale: GaebLocale;
   collapsed: boolean;
   onCollapsedChange: (collapsed: boolean) => void;
   output: ReactNode;
+  contextText: boolean;
+  extraItems: ReactNode;
+  tools: ReactNode;
+  toolLabel: string;
+  numbering: ReactNode;
+  viewModes: ReactNode;
+  details: ReactNode;
   outputFirst?: boolean;
   workflow?: GaebWorkflowTools;
   derivation?: ReactNode;
@@ -50,13 +82,32 @@ export function GaebRibbon(props: {
   presence: ReactNode;
 }) {
   const [selected, setSelected] = useState<string>("home");
+  const root = useRef<HTMLElement>(null);
+  const [width, setWidth] = useState(1200);
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) =>
+      setWidth(entry.contentRect.width),
+    );
+    if (root.current) observer.observe(root.current);
+    return () => observer.disconnect();
+  }, []);
+  const compact = width < (props.measurementMode ? 1360 : 1050);
+  const small = width < 820;
   const collapsed = props.collapsed;
   const setCollapsed = props.onCollapsedChange;
-  const { actions, documents, administration, history: workflowHistory } = props.workflow ?? {};
-  const hasWorkflow = !!(actions || documents || administration);
-  const activeTab = (selected === "workflow" && !hasWorkflow) || (selected === "insert" && !props.canEdit)
-    ? "home"
-    : selected;
+  const {
+    actions,
+    additional,
+    documents,
+    administration,
+    history: workflowHistory,
+  } = props.workflow ?? {};
+  const hasWorkflow = !!(actions || additional || documents || administration);
+  const activeTab =
+    (selected === "workflow" && !hasWorkflow) ||
+    (selected === "insert" && !props.canEdit)
+      ? "home"
+      : selected;
   const t = (de: string, en: string) => text(props.locale, de, en);
   const tabs = [
     ["file", t("Datei", "File")],
@@ -66,7 +117,11 @@ export function GaebRibbon(props: {
     ...(hasWorkflow ? [["workflow", t("Vorgang", "Workflow")]] : []),
   ];
   return (
-    <header className="gaeb-toolbar gaeb-office-ribbon">
+    <header
+      ref={root}
+      className="gaeb-toolbar gaeb-office-ribbon"
+      data-compact={compact || undefined}
+    >
       <Tabs
         selectedKey={activeTab}
         onSelectionChange={(key) => {
@@ -90,7 +145,14 @@ export function GaebRibbon(props: {
               </Tab>
             ))}
           </TabList>
-          {props.schemaStatus}
+          <div className="gaeb-header-status">
+            {documents && !small && (
+              <Bundle label={t("Verknüpfungen", "Linked files")}>
+                {documents}
+              </Bundle>
+            )}
+            {props.schemaStatus}
+          </div>
           <div className="gaeb-ribbon-quick">
             {props.presence}
             <div
@@ -115,9 +177,7 @@ export function GaebRibbon(props: {
         </div>
         <div className="gaeb-ribbon-content" hidden={collapsed}>
           <TabPanel id="file" className="gaeb-ribbon-panel">
-            <Group label={t("Dokument", "Document")}>
-              {props.output}
-            </Group>
+            <Group label={t("Dokument", "Document")}>{props.output}</Group>
             {props.attachments && (
               <Group label={t("Anlagen", "Attachments")}>
                 {props.attachments}
@@ -125,70 +185,106 @@ export function GaebRibbon(props: {
             )}
           </TabPanel>
           <TabPanel id="home" className="gaeb-ribbon-panel" data-ribbon-home>
-            {props.derivation && (
-              <Group label={t("Folgedokumente", "Follow-on documents")}>{props.derivation}</Group>
-            )}
-            {(actions || workflowHistory) && (
+            {(props.derivation ||
+              actions ||
+              additional ||
+              (workflowHistory && !hasWorkflow)) && (
               <Group label={t("Vorgang", "Workflow")}>
+                {props.derivation}
                 {actions}
-                {workflowHistory}
+                {additional}
+                {!hasWorkflow && workflowHistory}
               </Group>
             )}
-            {documents && (
-              <Group label={t("Zugehörige Dateien", "Related files")}>{documents}</Group>
+            {props.outputFirst && (
+              <Group label={t("Ausgabe", "Output")}>{props.output}</Group>
             )}
-            {props.outputFirst && <Group label={t("Ausgabe", "Output")}>{props.output}</Group>}
             {props.measurementMode && props.takeoff && (
-              <Group label={t("Aufmaß", "Measurement")}>{props.takeoff}</Group>
-            )}
-            {!props.measurementMode && (
-              <>
-                {props.canEditHierarchy && (
-                  <Group label={t("Positionen", "Items")}>
-                    {props.position}
-                    {props.section}
-                    {props.deleteSelection}
-                  </Group>
+              <Group label={t("Aufmaß", "Measurement")}>
+                {width < 1180 ? (
+                  <Bundle label={t("Maßansätze", "Measurements")}>
+                    {props.takeoff}
+                  </Bundle>
+                ) : (
+                  props.takeoff
                 )}
-                {props.canEdit && (
+              </Group>
+            )}
+            {!props.measurementMode && props.canEditHierarchy && (
+              <Group label={t("Positionen", "Items")}>
+                {props.position}
+                {!small && props.section}
+                {!compact && props.extraItems}
+              </Group>
+            )}
+            {!props.measurementMode && props.contextText && props.canEdit && (
+              <Group label={t("Text", "Text")}>
+                {props.formatting}
+                {props.paragraph}
+              </Group>
+            )}
+            {!props.measurementMode && props.takeoff && props.canEdit && (
+              <Group label={t("Kalkulation", "Costing")}>
+                <div className="gaeb-stack">{props.takeoff}</div>
+              </Group>
+            )}
+            <Group label={props.toolLabel}>{props.tools}</Group>
+            <Group label={t("Ansicht", "View")}>
+              {!small && props.navigation}
+              {props.viewModes}
+            </Group>
+            {!props.outputFirst && (
+              <Group label={t("Ausgabe", "Output")}>
+                {compact ? (
+                  <Bundle label={t("Ausgabe", "Output")}>{props.output}</Bundle>
+                ) : (
+                  props.output
+                )}
+              </Group>
+            )}
+            {props.planned && (
+              <Group label={t("Ausblick", "Outlook")}>{props.planned}</Group>
+            )}
+          </TabPanel>
+          {props.canEdit && (
+            <TabPanel id="insert" className="gaeb-ribbon-panel">
+              {!props.measurementMode && (
+                <>
+                  {props.canEditHierarchy && (
+                    <Group label={t("Gliederung", "Outline")}>
+                      {props.position}
+                      {props.section}
+                      {props.extraItems}
+                      {props.numbering}
+                      {props.deleteSelection}
+                    </Group>
+                  )}
                   <Group label={t("Text", "Text")}>
                     {props.formatting}
                     {props.paragraph}
                   </Group>
-                )}
-                {props.canEdit && props.takeoff && (
-                  <Group label={t("Kalkulation", "Costing")}>
-                    {props.takeoff}
-                  </Group>
-                )}
-              </>
-            )}
-            <Group label={t("Ansicht", "View")}>{props.navigation}</Group>
-            {!props.outputFirst && <Group label={t("Ausgabe", "Output")}>{props.output}</Group>}
-            {props.planned && (
-              <Group label={t("Weitere Werkzeuge", "More tools")}>{props.planned}</Group>
-            )}
-          </TabPanel>
-          {props.canEdit && <TabPanel id="insert" className="gaeb-ribbon-panel">
-            {!props.measurementMode && (
-              <>
-                {props.canEditHierarchy && (
-                  <Group label={t("Gliederung", "Outline")}>
-                    {props.position}
-                    {props.section}
-                  </Group>
-                )}
-                <Group label={t("Text", "Text")}>{props.paragraph}</Group>
-              </>
-            )}
-            {props.takeoff && (
-              <Group label={t("Aufmaß", "Measurement")}>{props.takeoff}</Group>
-            )}
-          </TabPanel>}
+                </>
+              )}
+              {props.takeoff && (
+                <Group label={t("Aufmaß", "Measurement")}>
+                  {props.takeoff}
+                </Group>
+              )}
+            </TabPanel>
+          )}
           {hasWorkflow && (
             <TabPanel id="workflow" className="gaeb-ribbon-panel">
-              {actions && <Group label={t("Vorgang", "Workflow")}>{actions}</Group>}
-              {documents && <Group label={t("Zugehörige Dateien", "Related files")}>{documents}</Group>}
+              {(actions || additional) && (
+                <Group label={t("Vorgang", "Workflow")}>
+                  {actions}
+                  {additional}
+                </Group>
+              )}
+              {documents && (
+                <Group label={t("Zugehörige Dateien", "Related files")}>
+                  {documents}
+                </Group>
+              )}
               {(administration || workflowHistory) && (
                 <Group label={t("Verwaltung", "Administration")}>
                   {workflowHistory}
@@ -200,7 +296,9 @@ export function GaebRibbon(props: {
           <TabPanel id="view" className="gaeb-ribbon-panel">
             <Group label={t("Navigation", "Navigation")}>
               {props.navigation}
+              {props.viewModes}
             </Group>
+            <Group label={props.toolLabel}>{props.details}</Group>
             <Group label={t("Darstellung", "Display")}>{props.fields}</Group>
           </TabPanel>
         </div>

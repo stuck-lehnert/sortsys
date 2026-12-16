@@ -189,6 +189,7 @@ export async function renderGaebPdf(
   context: Awaited<ReturnType<typeof loadPrintContext>> & {
     projectTitle?: string;
     documentKind?: string;
+    paymentTerms?:string;
   },
   signal?: AbortSignal,
 ) {
@@ -210,6 +211,7 @@ export async function renderGaebPdf(
     sender,
     projectTitle: context.projectTitle,
     documentKind: context.documentKind,
+    paymentTerms:context.paymentTerms,
   });
   return compileTypst(
     code,
@@ -222,7 +224,7 @@ export async function exportGaebPdf(
   fileName: string,
   locale: GaebLocale,
   referenceXml?: string,
-  documentContext: { projectTitle?: string; documentKind?: string } = {},
+  documentContext: { projectTitle?: string; documentKind?: string; paymentTerms?:string } = {},
 ) {
   const context = await loadPrintContext();
   downloadPdf(

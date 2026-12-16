@@ -1,3 +1,4 @@
+export { decimal, decimalString } from "./core/decimal";
 export { GaebEditor, type GaebEditorProps } from "./components/GaebEditor";
 export { EditorIconButton } from "./components/EditorIconButton";
 export { GaebDocument, type GaebEntry } from "./core/document";

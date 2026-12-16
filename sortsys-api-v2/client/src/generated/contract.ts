@@ -18,7 +18,11 @@ export type ChatMessage = { id: Id, role: "user" | "assistant", content: string,
 
 export type ChatSummary = { id: Id, title: string, createdAt: Date, updatedAt: Date, };
 
-export type CommercialCase = { id: Id, reference: string, kind: 'offer'|'variation'|'alternative'|'subcontract'|'measurement'|'procurement'|'calculation'|'invoice'|'progress_invoice'|'final_invoice'|'inquiry', status: 'draft'|'sent'|'accepted'|'rejected'|'cancelled'|'requested'|'awarded'|'confirmed'|'submitted'|'approved'|'partially_paid'|'paid', title: string, existingContract: boolean, projectId: Id | null, projectTitle: string | null, parentCaseId: Id | null, customerId: Id | null, customerName: string | null, counterpartyName: string | null, currency: string, netAmount: string | null, validUntil: string | null, notes: string | null, scopeItemIds: JsonValue, selectedOfferDocumentId: Id | null, acceptedAt: string | null, createdAt: string, modifiedAt: string, };
+export type CommercialCase = { id: Id, reference: string, kind: 'offer'|'variation'|'alternative'|'subcontract'|'measurement'|'procurement'|'calculation'|'invoice'|'progress_invoice'|'final_invoice'|'inquiry', status: 'draft'|'sent'|'accepted'|'rejected'|'cancelled'|'requested'|'awarded'|'confirmed'|'submitted'|'approved'|'partially_paid'|'paid', title: string, existingContract: boolean, projectId: Id | null, projectTitle: string | null, parentCaseId: Id | null, customerId: Id | null, customerName: string | null, counterpartyName: string | null, currency: string, netAmount: string | null, validUntil: string | null, planning: CommercialPlanning, planningRevision: number, notes: string | null, scopeItemIds: JsonValue, selectedOfferDocumentId: Id | null, acceptedAt: string | null, createdAt: string, modifiedAt: string, };
+
+export type CommercialPlanning = { followUpOn: string | null, deliveryOn: string | null, receivedOn: string | null, terms: CommercialTerms, };
+
+export type CommercialTerms = { paymentDays: number, discountDays: number, discountBps: number, retentionBps: number, };
 
 export type DeliveryNoteScanResult = { supplier: string | null, deliveryNumber: string | null, deliveryDate: string | null, comment: string | null, records: Array<ScannedProductRecord>, specialRecords: Array<ScannedSpecialRecord>, warnings: Array<string>, };
 
@@ -89,6 +93,8 @@ export type QueryInputs = {
   "commercial.cases.list": { projectId?: Id | null, kind?: string | null, status?: string | null, search?: string | null, limit?: bigint | null, offset?: bigint | null, };
   "commercial.documents.download": { caseId: Id, id: Id, };
   "commercial.documents.get": { caseId: Id, id: Id, };
+  "commercial.documents.revision": { caseId: Id, id: Id, version: bigint, };
+  "commercial.documents.revisions": { caseId: Id, id: Id, };
   "commercial.invoices.context": { contractCaseId: Id, };
   "contacts.customers.list": { contactId: string; };
   "contacts.get": { id: string; };
@@ -190,9 +196,11 @@ export type QueryOutputs = {
   "clientScripts.get": null | { id: string; name: string; description: null | string; code: string; enabled: boolean; createdByUserId: null | string; modifiedByUserId: null | string; createdAt: Date; modifiedAt: Date; };
   "clientScripts.list": { id: string; name: string; description: null | string; enabled: boolean; createdByUserId: null | string; modifiedByUserId: null | string; createdAt: Date; modifiedAt: Date; }[];
   "commercial.cases.get": { case: CommercialCase, documents: Array<Document>, derivedDocuments: Array<DerivedDocument>, events: Array<CaseEvent>, canManage: boolean, invoice: InvoiceDetails | null, };
-  "commercial.cases.list": Array<{ id: Id, reference: string, kind: 'offer'|'variation'|'alternative'|'subcontract'|'measurement'|'procurement'|'calculation'|'invoice'|'progress_invoice'|'final_invoice'|'inquiry', status: 'draft'|'sent'|'accepted'|'rejected'|'cancelled'|'requested'|'awarded'|'confirmed'|'submitted'|'approved'|'partially_paid'|'paid', title: string, existingContract: boolean, projectId: Id | null, projectTitle: string | null, parentCaseId: Id | null, customerId: Id | null, customerName: string | null, counterpartyName: string | null, currency: string, netAmount: string | null, validUntil: string | null, notes: string | null, scopeItemIds: JsonValue, selectedOfferDocumentId: Id | null, acceptedAt: string | null, createdAt: string, modifiedAt: string, }>;
+  "commercial.cases.list": Array<{ id: Id, reference: string, kind: 'offer'|'variation'|'alternative'|'subcontract'|'measurement'|'procurement'|'calculation'|'invoice'|'progress_invoice'|'final_invoice'|'inquiry', status: 'draft'|'sent'|'accepted'|'rejected'|'cancelled'|'requested'|'awarded'|'confirmed'|'submitted'|'approved'|'partially_paid'|'paid', title: string, existingContract: boolean, projectId: Id | null, projectTitle: string | null, parentCaseId: Id | null, customerId: Id | null, customerName: string | null, counterpartyName: string | null, currency: string, netAmount: string | null, validUntil: string | null, planning: CommercialPlanning, planningRevision: number, notes: string | null, scopeItemIds: JsonValue, selectedOfferDocumentId: Id | null, acceptedAt: string | null, createdAt: string, modifiedAt: string, }>;
   "commercial.documents.download": { url: string, fileName: string, };
   "commercial.documents.get": { xml: string, referenceXml: string | null, fileName: string, version: bigint, canEdit: boolean, liveTicket: string, livePath: string, recoveryScope: string, };
+  "commercial.documents.revision": string;
+  "commercial.documents.revisions": Array<{ version: bigint, event: string, createdAt: string, }>;
   "commercial.invoices.context": { progressInvoices: Array<PriorInvoice>, hasInvoice: boolean, hasFinalInvoice: boolean, vatRate: string | null, };
   "contacts.customers.list": { id: string; salutation: null | string; name: string; leitwegId: null | string; address: null | { city: string; streetAddress: string; country?: undefined | null | string; zip?: undefined | null | string; }; phoneNumbers: { number: string; name?: undefined | null | string; }[]; emailAddresses: { email: string; name?: undefined | null | string; }[]; createdByUserId: null | string; createdAt: Date; modifiedAt: Date; }[];
   "contacts.get": { id: string; salutation: null | string; firstName: null | string; lastName: null | string; address: null | { city: string; streetAddress: string; country?: undefined | null | string; zip?: undefined | null | string; }; phoneNumbers: { number: string; name?: undefined | null | string; }[]; emailAddresses: { email: string; name?: undefined | null | string; }[]; createdAt: Date; modifiedAt: Date; };
@@ -214,7 +222,7 @@ export type QueryOutputs = {
   "office.exports.officeConfig": { apiUrl: string, canEdit: boolean, config: Record<string, unknown>, };
   "personalization.actions.list": { id: string; actionId: string; label: string; href: null | string; usedAt: Date; }[];
   "personalization.activity.list": Array<{ id: Id, entityTable: string, entityId: string, changedColumns: Array<string>, actorUserId: Id | null, actorKind: string, actorName: string | null, isImported: boolean, resourceType: ActivityResourceType, resourceId: Id, contextId: Id | null, contextTitle: string | null, contextDate: Date | null, title: string, resourceTitle: string | null, description: string | null, action: "created" | "updated" | "deleted" | "completed" | "resumed", occurredAt: Date, createdAt: Date, modifiedAt: Date | null, }>;
-  "personalization.gaebView.get": { showFields: boolean, outlineOpen: boolean, outlineWidth: number, ribbonCollapsed: boolean, zoom: number | null, };
+  "personalization.gaebView.get": { showFields: boolean, outlineOpen: boolean, outlineWidth: number, ribbonCollapsed: boolean, pinned?: Array<string>, zoom: number | null, };
   "personalization.visits.list": { id: string; path: string; title: null | string; visitedAt: Date; }[];
   "ping": string;
   "products.brands.list": string[];
@@ -317,11 +325,13 @@ export type MutationInputs = {
   "commercial.cases.create": { kind: string, title: string, projectId?: Id | null, parentCaseId?: Id | null, customerId?: Id | null, counterpartyName?: string | null, scopeItemIds: Array<string>, billingBasis?: string | null, vatRate?: string | null, };
   "commercial.cases.createProject": { id: Id, };
   "commercial.cases.delete": { id: Id, };
+  "commercial.cases.plan": { id: Id, revision: number, validUntil: string | null, planning: CommercialPlanning, };
   "commercial.cases.transition": { id: Id, expectedStatus: string, status: string, selectedOfferDocumentId?: Id | null, awardedItemIds?: Array<string> | null, };
   "commercial.cases.update": { id: Id, title: string, customerId: Id | null, counterpartyName: string | null, validUntil: string | null, notes: string | null, };
   "commercial.documents.create": { caseId: Id, purpose: string, fileName: string, xml: string, readOnly: boolean, netAmount?: string | null, partnerName?: string | null, sourceDocumentId?: Id | null, sourceProjectFileId?: Id | null, sourceVersion?: bigint | null, replaceDocumentId?: Id | null, expectedVersion?: bigint | null, };
   "commercial.documents.finalize": { caseId: Id, id: Id, version: bigint, };
   "commercial.documents.save": { caseId: Id, id: Id, version: bigint, xml: string, netAmount?: string | null, };
+  "commercial.documents.snapshot": { caseId: Id, id: Id, version: bigint, };
   "commercial.invoices.issue": { id: Id, };
   "commercial.invoices.recordPayment": { id: Id, amount: string, paidOn: string, reference: string, };
   "contacts.create": { salutation?: undefined | null | string; firstName?: undefined | null | string; lastName?: undefined | null | string; address?: undefined | null | { city: string; streetAddress: string; country?: undefined | null | string; zip?: undefined | null | string; }; phoneNumbers?: undefined | { number: string; name?: undefined | null | string; }[]; emailAddresses?: undefined | { email: string; name?: undefined | null | string; }[]; };
@@ -347,7 +357,7 @@ export type MutationInputs = {
   "llm.proposals.review": { proposalId: Id, decision: ProposalDecision, comment?: string | null, executionResults?: Array<ProposalExecutionResult> | null, continueConversation?: boolean, };
   "office.exports.createUpload": { fileName: string, mimeType: string, sizeBytes: number, };
   "personalization.actions.append": { actionId: string; label: string; href?: undefined | null | string; };
-  "personalization.gaebView.set": { showFields: boolean, outlineOpen: boolean, outlineWidth: number, ribbonCollapsed: boolean, zoom: number | null, };
+  "personalization.gaebView.set": { showFields: boolean, outlineOpen: boolean, outlineWidth: number, ribbonCollapsed: boolean, pinned?: Array<string>, zoom: number | null, };
   "personalization.visits.append": { path: string; title?: undefined | null | string; };
   "products.categories.set": { id: string; categories: string[]; };
   "products.categories.tag": { id: string; category: string; };
@@ -491,11 +501,13 @@ export type MutationOutputs = {
   "commercial.cases.create": { id: Id, };
   "commercial.cases.createProject": { id: Id, };
   "commercial.cases.delete": { success: true, };
+  "commercial.cases.plan": { success: true, };
   "commercial.cases.transition": { success: true, };
   "commercial.cases.update": { success: true, };
   "commercial.documents.create": { id: Id, };
   "commercial.documents.finalize": { version: bigint, savedAt: string, };
   "commercial.documents.save": { version: bigint, savedAt: string, };
+  "commercial.documents.snapshot": boolean;
   "commercial.invoices.issue": { success: true, };
   "commercial.invoices.recordPayment": { success: true, };
   "contacts.create": { id: string; };

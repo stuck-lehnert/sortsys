@@ -1,4 +1,5 @@
 export type GaebViewPreferences = {
+  pinned?: string[];
   showFields: boolean;
   outlineOpen: boolean;
   outlineWidth: number;

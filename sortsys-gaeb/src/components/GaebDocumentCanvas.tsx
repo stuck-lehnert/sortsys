@@ -59,7 +59,15 @@ export type CanvasFocus = {
   sequence: number;
   revealOnly?: boolean;
 };
+export type SheetBindings = {
+  fields: Map<string, EditorField>;
+  values: Map<string, string>;
+  updateDraft: (field: EditorField, value: string) => void;
+  commit: (key: string) => boolean;
+  onActiveField?: (key: string | null) => void;
+};
 type Props = {
+  renderWorksheet?: (bindings: SheetBindings) => React.ReactNode;
   document: GaebDocument;
   reference?: GaebDocument;
   documentTitle?: string;
@@ -856,6 +864,7 @@ export function GaebDocumentCanvas(props: Props) {
     });
   };
   useEffect(() => {
+    if (props.renderWorksheet) return;
     if (props.focus && layout?.fields.has(props.focus.key)) {
       const field = layout.fields.get(props.focus.key)!;
       activate(
@@ -974,7 +983,7 @@ export function GaebDocumentCanvas(props: Props) {
   const activatePage = useEventCallback(activate);
   const clearPageFocus = useEventCallback(props.onClearFocus);
   useEffect(() => {
-    if (!props.search || !layout) return;
+    if (props.renderWorksheet || !props.search || !layout) return;
     const match = model.entries.find((entry) =>
       `${entry.oz} ${entry.title}`
         .toLocaleLowerCase()
@@ -1023,7 +1032,7 @@ export function GaebDocumentCanvas(props: Props) {
   const updateDraft = (
     field: EditorField,
     value: string,
-    node: HTMLTextAreaElement,
+    node?: HTMLTextAreaElement,
   ) => {
     if (!field.editable) return;
     if (field.multiline || field.key.startsWith("meta:"))
@@ -1047,7 +1056,7 @@ export function GaebDocumentCanvas(props: Props) {
       ),
     );
     props.onDraftChange();
-    selectInput(node);
+    if (node) selectInput(node);
   };
   const replaceSelection = (replacement: string) => {
     const node = input.current,
@@ -1324,7 +1333,9 @@ export function GaebDocumentCanvas(props: Props) {
     }
   };
   return (
-    <div className="gaeb-document-workspace">
+    <>
+    {props.renderWorksheet?.({fields: layout.fields, values, updateDraft, commit, onActiveField: props.onActiveField})}
+    <div className="gaeb-document-workspace" data-sheet={!!props.renderWorksheet || undefined}>
       <div
         className="gaeb-document-scroll"
         ref={container}
@@ -1335,7 +1346,7 @@ export function GaebDocumentCanvas(props: Props) {
           className="gaeb-document-paper"
           style={{ width: PAGE_WIDTH * zoom }}
         >
-          {layout.pages.map((page, index) => (
+          {(!props.renderWorksheet || printAll) && layout.pages.map((page, index) => (
             <Page
               key={index}
               page={page}
@@ -1519,6 +1530,6 @@ export function GaebDocumentCanvas(props: Props) {
           onClick={fitWidth}
         />
       </div>
-    </div>
+    </div></>
   );
 }

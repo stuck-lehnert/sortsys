@@ -345,7 +345,16 @@ export default function ProjectCostsOverviewPage() {
           },
           {
             label: uiText("Kosten"),
-            render: (row) => formatCurrency(row.costs),
+            render: (row) => row.costBreakdown ? (
+              <details onClick={event=>event.stopPropagation()} onKeyDown={event=>event.stopPropagation()}>
+                <summary className="cursor-pointer whitespace-nowrap" aria-label={uiText("Kosten aufschlüsseln","Show cost breakdown")+" · "+row.title+" · "+formatCurrency(row.costs)}>{formatCurrency(row.costs)}</summary>
+                <dl className="mt-2 grid gap-1 text-sm">
+                  {costColumns.map(([key,label])=><div key={key} className="flex justify-between gap-5">
+                    <dt>{label}</dt><dd className="whitespace-nowrap tabular-nums">{formatCurrency(row.costBreakdown[key])}</dd>
+                  </div>)}
+                </dl>
+              </details>
+            ) : formatCurrency(row.costs),
             sortKey: (row) => row.costs,
           },
           {

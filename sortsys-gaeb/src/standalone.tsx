@@ -13,6 +13,7 @@ import {
 } from "./index";
 import "./standalone.css";
 import { text, type GaebLocale } from "./messages";
+import { createOfferXml } from "./core/templates";
 import { recovery } from "./core/recovery";
 
 type LocalWindow = Window & {
@@ -115,7 +116,7 @@ function App() {
   const create = async (phase: GaebPhase) => {
     if (!(await leave())) return;
     const name = `${gaebDocumentName(phase, locale)}.x${phase}`;
-    latestXml.current = createGaebXml(phase, name);
+    latestXml.current = phase==="84"?createOfferXml(name):createGaebXml(phase, name);
     originalXml.current = latestXml.current;
     setFile({ name, xml: latestXml.current });
     await recovery("put", "standalone-current", {

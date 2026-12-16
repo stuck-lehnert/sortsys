@@ -24,12 +24,48 @@ pub fn register(
     builder: ProcedureRegistryBuilder,
     state: Arc<AppState>,
 ) -> ProcedureRegistryBuilder {
+    let snapshot = Arc::clone(&state);
+    let revisions = Arc::clone(&state);
+    let revision = Arc::clone(&state);
     let adopt = Arc::clone(&state);
     let get = Arc::clone(&state);
     let create = Arc::clone(&state);
     let save = Arc::clone(&state);
     let finalize = Arc::clone(&state);
     builder
+        .mutation("commercial.documents.snapshot", move |context,input:VersionInput| {
+            let state=Arc::clone(&snapshot);
+            async move {
+                let (_,pool)=commercial::access(&state,&context,true).await?;
+                let mut tx=pool.begin().await.map_err(internal)?;
+                commercial::locked_case(&mut tx,input.case_id).await?;
+                let version:Option<i64>=sqlx::query_scalar("SELECT version FROM commercial_documents WHERE id=$1 AND case_id=$2 FOR UPDATE")
+                  .bind(input.id).bind(input.case_id).fetch_optional(&mut *tx).await.map_err(internal)?;
+                if version.ok_or_else(not_found)? != input.version {return Err(commercial::conflict("Document changed"));}
+                sqlx::query("INSERT INTO commercial_document_snapshots(document_id,version,object_key,event) SELECT id,version,object_key,'manual' FROM commercial_documents WHERE id=$1 ON CONFLICT(document_id,version) DO NOTHING")
+                    .bind(input.id).execute(&mut *tx).await.map_err(internal)?;
+                tx.commit().await.map_err(internal)?;
+                Ok(true)
+            }
+        })
+        .query("commercial.documents.revisions", move |context, input: DocumentInput| {
+            let state = Arc::clone(&revisions);
+            async move {
+                let (_, pool) = commercial::access(&state, &context, false).await?;
+                sqlx::query_as::<_,CommercialRevision>("SELECT s.version,s.event,s.created_at FROM commercial_document_snapshots s JOIN commercial_documents d ON d.id=s.document_id WHERE d.case_id=$1 AND d.id=$2 ORDER BY s.version DESC")
+                    .bind(input.case_id).bind(input.id).fetch_all(&pool).await.map_err(internal)
+            }
+        })
+        .query("commercial.documents.revision", move |context, input: VersionInput| {
+            let state = Arc::clone(&revision);
+            async move {
+                let (auth, pool) = commercial::access(&state, &context, false).await?;
+                let (key, name): (String,String) = sqlx::query_as("SELECT s.object_key,d.file_name FROM commercial_document_snapshots s JOIN commercial_documents d ON d.id=s.document_id WHERE d.case_id=$1 AND d.id=$2 AND s.version=$3")
+                    .bind(input.case_id).bind(input.id).bind(input.version).fetch_optional(&pool).await.map_err(internal)?.ok_or_else(not_found)?;
+                let storage = xml_documents::required_storage(&state, &auth.tenant).await?;
+                xml_documents::download_xml_object(&storage, &key, &name).await
+            }
+        })
         .mutation(
             "commercial.cases.adoptContract",
             move |context, input: AdoptInput| {
@@ -73,9 +109,19 @@ pub fn register(
             },
         )
 }
+#[derive(Serialize, FromRow, TS)]
+#[serde(rename_all = "camelCase")]
+struct CommercialRevision {
+    version: i64,
+    event: String,
+    created_at: DateTime<Utc>,
+}
 pub fn register_contract(builder: ProcedureRegistryBuilder) -> ProcedureRegistryBuilder {
     builder
         .mutation_stub::<AdoptInput, CreatedDocument>("commercial.cases.adoptContract")
+        .mutation_stub::<VersionInput, bool>("commercial.documents.snapshot")
+        .query_stub::<DocumentInput, Vec<CommercialRevision>>("commercial.documents.revisions")
+        .query_stub::<VersionInput, String>("commercial.documents.revision")
         .query_stub::<DocumentInput, DocumentContent>("commercial.documents.get")
         .mutation_stub::<CreateInput, CreatedDocument>("commercial.documents.create")
         .mutation_stub::<SaveInput, SavedDocument>("commercial.documents.save")

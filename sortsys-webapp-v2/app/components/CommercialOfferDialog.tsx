@@ -498,6 +498,9 @@ export function CommercialOfferDialog({
                     ({
                       added: uiText("Zusätzliche Position", "Added item"),
                       removed: uiText("Entfallene Position", "Removed item"),
+                      title: uiText("Kurztext", "Short text"),
+                      description: uiText("Langtext", "Description"),
+                      unit: uiText("Einheit", "Unit"),
                       quantity: uiText("Menge", "Quantity"),
                       price: uiText("Einheitspreis", "Unit price"),
                     })[row.change],

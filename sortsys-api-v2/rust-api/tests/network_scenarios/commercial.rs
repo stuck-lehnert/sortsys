@@ -310,7 +310,36 @@ async fn contractor_workflows_preserve_native_contracts_and_project_invariants()
     )
     .await;
     rpc.mutation("commercial.cases.update",json!({"id":offer,"title":"School renovation","customerId":customer["id"],"notes":"Tender 42"}),Some(token)).await;
+    let planning = json!({"followUpOn":"2027-01-04","deliveryOn":null,"receivedOn":null,"terms":{"paymentDays":21,"discountDays":10,"discountBps":200,"retentionBps":500}});
+    let plan = json!({"id":offer,"revision":1,"validUntil":"2027-01-31","planning":planning});
+    let mut invalid = plan.clone();
+    invalid["planning"]["terms"]["discountDays"] = json!(30);
+    rpc.expect_error(
+        "commercial.cases.plan",
+        Method::POST,
+        invalid,
+        Some(token),
+        "BAD_REQUEST",
+    )
+    .await;
+    rpc.mutation("commercial.cases.plan", plan.clone(), Some(token))
+        .await;
+    rpc.expect_error(
+        "commercial.cases.plan",
+        Method::POST,
+        plan,
+        Some(token),
+        "CONFLICT",
+    )
+    .await;
     let inquiry = document(&rpc, token, &offer, "inquiry", None, None).await;
+    let snapshot = json!({"caseId":offer,"id":inquiry,"version":1});
+    rpc.mutation(
+        "commercial.documents.snapshot",
+        snapshot.clone(),
+        Some(token),
+    )
+    .await;
     let bid = document(
         &rpc,
         token,
@@ -346,6 +375,32 @@ async fn contractor_workflows_preserve_native_contracts_and_project_invariants()
         .query("commercial.cases.get", json!({"id":offer}), Some(token))
         .await;
     assert_eq!(renamed["case"]["title"], "Sanierung Südflügel");
+    assert_eq!(renamed["case"]["planning"], planning);
+    assert_eq!(renamed["case"]["planningRevision"], 2);
+    let revisions = rpc
+        .query(
+            "commercial.documents.revisions",
+            json!({"caseId":offer,"id":inquiry}),
+            Some(token),
+        )
+        .await;
+    assert_eq!(revisions[0]["version"], 1);
+    let original = rpc
+        .query(
+            "commercial.documents.revision",
+            snapshot.clone(),
+            Some(token),
+        )
+        .await;
+    assert_eq!(original, loaded["referenceXml"]);
+    rpc.expect_error(
+        "commercial.documents.snapshot",
+        Method::POST,
+        snapshot,
+        Some(token),
+        "CONFLICT",
+    )
+    .await;
     let listed = rpc
         .query(
             "commercial.cases.list",

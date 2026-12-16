@@ -50,7 +50,7 @@ export type GaebEntry = {
   depth: number;
 };
 export type GaebText = { key: number; node: Text | CDATASection; text: string };
-type ItemValueName = "Qty" | "UP" | "QU" | "DiscountPcnt";
+export type ItemValueName = "Qty" | "UP" | "QU" | "DiscountPcnt";
 
 export function escapeXml(value: string): string {
   return value
@@ -270,6 +270,14 @@ export class GaebDocument {
     return this.phase === "31"
       ? this.value(this.child(entry.element, "QtyDeterm"), "Qty")
       : this.value(entry.element, this.phase === "89" ? "BillQty" : "Qty");
+  }
+  // A new offer needs a schema-compatible decimal before its first price is
+  // entered. Editing UP replaces its entire content, even for an explicit zero.
+  pendingPrice(entry: GaebEntry): boolean {
+    const price = this.child(entry.element, "UP");
+    return !!price && /^0+(?:\.0+)?$/.test(price.textContent?.trim() ?? "") &&
+      Array.from(price.childNodes).some(node => node.nodeType === 8 &&
+        node.nodeValue === "sortsys:price-pending");
   }
   unitPrice(entry: GaebEntry) {
     return this.value(
@@ -505,7 +513,34 @@ export class GaebDocument {
     return this.writeItemValue(entry, name, input, false);
   }
 
+  /** A pasted rectangle and a price adjustment are each one native undo step.
+   * Build all patches against the same snapshot and compute totals only once. */
+  setItemValues(values: { key: string; name: ItemValueName; value: string }[]): string {
+    if (!values.length) return this.source;
+    const entries = new Map(this.items.map(entry => [entry.key, entry]));
+    const complex = this.hasComplexPricing();
+    const seen = new Set<string>();
+    const order: ItemValueName[] = ["Qty", "QU", "UP", "DiscountPcnt"];
+    const edits = [...values].sort((a,b) => order.indexOf(b.name) - order.indexOf(a.name)).map(({ key, name, value }) => {
+      const row = entries.get(key);
+      const field = key + ":" + name;
+      if (!row || seen.has(field) || (this.phase === "31" &&
+        (name !== "Qty" || this.takeoff(row).rows.length))) throw new Error("invalid-field");
+      seen.add(field);
+      return this.itemPatch(row, name, this.itemValue(name, value), complex);
+    });
+    // When multiple missing fields share an insertion point, preserve schema order.
+    const source = this.changed(edits);
+    return new GaebDocument(source, this.fileName).recalculate();
+  }
+
   private writeItemValue(entry: GaebEntry, name: ItemValueName, value: string, recalculate = true): string {
+    const updated = this.changed([this.itemPatch(entry, name, value)]);
+    if (!recalculate || name === "QU" || this.phase === "31" || this.phase === "83") return updated;
+    return new GaebDocument(updated, this.fileName).recalculate();
+  }
+
+  private itemPatch(entry: GaebEntry, name: ItemValueName, value: string, complex?: boolean): Patch {
     if (name === "DiscountPcnt" && (this.phase === "31" || this.phase === "83"))
       throw new Error("invalid-field");
     const numeric = name !== "QU";
@@ -517,19 +552,17 @@ export class GaebDocument {
       numeric &&
       this.phase !== "31" &&
       this.phase !== "83" &&
-      this.hasComplexPricing()
+      (complex ?? this.hasComplexPricing())
     )
       throw new Error("complex-pricing");
     const item = entry.element;
     const parent = this.phase === "31" ? this.child(item, "QtyDeterm") : item;
     if (!parent) {
       const prefix = item.prefix ? `${item.prefix}:` : "";
-      return this.changed([
-        this.appendPatch(
+      return this.appendPatch(
           item,
           `<${prefix}QtyDeterm><${prefix}Qty>${escapeXml(value)}</${prefix}Qty></${prefix}QtyDeterm>`,
-        ),
-      ]);
+        );
     }
     const order = [
       "ALNGroupNo",
@@ -605,16 +638,7 @@ export class GaebDocument {
       "Address",
       "OrderPosNo",
     ];
-    const updated = this.changed([
-      this.insertChild(
-        parent,
-        nativeName,
-        value,
-        isTradePhase(this.phase) ? tradeOrder : order,
-      ),
-    ]);
-    if (!recalculate || !numeric || this.phase === "31" || this.phase === "83") return updated;
-    return new GaebDocument(updated, this.fileName).recalculate();
+    return this.insertChild(parent, nativeName, value, isTradePhase(this.phase) ? tradeOrder : order);
   }
 
   hasComplexPricing(): boolean {
@@ -1348,6 +1372,28 @@ export class GaebDocument {
   }
   /** Renumber sibling lists in their visible order. IDs and all other attributes
    * remain untouched. Alpha-numbered imported documents retain their numbering. */
+  renumberItems(): string {
+    this.structureGuard();
+    return this.renumberHierarchy();
+  }
+  duplicateItems(keys: Set<string>): string {
+    this.structureGuard();
+    if (this.phase === "31" || isTradePhase(this.phase)) throw new Error("invalid-field");
+    const edits: Patch[] = [];
+    for (const entry of this.items) {
+      if (!keys.has(entry.key)) continue;
+      const span = this.spans.get(entry.element)!;
+      if (entry.element.querySelector("[ID]") || !entry.element.hasAttribute("ID"))
+        throw new Error("hierarchy-reference");
+      const copy = this.workingSource.slice(span.start, span.end)
+        .replace(/(\sID\s*=\s*)(["'])(.*?)\2/, (_, attr, quote) =>
+          attr + quote + "i_" + crypto.randomUUID().replace(/-/g,"") + quote);
+      edits.push({start:span.end, end:span.end, value:copy});
+    }
+    if (edits.length !== keys.size) throw new Error("hierarchy-stale");
+    const next = new GaebDocument(this.changed(edits), this.fileName);
+    return new GaebDocument(next.renumberHierarchy(), this.fileName).recalculate();
+  }
   private renumberHierarchy(): string {
     const { parts, levels } = this.breakdowns();
     const edits: Patch[] = [];
@@ -1833,7 +1879,7 @@ export class GaebDocument {
     )
       throw new Error("hierarchy-limit");
     const p = parent.prefix ? `${parent.prefix}:` : "";
-    const item = `<${p}Item ID="i_${crypto.randomUUID().replace(/-/g, "")}" RNoPart="${number}">${this.phase === "31" ? `<${p}QtyDeterm><${p}Qty>0.000</${p}Qty></${p}QtyDeterm>` : `<${p}${this.phase === "89" ? "BillQty" : "Qty"}>0.000</${p}${this.phase === "89" ? "BillQty" : "Qty"}>${!this.hasEditableScopeFields ? "" : `<${p}QU>m</${p}QU>`}${!phaseHasPrices(this.phase) ? "" : `<${p}UP>0.000</${p}UP><${p}IT>0.00</${p}IT>`}${!this.hasEditableScopeFields ? "" : `<!--sortsys:position-text--><${p}Description><${p}CompleteText><${p}DetailTxt><${p}Text><${p}p><${p}span style="font-weight:bold">…</${p}span></${p}p></${p}Text></${p}DetailTxt><${p}OutlineText><${p}OutlTxt><${p}TextOutlTxt><${p}p><${p}span style="font-weight:bold">…</${p}span></${p}p></${p}TextOutlTxt></${p}OutlTxt></${p}OutlineText></${p}CompleteText></${p}Description>`}`}</${p}Item>`;
+    const item = `<${p}Item ID="i_${crypto.randomUUID().replace(/-/g, "")}" RNoPart="${number}">${this.phase === "31" ? `<${p}QtyDeterm><${p}Qty>0.000</${p}Qty></${p}QtyDeterm>` : `<${p}${this.phase === "89" ? "BillQty" : "Qty"}>0.000</${p}${this.phase === "89" ? "BillQty" : "Qty"}>${!this.hasEditableScopeFields ? "" : `<${p}QU>m</${p}QU>`}${!phaseHasPrices(this.phase) ? "" : `<${p}UP>${["84", "85"].includes(this.phase) ? "<!--sortsys:price-pending-->" : ""}0.000</${p}UP><${p}IT>0.00</${p}IT>`}${!this.hasEditableScopeFields ? "" : `<!--sortsys:position-text--><${p}Description><${p}CompleteText><${p}DetailTxt><${p}Text><${p}p><${p}span style="font-weight:bold">…</${p}span></${p}p></${p}Text></${p}DetailTxt><${p}OutlineText><${p}OutlTxt><${p}TextOutlTxt><${p}p><${p}span style="font-weight:bold">…</${p}span></${p}p></${p}TextOutlTxt></${p}OutlTxt></${p}OutlineText></${p}CompleteText></${p}Description>`}`}</${p}Item>`;
     return this.changed([
       list
         ? this.appendPatch(list, item)
@@ -1845,7 +1891,7 @@ export class GaebDocument {
     text: { shortText: string; description: string; unit?: string },
   ) {
     if (
-      !["80", "83", "85", "86", "87", "89", "52", "93", "96"].includes(
+      !this.hasOwnOfferScope && !["80", "83", "85", "86", "87", "89", "52", "93", "96"].includes(
         this.phase,
       )
     )
@@ -2401,6 +2447,14 @@ export class GaebDocument {
         ]);
     }
     return this.changed([this.appendPatch(this.root, comment)]);
+  }
+  attachmentPosition(name: string) {
+    return this.metadataComment("sortsys:plan-item:v1:"+encodeURIComponent(name).replace(/-/g,"%2D")+":");
+  }
+  linkAttachment(name:string, entryKey:string) {
+    if(this.phase!=="31" || !this.attachmentElements().some(a=>this.value(a,"Name")===name)
+      || (entryKey && !this.items.some(item=>item.key===entryKey)))throw new Error("invalid-field");
+    return this.setMetadataComment("sortsys:plan-item:v1:"+encodeURIComponent(name).replace(/-/g,"%2D")+":",entryKey);
   }
   get explicitDocumentTitle(): string | undefined {
     return (

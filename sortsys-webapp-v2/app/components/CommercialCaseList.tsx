@@ -1,3 +1,4 @@
+import { CommercialPlanningDialog } from "./CommercialPlanningDialog";
 import { useEffect, useRef, useState } from "react";
 import { useMyModals } from "~/hooks/useMyModals";
 import { showCommercialWorkspace } from "~/modals/commercial";
@@ -20,6 +21,38 @@ import {
 import { MyTable } from "~/components/MyTable";
 import { MyCallout } from "~/components/MyCallout";
 
+function nextStep(row: CommercialCase) {
+  if (row.status === "sent")
+    return uiText("Entscheidung erfassen", "Record decision");
+  if (row.status === "accepted")
+    return uiText("Auftrag öffnen", "Open contract");
+  if (row.status === "draft")
+    return uiText("Weiter bearbeiten", "Continue editing");
+  return uiText("Ansehen", "View");
+}
+
+function projectTree(rows: CommercialCase[], closed: Set<string>) {
+  const ids = new Set(rows.map((r) => r.id));
+  const groups = new Map<string, CommercialCase[]>();
+  for (const row of rows) {
+    const parent =
+      row.parentCaseId && ids.has(row.parentCaseId) ? row.parentCaseId : "";
+    if (!groups.has(parent)) groups.set(parent, []);
+    groups.get(parent)!.push(row);
+  }
+  const tree: CommercialCase[] = [];
+  const depth = new Map<string, number>();
+  const visit = (parent: string, n: number, hidden: boolean) => {
+    for (const row of groups.get(parent) ?? []) {
+      if (depth.has(row.id)) continue;
+      depth.set(row.id, n);
+      if (!hidden) tree.push(row);
+      visit(row.id, n + 1, hidden || closed.has(row.id));
+    }
+  };
+  visit("", 0, false);
+  return { tree, depth, groups };
+}
 export function CommercialCaseList({
   projectId,
   kind,
@@ -30,6 +63,8 @@ export function CommercialCaseList({
   refresh?: number;
 }) {
   const modals = useMyModals();
+  const [planning, plan] = useState<CommercialCase>();
+  const [closed, collapse] = useState(new Set<string>());
   const [revision, setRevision] = useState(0);
   const [rows, setRows] = useState<CommercialCase[]>([]);
   const [search, setSearch] = useState("");
@@ -84,6 +119,15 @@ export function CommercialCaseList({
       generation.current++;
     };
   }, [projectId, kind, search, status, refresh, revision]);
+  const { tree, depth, groups } = projectTree(rows, closed);
+  const open = (row: CommercialCase) =>
+    showCommercialWorkspace(modals, row.id, {
+      onClosed: () => setRevision((value) => value + 1),
+    });
+  const today = new Date();
+  const localDay = new Date(today.getTime() - today.getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 10);
   return (
     <div
       className="flex min-w-0 flex-col gap-4"
@@ -153,8 +197,15 @@ export function CommercialCaseList({
           </Button>
         </MyCallout>
       )}
+      {planning && (
+        <CommercialPlanningDialog
+          row={planning}
+          onClose={() => plan(undefined)}
+          onSaved={() => setRevision((v) => v + 1)}
+        />
+      )}
       <MyTable
-        rows={rows}
+        rows={projectId ? tree : rows}
         loading={busy && !rows.length}
         emptyMessage={
           kind === "offer"
@@ -167,28 +218,53 @@ export function CommercialCaseList({
                 "No workflows for this contract yet.",
               )
         }
-        onRowClick={(row) =>
-          showCommercialWorkspace(modals, row.id, {
-            onClosed: () => setRevision((value) => value + 1),
-          })
-        }
+        onRowClick={open}
         columns={[
-          ...(kind === "offer" ? [{
-            label: uiText("Angebotsnummer", "Offer number"),
-            render: (row: CommercialCase) => row.reference,
-            sortKey: (row: CommercialCase) => row.reference,
-          }] : []),
+          ...(kind === "offer"
+            ? [
+                {
+                  label: uiText("Angebotsnummer", "Offer number"),
+                  render: (row: CommercialCase) => row.reference,
+                  sortKey: (row: CommercialCase) => row.reference,
+                },
+              ]
+            : []),
           {
             label: uiText("Vorgang", "Workflow"),
             render: (row) => (
-              <div>
+              <div
+                style={{
+                  paddingInlineStart: projectId
+                    ? Math.min(depth.get(row.id) ?? 0, 5) * 16
+                    : 0,
+                }}
+              >
+                {projectId && groups.has(row.id) && (
+                  <button
+                    type="button"
+                    className="me-1 min-h-7 min-w-7"
+                    aria-label={
+                      uiText("Folgevorgänge", "Child cases") + " · " + row.title
+                    }
+                    aria-expanded={!closed.has(row.id)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const next = new Set(closed);
+                      if (!next.delete(row.id)) next.add(row.id);
+                      collapse(next);
+                    }}
+                  >
+                    {closed.has(row.id) ? "▸" : "▾"}
+                  </button>
+                )}
                 <strong>{row.title}</strong>
                 <p className="text-xs text-muted">
-                  {row.reference} · {kindLabel(row.kind)}
+                  {kind !== "offer" && row.reference + " · "}
+                  {kindLabel(row.kind)}
                 </p>
               </div>
             ),
-            sortKey: (row) => row.title,
+            sortKey: projectId ? undefined : (row) => row.title,
           },
           {
             label: uiText("Kunde / Partner", "Customer / partner"),
@@ -205,7 +281,9 @@ export function CommercialCaseList({
           {
             label: uiText("Netto", "Net"),
             render: (row) => money(row.netAmount, row.currency),
-            sortKey: (row) => Number(row.netAmount ?? 0),
+            sortKey: projectId
+              ? undefined
+              : (row) => Number(row.netAmount ?? 0),
           },
           ...(!projectId
             ? [
@@ -213,8 +291,75 @@ export function CommercialCaseList({
                   label: uiText("Projekt", "Project"),
                   render: (row: CommercialCase) =>
                     row.projectId
-                      ? uiText("Zugeordnet", "Linked")
+                      ? (row.projectTitle ?? uiText("Zugeordnet", "Linked"))
                       : uiText("Vor Projektbeginn", "Before project start"),
+                },
+              ]
+            : []),
+          {
+            label: uiText("Fristen", "Deadlines"),
+            render: (row) => {
+              const dates = [
+                [
+                  uiText("Wiedervorlage", "Follow-up"),
+                  row.planning?.followUpOn,
+                ],
+                [uiText("Gültig bis", "Valid until"), row.validUntil],
+                row.planning?.receivedOn
+                  ? [
+                      uiText("Wareneingang", "Received"),
+                      row.planning.receivedOn,
+                    ]
+                  : [uiText("Lieferung", "Delivery"), row.planning?.deliveryOn],
+              ].filter((entry): entry is string[] => !!entry[1]);
+              return (
+                <div
+                  onClick={(event) => event.stopPropagation()}
+                  onKeyDown={(event) => event.stopPropagation()}
+                >
+                  <Button size="sm" kind="ghost" onClick={() => plan(row)}>
+                    {dates.length ? (
+                      <span className="grid text-left text-xs">
+                        {dates.map(([label, day]) => (
+                          <span
+                            key={label}
+                            className={
+                              day <= localDay &&
+                              day !== row.planning?.receivedOn
+                                ? "font-semibold text-danger"
+                                : ""
+                            }
+                          >
+                            {label} · {uiText(day.split("-").reverse().join("."), day)}
+                          </span>
+                        ))}
+                      </span>
+                    ) : (
+                      uiText("Termine", "Dates")
+                    )}
+                  </Button>
+                </div>
+              );
+            },
+          },
+          ...(kind === "offer"
+            ? [
+                {
+                  label: uiText("Nächster Schritt", "Next step"),
+                  render: (row: CommercialCase) => (
+                    <div
+                      onClick={(event) => event.stopPropagation()}
+                      onKeyDown={(event) => event.stopPropagation()}
+                    >
+                      <Button
+                        size="sm"
+                        kind="secondary"
+                        onClick={() => open(row)}
+                      >
+                        {nextStep(row)}
+                      </Button>
+                    </div>
+                  ),
                 },
               ]
             : []),

@@ -50,6 +50,7 @@ type Props = {
   id?: string;
   commandRef?: React.Ref<{ addTitle: () => void; deleteEntry: () => void }>;
   positionSearch?: React.ReactNode;
+  incompleteCounts: Map<string, number>;
   model: GaebDocument;
   reference?: GaebDocument;
   locale: GaebLocale;
@@ -68,6 +69,7 @@ export const GaebOutline = memo(function GaebOutline({
   id,
   commandRef,
   positionSearch,
+  incompleteCounts,
   model,
   reference,
   locale,
@@ -678,6 +680,11 @@ export const GaebOutline = memo(function GaebOutline({
               ) : (
                 <span className="gaeb-tree-label" title={title(item)}>
                   {title(item)}
+                </span>
+              )}
+              {!inline && incompleteCounts.has(item.key) && (
+                <span className="gaeb-incomplete" title={t("Positionen mit offenen Angaben", "Items with missing details")}>
+                  {incompleteCounts.get(item.key)} {t("offen", "open")}
                 </span>
               )}
               {!inline && entryMenu(item)}

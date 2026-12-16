@@ -20,12 +20,14 @@ function ribbonCaption(label: string): string {
 
 export function EditorIconButton({
   label,
+  caption,
   icon: Icon,
   shortcut,
   showLabel = false,
   ...props
 }: {
   label: string;
+  caption?: string;
   icon: ComponentType<{ size?: number; "aria-hidden"?: boolean }>;
   shortcut?: string;
   showLabel?: boolean;
@@ -45,11 +47,11 @@ export function EditorIconButton({
       kind="ghost"
       className={`gaeb-icon-button${showLabel ? " gaeb-ribbon-tool" : ""}`}
       aria-label={label}
-      title={showLabel ? undefined : label}
+      title={label}
       aria-keyshortcuts={shortcut}
     >
       <Icon size={showLabel ? 20 : 18} aria-hidden />
-      {showLabel && <span>{ribbonCaption(label)}</span>}
+      {showLabel && <span>{ribbonCaption(caption ?? label)}</span>}
     </Button>
   );
 }

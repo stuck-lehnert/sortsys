@@ -2,6 +2,7 @@ import { GaebDocument, type GaebEntry } from "./document";
 import { createGaebXml, createOfferXml } from "./templates";
 import { phaseHasPrices, isTradePhase, type GaebPhase } from "./types";
 import { normalizeGaebUnit } from "./units";
+import { indexEntries } from "./worksheet";
 import { decimal, decimalString, itemAmount, roundedDivide } from "./decimal";
 
 export type DerivationOptions = {
@@ -281,7 +282,10 @@ export function deriveGaebDocument(
     if (phase !== "84" || editableOffer)
       item.append(create("QU", normalizeGaebUnit(scope.value(entry.element, "QU")) || "St"));
     if (phase !== "83") {
-      item.append(create("UP", price));
+      const unitPrice = create("UP", price);
+      if (phase === "84" && (!priced || !prices?.unitPrice(priced) || prices.pendingPrice(priced)))
+        unitPrice.prepend(result.createComment("sortsys:price-pending"));
+      item.append(unitPrice);
       if (priced && prices)
         for (const name of [
           "UPComp1",
@@ -576,7 +580,14 @@ export function gaebNetAmount(
 }
 export type PositionDifference = {
   oz: string;
-  change: "added" | "removed" | "quantity" | "price";
+  change:
+    | "added"
+    | "removed"
+    | "quantity"
+    | "price"
+    | "title"
+    | "description"
+    | "unit";
   before: string;
   after: string;
 };
@@ -587,8 +598,10 @@ export function compareGaebPositions(
   const first = new GaebDocument(before, "before.xml"),
     second = new GaebDocument(after, "after.xml");
   const differences: PositionDifference[] = [];
+  const current = indexEntries(second.items, first.items);
+  const previous = indexEntries(first.items, second.items);
   for (const item of first.items) {
-    const next = matching(second, item);
+    const next = current(item);
     if (!next) {
       differences.push({
         oz: item.oz,
@@ -598,20 +611,50 @@ export function compareGaebPositions(
       });
       continue;
     }
+    const a = first.positionText(item),
+      b = second.positionText(next);
+    if (first.hasEditableScopeFields && second.hasEditableScopeFields) {
+      for (const [change, left, right] of [
+        ["title", a.shortText, b.shortText],
+        ["description", a.description, b.description],
+        ["unit", a.unit, b.unit],
+      ] as const)
+        if (left !== right)
+          differences.push({ oz: item.oz, change, before: left, after: right });
+    }
     for (const [change, left, right] of [
       ["quantity", first.quantity(item), second.quantity(next)],
       [
         "price",
-        first.value(item.element, "UP"),
-        second.value(next.element, "UP"),
+        first.pendingPrice(item) ? "" : first.unitPrice(item),
+        second.pendingPrice(next) ? "" : second.unitPrice(next),
       ],
     ] as const) {
-      if (left && right && decimal(left, 3) !== decimal(right, 3))
+      if (
+        change === "price" &&
+        (!phaseHasPrices(first.phase) || !phaseHasPrices(second.phase))
+      )
+        continue;
+      if (
+        change === "quantity" &&
+        ((!left && !first.hasEditableScopeFields) ||
+          (!right && !second.hasEditableScopeFields))
+      )
+        continue;
+      let equal = left === right;
+      if (!equal && left && right) {
+        try {
+          equal = decimal(left, 3) === decimal(right, 3);
+        } catch {
+          /* Compare incomplete input literally. */
+        }
+      }
+      if (!equal)
         differences.push({ oz: item.oz, change, before: left, after: right });
     }
   }
   for (const item of second.items)
-    if (!matching(first, item))
+    if (!previous(item))
       differences.push({
         oz: item.oz,
         change: "added",

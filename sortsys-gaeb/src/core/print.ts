@@ -101,6 +101,7 @@ export type GaebPrintOptions = {
   sender?: { name: string; address?: string[] };
   projectTitle?: string;
   documentKind?: string;
+  paymentTerms?: string;
 };
 export function buildGaebTypst(
   xml: string,
@@ -350,7 +351,7 @@ export function buildGaebTypst(
           )
           .join("#linebreak()")
       : "";
-  return `#let data = ${value(data)}\n#let assets = ${value(options.assetPaths ?? {})}\n#let asset(name, page: 1, ..args) = image(assets.at(name).at(page - 1), ..args)\n#let attachment(name, ..args) = { for path in assets.at(name) { block(image(path, ..args)) } }\n${options.template ?? DEFAULT_GAEB_TEMPLATE}\n#document-style(data)[\n#text(size:22pt,weight:"bold")[#data.title]\n#v(10pt)\n${data.project ? literal(t("Bauvorhaben: ", "Works: ") + data.project) : ""}\n#v(4pt)\n${literal(t("Datum: ", "Date: ") + data.date)}\n#v(12pt)\n${invoiceFields}\n${parties.length ? `#grid(columns:(${parties.map(() => "1fr").join(",")}),gutter:10pt,${parties.join(",")})\n#v(12pt)` : ""}\n#table(..((columns:(${columns.join(",")}),align:(left,left,right,left,${priced ? "right,right" : ""})) + table-style),table.header(${headings.map((heading) => `[#strong[${literal(heading)}]]`).join(",")}),${rows.join("\n")})\n${totals.length ? `#v(10pt)\n#align(right)[#grid(columns:(1fr,auto),gutter:8pt,${totals.join("\n")})]` : ""}\n]\n`;
+  return `#let data = ${value(data)}\n#let assets = ${value(options.assetPaths ?? {})}\n#let asset(name, page: 1, ..args) = image(assets.at(name).at(page - 1), ..args)\n#let attachment(name, ..args) = { for path in assets.at(name) { block(image(path, ..args)) } }\n${options.template ?? DEFAULT_GAEB_TEMPLATE}\n#document-style(data)[\n#text(size:22pt,weight:"bold")[#data.title]\n#v(10pt)\n${data.project ? literal(t("Bauvorhaben: ", "Works: ") + data.project) : ""}\n#v(4pt)\n${literal(t("Datum: ", "Date: ") + data.date)}\n#v(12pt)\n${invoiceFields}\n${parties.length ? `#grid(columns:(${parties.map(() => "1fr").join(",")}),gutter:10pt,${parties.join(",")})\n#v(12pt)` : ""}\n#table(..((columns:(${columns.join(",")}),align:(left,left,right,left,${priced ? "right,right" : ""})) + table-style),table.header(${headings.map((heading) => `[#strong[${literal(heading)}]]`).join(",")}),${rows.join("\n")})\n${totals.length ? `#v(10pt)\n#align(right)[#grid(columns:(1fr,auto),gutter:8pt,${totals.join("\n")})]` : ""}\n${options.paymentTerms?`#v(12pt)\n${literal(options.paymentTerms)}`:""}\n]\n`;
 }
 export async function compileTypst(
   source: string,

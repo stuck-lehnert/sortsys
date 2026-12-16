@@ -233,4 +233,8 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
         "261211160000_commercial_derivations",
         include_str!("../migrations/261211160000_commercial_derivations.sql"),
     ),
+    (
+        "261216150000_commercial_planning",
+        include_str!("../migrations/261216150000_commercial_planning.sql"),
+    ),
 ];

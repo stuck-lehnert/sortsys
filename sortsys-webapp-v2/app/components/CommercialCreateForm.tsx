@@ -24,6 +24,7 @@ import { MyCallout } from "~/components/MyCallout";
 
 export function CommercialCreateForm({
   kind = "offer",
+  parentCaseId,
   projectId,
   projectTitle,
   source,
@@ -31,6 +32,7 @@ export function CommercialCreateForm({
   hideHeading = false,
 }: {
   kind?: CommercialKind;
+  parentCaseId?:string;
   projectId?: string;
   projectTitle?: string;
   source?: GaebDerivationSource;
@@ -97,6 +99,7 @@ export function CommercialCreateForm({
           kind,
           title: title.trim(),
           projectId: projectId ?? null,
+          parentCaseId:parentCaseId??null,
           customerId: customer?.id ?? null,
           scopeItemIds: [],
         });

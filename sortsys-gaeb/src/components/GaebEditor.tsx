@@ -1,3 +1,22 @@
+import Checkmark from "@carbon/icons-react/es/Checkmark";
+import Table from "@carbon/icons-react/es/Table";
+import DocumentView from "@carbon/icons-react/es/DocumentView";
+import Compare from "@carbon/icons-react/es/Compare";
+import Calculator from "@carbon/icons-react/es/Calculator";
+import CurrencyEuro from "@carbon/icons-react/es/CurrencyEuro";
+import Copy from "@carbon/icons-react/es/Copy";
+import ListNumbered from "@carbon/icons-react/es/ListNumbered";
+import Filter from "@carbon/icons-react/es/Filter";
+import OverflowMenuHorizontal from "@carbon/icons-react/es/OverflowMenuHorizontal";
+import { GaebWorksheet, type SheetFilter } from "./GaebWorksheet";
+import {
+  GaebTools,
+  type ComparisonSource,
+  type GaebCommand,
+  type ToolMode,
+} from "./GaebTools";
+import { sheetRows } from "../core/worksheet";
+import { phaseHasPrices } from "../core/types";
 import { measureShapesForUnit } from "../core/takeoff";
 import { TakeoffTools } from "./TakeoffTools";
 import { measurementField } from "../core/takeoffLabels";
@@ -22,7 +41,10 @@ import { Input } from "@heroui/react";
 import { Button, Modal } from "@sortsys/react-components";
 import { GaebPositionSearch } from "./GaebPositionSearch";
 import { GaebRibbon, type GaebWorkflowTools } from "./GaebRibbon";
-import { EInvoiceExportDialog, type EInvoiceRecipientDefaults } from "./EInvoiceExportDialog";
+import {
+  EInvoiceExportDialog,
+  type EInvoiceRecipientDefaults,
+} from "./EInvoiceExportDialog";
 import { GaebDocumentSplit } from "./GaebDocumentSplit";
 import FolderAdd from "@carbon/icons-react/es/FolderAdd";
 import View from "@carbon/icons-react/es/View";
@@ -34,7 +56,7 @@ import {
   type GaebPositionSuggestion,
 } from "../core/positionLibrary";
 import { migrateRichDrafts } from "../core/richText";
-import { GaebDocument } from "../core/document";
+import { GaebDocument, type GaebEntry } from "../core/document";
 import { validateGaebInBrowser } from "../core/validationClient";
 import {
   gaebPhaseAccent,
@@ -71,6 +93,10 @@ import {
 } from "./GaebDocumentCanvas";
 
 export type GaebEditorProps = {
+  comparisonSources?: () => Promise<ComparisonSource[]>;
+  saveRevision?: () => Promise<void>;
+  actualCosts?: () => Promise<string>;
+  stage?: string;
   searchPositions?: PositionSearch;
   positionLibraryScope?: string;
   xml: string;
@@ -103,6 +129,7 @@ export type GaebEditorProps = {
   onPrint?: (xml: string, referenceXml?: string) => Promise<void>;
   loadEInvoiceRecipient?: () => Promise<EInvoiceRecipientDefaults>;
   invoiceDueDate?: string;
+  paymentTerms?: string;
   fileActions?: React.ReactNode;
   workflowTools?: GaebWorkflowTools;
   plannedActions?: React.ReactNode;
@@ -160,6 +187,10 @@ function downloadAttachment(model: GaebDocument, element: Element) {
 }
 
 export function GaebEditor({
+  comparisonSources,
+  saveRevision,
+  actualCosts,
+  stage,
   searchPositions,
   positionLibraryScope = "local",
   xml,
@@ -189,6 +220,7 @@ export function GaebEditor({
   onPrint,
   loadEInvoiceRecipient,
   invoiceDueDate,
+  paymentTerms,
   fileActions,
   workflowTools,
   plannedActions,
@@ -221,7 +253,10 @@ export function GaebEditor({
   }, [referenceXml, initial.model?.hasOwnOfferScope]);
   const [model, setModel] = useState(initial.model);
   const documentPhase = model?.phase ?? null;
-  useEffect(() => onDocumentPhase?.(documentPhase), [documentPhase, onDocumentPhase]);
+  useEffect(
+    () => onDocumentPhase?.(documentPhase),
+    [documentPhase, onDocumentPhase],
+  );
   const modelRef = useRef(model);
   const [selected, setSelected] = useState(
     initial.model?.outlineEntries[0]?.key ?? "",
@@ -256,14 +291,62 @@ export function GaebEditor({
       setView(viewPreferences);
     }
   }, [viewPreferences]);
-  const { outlineOpen, showFields } = view;
+  const [mobile, setMobile] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      window.matchMedia("(max-width: 640px)").matches,
+  );
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 640px)");
+    const resize = () => setMobile(mq.matches);
+    mq.addEventListener("change", resize);
+    return () => mq.removeEventListener("change", resize);
+  }, []);
+  const [sheetChoice, switchView] = useState<boolean>();
+  const sheet = sheetChoice ?? mobile;
+  const [mobileOutline, showOutline] = useState(false);
+  const [mobileRibbon, showRibbon] = useState(false);
+  const [filter, setFilter] = useState<SheetFilter>("all");
+  const [checked, check] = useState(new Set<string>());
+  const [tool, setTool] = useState<ToolMode>();
+  const rows = useMemo(
+    () => (model ? sheetRows(model, reference) : []),
+    [model, reference],
+  );
+  const incompleteCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    if (sheet && model) {
+      for (const row of rows) {
+        if (!row.incomplete) continue;
+        for (
+          let node: GaebEntry | undefined = row.entry;
+          node;
+          node = model.outlineParent(node)
+        )
+          counts.set(node.key, (counts.get(node.key) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [model, rows, sheet]);
+  useEffect(() => {
+    if (!checked.size) return;
+    const available = new Set(
+      rows.filter((row) => row.item).map((row) => row.entry.key),
+    );
+    if ([...checked].some((key) => !available.has(key)))
+      check(new Set([...checked].filter((key) => available.has(key))));
+  }, [rows, checked]);
+  const { showFields } = view;
+  const outlineOpen = mobile ? mobileOutline : view.outlineOpen;
   const setOutlineOpen = (value: boolean | ((previous: boolean) => boolean)) =>
-    updateView({
-      outlineOpen:
-        typeof value === "function"
-          ? value(currentView.current.outlineOpen)
-          : value,
-    });
+    mobile
+      ? showOutline(value)
+      : updateView({
+          outlineOpen:
+            typeof value === "function"
+              ? value(currentView.current.outlineOpen)
+              : value,
+        });
   const setShowFields = (value: boolean | ((previous: boolean) => boolean)) =>
     updateView({
       showFields:
@@ -409,11 +492,16 @@ export function GaebEditor({
           if (abort.signal.aborted) return;
           const unavailable = value.issues.some(
             ({ message }) =>
-              message === "schema-unavailable" || message === "validation-failed",
+              message === "schema-unavailable" ||
+              message === "validation-failed",
           );
           setValidation({
             document: model,
-            state: unavailable ? "unavailable" : value.valid ? "valid" : "invalid",
+            state: unavailable
+              ? "unavailable"
+              : value.valid
+                ? "valid"
+                : "invalid",
           });
         })
         .catch(() => {
@@ -429,7 +517,14 @@ export function GaebEditor({
 
   const save = useCallback(async (): Promise<boolean> => {
     if (!recoveryReady) return false;
-    if (pendingSave.current) return pendingSave.current;
+    if (pendingSave.current) {
+      // A download or navigation can arrive during the final recovery cleanup.
+      // Include edits made after the last write before reporting success.
+      if (!(await pendingSave.current)) return false;
+      if (!drafts.size && modelRef.current?.source === savedRef.current)
+        return true;
+      return save();
+    }
     const task = (async () => {
       let stage: "drafts" | "validation" | "storage" | "merge" = "drafts";
       try {
@@ -660,7 +755,8 @@ export function GaebEditor({
           ["z", "y"].includes(event.key.toLowerCase()) &&
           (event.target instanceof HTMLInputElement ||
             event.target instanceof HTMLTextAreaElement) &&
-          !event.target.classList.contains("gaeb-canvas-input")
+          !event.target.classList.contains("gaeb-canvas-input") &&
+          !event.target.hasAttribute("data-cell")
         )
           return;
         if (event.key.toLowerCase() === "y") {
@@ -720,9 +816,18 @@ export function GaebEditor({
   const positionSearch = useMemo(
     () =>
       hierarchyEditable &&
-      ["80", "83", "85", "86", "87", "89", "52", "93", "96"].includes(
-        model?.phase ?? "",
-      ) ? (
+      [
+        "80",
+        "83",
+        ...(model?.hasOwnOfferScope ? ["84"] : []),
+        "85",
+        "86",
+        "87",
+        "89",
+        "52",
+        "93",
+        "96",
+      ].includes(model?.phase ?? "") ? (
         <GaebPositionSearch
           locale={locale}
           search={
@@ -749,13 +854,20 @@ export function GaebEditor({
       </div>
     );
   const schemaState = drafts.size
-    ? saveBlocked ? "invalid" : "pending"
-    : validation?.document === model ? validation.state : "pending";
+    ? saveBlocked
+      ? "invalid"
+      : "pending"
+    : validation?.document === model
+      ? validation.state
+      : "pending";
   const schemaLabels = {
     valid: t("GAEB gültig", "Valid GAEB"),
     invalid: t("GAEB ungültig", "Invalid GAEB"),
     pending: t("GAEB wird geprüft …", "Validating GAEB…"),
-    unavailable: t("GAEB-Prüfung nicht verfügbar", "GAEB validation unavailable"),
+    unavailable: t(
+      "GAEB-Prüfung nicht verfügbar",
+      "GAEB validation unavailable",
+    ),
   };
   const entry = model.entries.find((item) => item.key === selected);
   const styleActive = (property: string, value: string) =>
@@ -844,6 +956,11 @@ export function GaebEditor({
       else if (target.kind === "item") requestFocus(`${key}:Qty`);
     });
   const revealEntry = (key: string) => {
+    if (sheet) {
+      setFilter("all");
+      setSearch("");
+      if (mobile) showOutline(false);
+    }
     setSelected(key);
     const current = modelRef.current!;
     const target = current.entries.find((item) => item.key === key);
@@ -923,6 +1040,9 @@ export function GaebEditor({
         );
       change(() => next.source);
       if (added) {
+        setFilter("all");
+        setSearch("");
+        if (mobile) showOutline(false);
         lastEditedEntry.current = added.key;
         setSelected(added.key);
         requestFocus(`${added.key}:Qty`);
@@ -969,6 +1089,9 @@ export function GaebEditor({
         (item) => !previous.has(item.element.getAttribute("ID")),
       );
       if (added) {
+        setFilter("all");
+        setSearch("");
+        if (mobile) showOutline(false);
         setSelected(added.key);
         requestFocus(
           `${added.key}:${model.hasEditableScopeFields ? "text:0" : "Qty"}`,
@@ -1012,12 +1135,207 @@ export function GaebEditor({
       setLoadingEInvoice(false);
     }
   };
+  const priced = phaseHasPrices(model.phase);
+  const pinned = view.pinned ?? [];
+  const openTool = (mode: ToolMode) => run(() => setTool(mode));
+  const selectView = (next: boolean) =>
+    run(() => {
+      switchView(next);
+      onSelection(null);
+      if (selected) revealEntry(selected);
+    });
+  const nextPrice = () =>
+    run(() => {
+      const all = sheetRows(modelRef.current!, reference);
+      const at = all.findIndex((r) => r.entry.key === selected);
+      const next = [...all.slice(at + 1), ...all.slice(0, at + 1)].find(
+        (row) => row.missingPrice,
+      );
+      if (!next) return;
+      switchView(true);
+      setFilter("all");
+      setSearch("");
+      setSelected(next.entry.key);
+      requestFocus(next.entry.key + ":UP");
+    });
+  const scoped = hierarchyEditable && model.phase !== "31";
+  const canNumber = scoped && !isTradePhase(model.phase);
+  const canPrice = editable && priced && !model.hasComplexPricing();
+  const keys = checked.size
+    ? checked
+    : new Set(entry?.kind === "item" ? [entry.key] : []);
+  const commands: GaebCommand[] = [
+    {
+      id: "table",
+      label: t("Tabelle", "Table"),
+      icon: Table,
+      run: () => selectView(true),
+    },
+    {
+      id: "page",
+      label: t("Seite", "Page"),
+      icon: DocumentView,
+      run: () => selectView(false),
+    },
+    {
+      id: "outline",
+      label: t("Gliederung", "Hierarchy"),
+      icon: TreeView,
+      run: () => setOutlineOpen((v) => !v),
+    },
+    {
+      id: "search",
+      label: t("Im Dokument suchen", "Search document"),
+      icon: Search,
+      run: () => {
+        setSearchOpen(true);
+        requestAnimationFrame(() => searchInput.current?.focus());
+      },
+    },
+    {
+      id: "compare",
+      label: isTradePhase(model.phase)
+        ? t("Preisverlauf", "Price history")
+        : model.phase === "52"
+          ? t("Versionsvergleich", "Compare revisions")
+          : ["86", "87"].includes(model.phase)
+            ? t("Angebotsvergleich", "Compare offer")
+            : model.phase === "89"
+              ? t("Mengenvergleich", "Compare quantities")
+              : t("LV-Vergleich", "Compare items"),
+      icon: Compare,
+      run: () => openTool("compare"),
+    },
+    {
+      id: "gaps",
+      label: t("Offene Angaben", "Incomplete items"),
+      icon: Filter,
+      run: () =>
+        run(() => {
+          switchView(true);
+          setFilter("incomplete");
+          setSearch("");
+        }),
+    },
+    {
+      id: "print",
+      label: t("Drucken", "Print"),
+      icon: Printer,
+      run: () => void printDocument(),
+    },
+    {
+      id: "keys",
+      label: t("Tastenkürzel", "Keyboard shortcuts"),
+      icon: Keyboard,
+      run: () => setShortcutsOpen(true),
+    },
+  ];
+  if (scoped)
+    commands.push({
+      id: "add",
+      label: t("Position hinzufügen", "Add item"),
+      icon: DocumentAdd,
+      run: () => addItem(),
+    });
+  if (canNumber)
+    commands.push(
+      {
+        id: "copy",
+        label: t("Duplizieren", "Duplicate"),
+        icon: Copy,
+        disabled: !keys.size,
+        run: () => run(() => change((doc) => doc.duplicateItems(keys))),
+      },
+      {
+        id: "number",
+        label: t("Neu nummerieren", "Renumber"),
+        icon: ListNumbered,
+        run: () => openTool("number"),
+      },
+    );
+  if (positionSearch)
+    commands.push({
+      id: "library",
+      label: t("Aus Bestand", "From library"),
+      icon: DocumentView,
+      run: () => {
+        setOutlineOpen(true);
+        requestAnimationFrame(() =>
+          root.current
+            ?.querySelector<HTMLInputElement>(".gaeb-position-search input")
+            ?.focus(),
+        );
+      },
+    });
+  if (priced)
+    commands.push({
+      id: "missing",
+      label: t("Nächster offener EP", "Next missing price"),
+      icon: CurrencyEuro,
+      disabled: !rows.some((r) => r.missingPrice),
+      run: nextPrice,
+    });
+  if (canPrice)
+    commands.push({
+      id: "price",
+      label: t("Preise bearbeiten", "Adjust prices"),
+      icon: Calculator,
+      run: () => openTool("prices"),
+    });
+  if (model.phase === "52")
+    commands.push({
+      id: "costs",
+      label: t("Soll-Ist-Vergleich", "Planned vs actual"),
+      icon: Calculator,
+      run: () => openTool("costs"),
+    });
+  if (model.phase === "31" && model.date === "2023-01")
+    commands.push({
+      id: "plans",
+      label: t("Fotos und Pläne", "Photos and drawings"),
+      icon: Attachment,
+      run: () => openTool("plans"),
+    });
+  if (model.phase === "89")
+    commands.push({
+      id: "invoice",
+      label: t("E-Rechnung exportieren", "Export e-invoice"),
+      icon: Download,
+      run: () => void openEInvoice(),
+    });
+  const button = (id: string, quick = false) => {
+    const cmd = commands.find((c) => c.id === id);
+    return cmd ? (
+      <EditorIconButton
+        key={id}
+        icon={cmd.icon}
+        label={cmd.label}
+        showLabel={!quick}
+        aria-pressed={
+          !quick && ["table", "page"].includes(id)
+            ? sheet === (id === "table")
+            : undefined
+        }
+        caption={id === "add" ? t("Position", "Item") : undefined}
+        disabled={cmd.disabled}
+        onClick={cmd.run}
+      />
+    ) : null;
+  };
   return (
     <section
       ref={root}
+      data-phone={mobile || undefined}
+      data-sheet={sheet || undefined}
       onKeyDownCapture={(event) => {
         if (event.nativeEvent.isComposing || !(event.ctrlKey || event.metaKey))
           return;
+        if (event.key.toLowerCase() === "k" && !event.altKey) {
+          event.preventDefault();
+          event.stopPropagation();
+          openTool("commands");
+          return;
+        }
         const target = event.target as HTMLElement;
         const ordinaryInput =
           target.matches("input, textarea") &&
@@ -1158,10 +1476,63 @@ export function GaebEditor({
         locale={locale}
         measurementMode={model.phase === "31"}
         canEdit={canEdit && phaseCanEdit(model.phase) && !model.signed}
-        canEditHierarchy={canEdit && phaseCanEdit(model.phase) && !model.signed &&
-          model.phase !== "31" && !(reference && model.phase === "84")}
-        collapsed={view.ribbonCollapsed}
-        onCollapsedChange={(value) => updateView({ ribbonCollapsed: value })}
+        canEditHierarchy={
+          canEdit &&
+          phaseCanEdit(model.phase) &&
+          !model.signed &&
+          model.phase !== "31" &&
+          !(reference && model.phase === "84")
+        }
+        collapsed={mobile ? !mobileRibbon : view.ribbonCollapsed}
+        onCollapsedChange={(value) =>
+          mobile ? showRibbon(!value) : updateView({ ribbonCollapsed: value })
+        }
+        contextText={!!richSelection && !sheet}
+        extraItems={
+          <div className="gaeb-stack">
+            {button("copy")}
+            {button("library")}
+          </div>
+        }
+        numbering={button("number")}
+        tools={
+          model.phase === "31" ? (
+            (button("plans") ?? button("compare"))
+          ) : (
+            <>
+              {priced && model.phase !== "52" && button("missing")}
+              <div className="gaeb-stack">
+                {button("compare")}
+                {button("costs") ?? button("price") ?? button("gaps")}
+              </div>
+            </>
+          )
+        }
+        toolLabel={
+          model.phase === "52"
+            ? t("Kosten", "Costs")
+            : model.phase === "31"
+              ? t("Anlagen", "Attachments")
+              : priced
+                ? t("Preise", "Prices")
+                : t("Leistungen", "Items")
+        }
+        viewModes={
+          <div className="gaeb-stack">
+            {button("table")}
+            {button("page")}
+          </div>
+        }
+        details={
+          <>
+            <div className="gaeb-stack">
+              {button("gaps")}
+              {button("number")}
+            </div>
+            {button("price")}
+            {button("compare")}
+          </>
+        }
         output={
           <>
             {model.phase === "89" && (
@@ -1185,9 +1556,26 @@ export function GaebEditor({
         }
         outputFirst={model.phase === "89"}
         schemaStatus={
-          <span className="gaeb-schema-status" role="status">
-            {schemaLabels[schemaState]}
-          </span>
+          <div className="gaeb-status-line">
+            <span className="gaeb-stage">{stage}</span>
+            {editable && (
+              <span className="gaeb-saved">
+                {saveFailed || saveBlocked
+                  ? t("Nicht gespeichert", "Not saved")
+                  : saving || dirty
+                    ? t("Speichert …", "Saving…")
+                    : savedLabel || (
+                        <>
+                          <Checkmark size={14} aria-hidden />
+                          {t("Gespeichert", "Saved")}
+                        </>
+                      )}
+              </span>
+            )}
+            <span className="gaeb-schema-status" role="status">
+              {schemaLabels[schemaState]}
+            </span>
+          </div>
         }
         workflow={workflowTools}
         derivation={derivationActions}
@@ -1281,6 +1669,7 @@ export function GaebEditor({
             showLabel
             disabled={!hierarchyEditable}
             onClick={() => addItem()}
+            caption={t("Position", "Item")}
             label={t("Position hinzufügen", "Add item")}
             icon={DocumentAdd}
             shortcut="Control+Enter Meta+Enter"
@@ -1289,29 +1678,40 @@ export function GaebEditor({
         deleteSelection={
           <EditorIconButton
             showLabel
-            label={entry?.kind === "category" ? t("Titel löschen", "Delete section") : t("Position löschen", "Delete item")}
+            label={
+              entry?.kind === "category"
+                ? t("Titel löschen", "Delete section")
+                : t("Position löschen", "Delete item")
+            }
             icon={TrashCan}
             shortcut="Alt+Backspace"
             disabled={!hierarchyEditable || !entry}
             onClick={() => {
               setOutlineOpen(true);
-              requestAnimationFrame(() => outlineCommands.current?.deleteEntry());
+              requestAnimationFrame(() =>
+                outlineCommands.current?.deleteEntry(),
+              );
             }}
           />
         }
-        section={!isTradePhase(model.phase) && (
-          <EditorIconButton
-            showLabel
-            label={t("Titel hinzufügen", "Add section")}
-            icon={FolderAdd}
-            shortcut="Control+Shift+Enter Meta+Shift+Enter"
-            disabled={!hierarchyEditable}
-            onClick={() => {
-              setOutlineOpen(true);
-              requestAnimationFrame(() => outlineCommands.current?.addTitle());
-            }}
-          />
-        )}
+        section={
+          !isTradePhase(model.phase) && (
+            <EditorIconButton
+              showLabel
+              caption={t("Titel", "Section")}
+              label={t("Titel hinzufügen", "Add section")}
+              icon={FolderAdd}
+              shortcut="Control+Shift+Enter Meta+Shift+Enter"
+              disabled={!hierarchyEditable}
+              onClick={() => {
+                setOutlineOpen(true);
+                requestAnimationFrame(() =>
+                  outlineCommands.current?.addTitle(),
+                );
+              }}
+            />
+          )
+        }
         navigation={
           <EditorIconButton
             showLabel
@@ -1340,8 +1740,18 @@ export function GaebEditor({
           </>
         }
         attachments={
-          model.attachmentElements().length ? (
+          model.attachmentElements().length ||
+          (model.phase === "31" && model.date === "2023-01" && editable) ? (
             <>
+              {model.phase === "31" && model.date === "2023-01" && editable && (
+                <EditorIconButton
+                  showLabel
+                  onClick={() => attachmentInput.current?.click()}
+                  label={t("Anlage hinzufügen", "Add attachment")}
+                  icon={Attachment}
+                />
+              )}
+
               {model.attachmentElements().map((attachment, index) => (
                 <Button
                   key={index}
@@ -1364,7 +1774,16 @@ export function GaebEditor({
         }
         quick={
           <>
-          {(!canEdit || !phaseCanEdit(model.phase) || model.signed) && (
+            <div className="gaeb-pins">
+              {pinned.map((id) => button(id, true))}
+            </div>
+            <EditorIconButton
+              label={t("Befehl suchen", "Find command")}
+              icon={Keyboard}
+              shortcut="Control+k Meta+k"
+              onClick={() => openTool("commands")}
+            />
+            {(!canEdit || !phaseCanEdit(model.phase) || model.signed) && (
               <span className="gaeb-ribbon-note">
                 {t("Nur lesen", "Read only")}
               </span>
@@ -1467,15 +1886,6 @@ export function GaebEditor({
                   );
                 }}
               />
-              {model.date === "2023-01" && (
-                <EditorIconButton
-                  showLabel
-                  disabled={!editable}
-                  onClick={() => attachmentInput.current?.click()}
-                  label={t("Anlage hinzufügen", "Add attachment")}
-                  icon={Attachment}
-                />
-              )}
             </>
           ) : undefined
         }
@@ -1603,6 +2013,7 @@ export function GaebEditor({
         outline={
           outlineOpen ? (
             <GaebOutline
+              incompleteCounts={incompleteCounts}
               commandRef={outlineCommands}
               model={model}
               positionSearch={positionSearch}
@@ -1611,17 +2022,12 @@ export function GaebEditor({
               selected={selected}
               editable={hierarchyEditable}
               documentEditable={editable}
-              namesEditable={[
-                "80",
-                "83",
-                "85",
-                "86",
-                "87",
-                "89",
-                "52",
-                "93",
-                "96",
-              ].includes(model.phase)}
+              namesEditable={
+                model.hasOwnOfferScope ||
+                ["80", "83", "85", "86", "87", "89", "52", "93", "96"].includes(
+                  model.phase,
+                )
+              }
               {...outlineHandlers}
             />
           ) : undefined
@@ -1629,6 +2035,34 @@ export function GaebEditor({
       >
         <GaebDocumentCanvas
           document={model}
+          renderWorksheet={
+            sheet
+              ? (bindings) => (
+                  <GaebWorksheet
+                    {...bindings}
+                    rows={rows}
+                    locale={locale}
+                    title={documentTitle || model.title}
+                    filter={filter}
+                    onFilter={setFilter}
+                    priced={priced}
+                    currency={model.currency}
+                    mobile={mobile}
+                    editable={editable}
+                    checked={checked}
+                    onCheck={check}
+                    selected={selected}
+                    onSelect={setSelected}
+                    search={searchOpen ? search : ""}
+                    focus={focus}
+                    nextPrice={nextPrice}
+                    onPaste={(edits) =>
+                      run(() => change((doc) => doc.setItemValues(edits)))
+                    }
+                  />
+                )
+              : undefined
+          }
           showFields={showFields}
           initialZoom={view.zoom}
           onZoomChange={(zoom) => updateView({ zoom })}
@@ -1682,11 +2116,52 @@ export function GaebEditor({
           restoredDrafts={restoredDrafts}
         />
       </GaebDocumentSplit>
+      {mobile && (
+        <nav
+          className="gaeb-mobile-bar gaeb-ribbon-panel"
+          aria-label={t("Werkzeuge", "Tools")}
+        >
+          {!mobileRibbon && derivationActions}
+          {!mobileRibbon && scoped && button("add")}
+          {button("outline")}
+          {!mobileRibbon && button(sheet ? "page" : "table")}
+          <EditorIconButton
+            showLabel
+            label={t("Mehr", "More")}
+            icon={OverflowMenuHorizontal}
+            aria-expanded={mobileRibbon}
+            onClick={() => showRibbon((v) => !v)}
+          />
+        </nav>
+      )}
+      {tool && (
+        <GaebTools
+          locale={locale}
+          model={model}
+          rows={rows}
+          mode={tool}
+          onClose={() => setTool(undefined)}
+          checked={checked}
+          selected={selected}
+          editable={editable}
+          commands={commands}
+          pinned={pinned}
+          onPin={(pinned) => updateView({ pinned })}
+          onApply={(operation) => run(() => change(operation))}
+          sources={comparisonSources}
+          actualCosts={model.currency === "EUR" ? actualCosts : undefined}
+          saveRevision={editable ? saveRevision : undefined}
+          referenceXml={referenceXml}
+          addAttachment={() => attachmentInput.current?.click()}
+          download={(element) => run(() => downloadAttachment(model, element))}
+        />
+      )}
       {eInvoice && (
         <EInvoiceExportDialog
           document={eInvoice.document}
           recipient={eInvoice.recipient}
           dueDate={invoiceDueDate}
+          paymentTerms={paymentTerms}
           locale={locale}
           onClose={() => setEInvoice(null)}
         />
@@ -1781,9 +2256,19 @@ export function GaebEditor({
                 ...bytes.subarray(offset, offset + 8192),
               );
             flushDrafts();
-            change((current) =>
-              current.addAttachment(file.name, type, btoa(binary)),
-            );
+            change((current) => {
+              const source = current.addAttachment(
+                file.name,
+                type,
+                btoa(binary),
+              );
+              return entry?.kind === "item"
+                ? new GaebDocument(source, fileName).linkAttachment(
+                    file.name,
+                    entry.key,
+                  )
+                : source;
+            });
           })().catch((failure) => setError(errorText(locale, failure)));
         }}
       />

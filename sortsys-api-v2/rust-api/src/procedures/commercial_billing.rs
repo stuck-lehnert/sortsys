@@ -471,7 +471,7 @@ pub async fn validate_document(
     if end < start {
         return Err(bad_request("The service end precedes its start"));
     }
-    sqlx::query("UPDATE commercial_invoice_details SET invoice_date=$2,due_date=$2+14,service_start=$3,service_end=$4,total_net=$5::numeric,deducted_net=$6::numeric,gross_amount=$7::numeric WHERE case_id=$1").bind(case.id).bind(invoice_date).bind(start).bind(end).bind(amount(basic)).bind(amount(deducted_net)).bind(amount(gross)).execute(connection).await.map_err(internal)?;
+    sqlx::query("UPDATE commercial_invoice_details SET invoice_date=$2,due_date=$2+$8::integer,service_start=$3,service_end=$4,total_net=$5::numeric,deducted_net=$6::numeric,gross_amount=$7::numeric WHERE case_id=$1").bind(case.id).bind(invoice_date).bind(start).bind(end).bind(amount(basic)).bind(amount(deducted_net)).bind(amount(gross)).bind(case.planning.terms.payment_days).execute(connection).await.map_err(internal)?;
     Ok(())
 }
 fn format_number(

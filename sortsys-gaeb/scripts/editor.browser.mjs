@@ -273,7 +273,7 @@ test(
     assert.equal(await page.evaluate(() => window.__nativePrints), 0);
     assert.deepEqual(await page.locator(".gaeb-ribbon-group-label").allTextContents(), [
       "Positionen",
-      "Text",
+      "Leistungen",
       "Ansicht",
       "Ausgabe",
     ]);
@@ -357,6 +357,7 @@ test("outline width resizes by pointer and keyboard, survives reopening and stay
   await separator.dblclick();
   assert.equal(Math.round((await outline.boundingBox()).width), 320);
   await page.setViewportSize({ width: 390, height: 900 });
+  await page.locator(".gaeb-mobile-bar").getByRole("button",{name:"Gliederung"}).click();
   await page.waitForFunction(
     () =>
       document.querySelector(".gaeb-outline").getBoundingClientRect().width >
@@ -1854,18 +1855,19 @@ for (const variant of [
     await page
       .getByRole("button", { name: "Position hinzufügen", exact: true })
       .click();
-    await page
-      .getByRole("textbox", { name: "Menge", exact: true })
-      .fill("2,500");
-    await page
-      .getByRole("textbox", { name: "Menge", exact: true })
-      .press("Tab");
-    await page
-      .getByRole("textbox", { name: "Einheitspreis", exact: true })
-      .fill("12,345");
-    await page
-      .getByRole("textbox", { name: "Einheitspreis", exact: true })
-      .press("Tab");
+    if(variant.width>=640)await focusEditableField(page.getByRole("button",{name:"Menge",exact:true}));
+    const quantity=page.getByRole("textbox",{name:/Menge$/});
+    const price=page.getByRole("textbox",{name:/Einheitspreis$/});
+    await quantity.fill("2,500");
+    await quantity.press("Tab");
+    if(variant.width>=640)await focusEditableField(page.getByRole("button",{name:"Einheitspreis",exact:true}));
+    await price.fill("12,345");
+    await price.press("Tab");
+    if(variant.width<640){
+      assert.ok(await page.locator(".gaeb-sheet").isVisible());
+      await page.getByRole("button",{name:"Mehr",exact:true}).click();
+      await page.getByRole("tab",{name:"Datei",exact:true}).click();
+    }
 
     const downloadPromise = page.waitForEvent("download");
     await page
@@ -1994,6 +1996,7 @@ test("autosave persists focused input and invalid quantities across reload", asy
     .getByRole("button", { name: "Position hinzufügen", exact: true })
     .click();
   const input = page.locator("textarea.gaeb-canvas-input");
+  await focusEditableField(page.getByRole("button",{name:"Menge",exact:true}));
   await input.fill("2.500");
   await page
     .locator('xpath=descendant-or-self::*[@data-save-state="saved"]')
@@ -4846,6 +4849,7 @@ test("editor creates named sections with explicit parents and keeps the hierarch
   await page.getByRole("button", { name: "English", exact: true }).click();
   await page.waitForFunction(() => !document.querySelector("[data-exiting]"));
   await page.setViewportSize({ width: 390, height: 900 });
+  await page.locator(".gaeb-mobile-bar").getByRole("button",{name:"Hierarchy"}).click();
   await page
     .getByRole("navigation", { name: "Document outline", exact: true })
     .waitFor();
@@ -5338,5 +5342,160 @@ test("GAEB 3.1 project currencies remain in the source while native X84 contains
   assert.deepEqual(result.projectTags, ["NamePrj", "LblPrj"]);
   assert.equal(result.currency, "EUR");
   assert.equal(result.items, 1);
+  await page.close();
+});
+
+test("measurement drawings keep item links and X52 compares planned costs without changing prices", async () => {
+  for (const phase of ["31", "52"]) {
+    const page = await browser.newPage({
+      viewport: { width: 1120, height: 900 },
+    });
+    page.setDefaultTimeout(10000);
+    await page.goto(base);
+    const name = "demo.x" + phase;
+    await page.locator('input[type="file"]').setInputFiles({
+      name,
+      mimeType: "application/xml",
+      buffer: await readFile(
+        new URL("./fixtures/native-seed/" + name, import.meta.url),
+      ),
+    });
+    const click = (name) =>
+      page.getByRole("button", { name, exact: true }).click();
+    const home = page.locator("[data-ribbon-home]");
+    await home.waitFor();
+    assert.ok(
+      await home.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+    );
+    if (phase === "31") {
+      await click("Fotos und Pläne");
+      const chooser = page.waitForEvent("filechooser");
+      await click("Foto oder Plan hinzufügen");
+      await (
+        await chooser
+      ).setFiles({
+        name: "plan.pdf",
+        mimeType: "application/pdf",
+        buffer: Buffer.from("%PDF-1.7\nDrawing"),
+      });
+      const select = page.locator(".gaeb-tools select").last();
+      await select.selectOption({ index: 2 });
+      const key = await select.inputValue();
+      assert.ok(key);
+      await page.keyboard.press("Escape");
+      await page.locator('[data-save-state="saved"]').waitFor();
+      await click("Fotos und Pläne");
+      assert.equal(await select.inputValue(), key);
+    } else {
+      await click("Soll-Ist-Vergleich");
+      const tools = page.locator(".gaeb-tools");
+      await tools.getByText("Deckungsbeitrag", { exact: true }).waitFor();
+      const planned = tools
+        .locator("dl > div")
+        .filter({ hasText: "Sollkosten" })
+        .locator("dd");
+      await tools.getByLabel(/Gemeinkostenzuschlag/).fill("0");
+      const baseCosts = await planned.innerText();
+      await tools.getByLabel(/Gemeinkostenzuschlag/).fill("10");
+      assert.notEqual(await planned.innerText(), baseCosts);
+      await tools.getByLabel(/Ist-Kosten/).fill("500");
+      await tools.getByText("Ist minus Soll", { exact: true }).waitFor();
+      await page.keyboard.press("Escape");
+      assert.ok(
+        await page
+          .getByRole("button", { name: "Rückgängig", exact: true })
+          .isDisabled(),
+      );
+    }
+    await page.close();
+  }
+});
+
+test("worksheet edits and pastes prices as one operation, supports selection, pins and page round-trip", async () => {
+  const page = await browser.newPage({
+    viewport: { width: 1120, height: 840 },
+  });
+  page.setDefaultTimeout(7500);
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto(base);
+  const click = (name) =>
+    page.getByRole("button", { name, exact: true }).click();
+  await click("Neues Angebot");
+  await click("Tabelle");
+  await click("Position hinzufügen");
+  await click("Position hinzufügen");
+  const sheet = page.locator(".gaeb-sheet");
+  const qty = sheet.locator('input[data-cell$=":Qty"]');
+  const prices = sheet.locator('input[data-cell$=":UP"]');
+  assert.equal(await qty.count(), 2);
+  await sheet.getByText("0 / 2 bepreist", { exact: true }).waitFor();
+  await prices.first().fill("0");
+  await prices.first().press("Enter");
+  await sheet.getByText("1 / 2 bepreist", { exact: true }).waitFor();
+  await click("Nächster offener EP");
+  await page.waitForFunction(
+    () =>
+      document.activeElement ===
+      document.querySelectorAll('input[data-cell$=":UP"]')[1],
+  );
+  assert.equal(await prices.first().inputValue(), "0,000");
+  assert.equal(await prices.last().inputValue(), "");
+  const paste = async (text) =>
+    qty.first().evaluate((element, text) => {
+      const data = new DataTransfer();
+      data.setData("text/plain", text);
+      element.dispatchEvent(
+        new ClipboardEvent("paste", {
+          clipboardData: data,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    }, text);
+  await qty.first().focus();
+  await paste("2,5\tqm\t10\n1\tmtr\t12,34");
+  await sheet.getByText(/37,34/).waitFor();
+  assert.equal(
+    await sheet.locator('input[data-cell$=":QU"]').first().inputValue(),
+    "m²",
+  );
+  await qty.first().press("Shift+ArrowDown");
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("Shift+ArrowRight");
+  assert.equal(await sheet.locator("td[data-selected]").count(), 6);
+  await prices.last().press("Shift+Enter");
+  assert.ok(
+    await prices.first().evaluate((input) => document.activeElement === input),
+  );
+  await paste("10\tm\t12\n3\tm\tbroken");
+  await page.locator(".gaeb-error").first().waitFor();
+  assert.equal(await qty.first().inputValue(), "2,500");
+  await paste("2,5\tqm\t10\n1\tmtr\t12,34");
+  await prices.first().press("Control+k");
+  const commands = page.getByRole("dialog", {
+    name: "Befehle und Schnellzugriff",
+  });
+  await commands
+    .getByRole("button", { name: "Anheften · Preise bearbeiten", exact: true })
+    .click();
+  await page.keyboard.press("Escape");
+  await page
+    .locator(".gaeb-pins")
+    .getByRole("button", { name: "Preise bearbeiten" })
+    .click();
+  const adjust = page.getByRole("dialog", { name: "Preise bearbeiten" });
+  await adjust.getByRole("button", { name: /2 Preise übernehmen/ }).click();
+  await page.waitForFunction(
+    () => document.querySelector('[data-cell$=":UP"]').value === "10,500",
+  );
+  await page.locator('[data-save-state="saved"]').waitFor();
+  await click("Rückgängig");
+  await sheet.getByText(/37,34/).waitFor();
+  await click("Seite");
+  await page.locator(".gaeb-document-paper canvas").first().waitFor();
+  await click("Tabelle");
+  await sheet.getByText(/37,34/).waitFor();
+  assert.deepEqual(errors, []);
   await page.close();
 });

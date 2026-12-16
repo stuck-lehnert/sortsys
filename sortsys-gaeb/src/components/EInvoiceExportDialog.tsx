@@ -21,12 +21,14 @@ export function EInvoiceExportDialog({
   document,
   recipient,
   dueDate,
+  paymentTerms,
   locale,
   onClose,
 }: {
   document: GaebDocument;
   recipient?: EInvoiceRecipientDefaults;
   dueDate?: string;
+  paymentTerms?:string;
   locale: GaebLocale;
   onClose: () => void;
 }) {
@@ -38,6 +40,7 @@ export function EInvoiceExportDialog({
       buyerReference: recipient?.reference ?? defaults.buyerReference,
       buyerEndpoint: defaults.buyerEndpoint || recipient?.email || "",
       dueDate: dueDate || defaults.dueDate,
+      paymentTerms: paymentTerms||defaults.paymentTerms,
     };
   });
   const [exporting, setExporting] = useState<"xml" | "pdf" | null>(null);

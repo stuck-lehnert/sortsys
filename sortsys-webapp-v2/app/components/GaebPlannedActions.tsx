@@ -10,17 +10,18 @@ function plannedForPhase(phase: GaebPhase) {
     case "82":
     case "83":
       return [
-        uiText("Leistungsverzeichnisse vergleichen", "Compare bills of quantities"),
-        uiText("Positionen aus Vorlagen übernehmen", "Use items from templates"),
-        uiText("Vergabeunterlagen zusammenstellen", "Assemble tender documents"),
+        uiText(
+          "Positionen aus Vorlagen übernehmen",
+          "Use items from templates",
+        ),
+        uiText(
+          "Vergabeunterlagen zusammenstellen",
+          "Assemble tender documents",
+        ),
       ];
     case "84":
     case "85":
-      return [
-        uiText("Angebot versenden", "Send offer"),
-        uiText("Wiedervorlage anlegen", "Schedule a follow-up"),
-        uiText("Zahlungsbedingungen festlegen", "Set payment terms"),
-      ];
+      return [uiText("Angebot versenden", "Send offer")];
     case "86":
     case "87":
       return [
@@ -29,36 +30,32 @@ function plannedForPhase(phase: GaebPhase) {
       ];
     case "31":
       return [
-        uiText("Aufmaß mit Plan verknüpfen", "Link measurement to a drawing"),
-        uiText("Aufmaß zur Freigabe versenden", "Send measurement for approval"),
+        uiText(
+          "Aufmaß zur Freigabe versenden",
+          "Send measurement for approval",
+        ),
       ];
     case "52":
       return [
-        uiText("Kalkulationsstände vergleichen", "Compare estimate revisions"),
-        uiText("Soll- und Ist-Kosten vergleichen", "Compare estimated and actual costs"),
+        uiText(
+          "Kostenansätze als Vorlage speichern",
+          "Save cost components as a template",
+        ),
       ];
     case "89":
       return [
         uiText("Zahlungserinnerung erstellen", "Create payment reminder"),
         uiText("Mahnung erstellen", "Create overdue notice"),
-        uiText("Zahlungsbedingungen festlegen", "Set payment terms"),
         uiText("An Buchhaltung übergeben", "Send to accounting"),
       ];
     case "93":
-      return [
-        uiText("Preisanfrage versenden", "Send price inquiry"),
-        uiText("Angebotsfrist überwachen", "Track quote deadline"),
-      ];
+      return [uiText("Preisanfrage versenden", "Send price inquiry")];
     case "94":
-      return [
-        uiText("Preisverlauf anzeigen", "View price history"),
-        uiText("Preisgültigkeit überwachen", "Track price validity"),
-      ];
+      return [uiText("Preisgültigkeit überwachen", "Track price validity")];
     case "96":
     case "97":
       return [
-        uiText("Liefertermin überwachen", "Track delivery date"),
-        uiText("Wareneingang erfassen", "Record receipt of goods"),
+        uiText("Teillieferungen abgleichen", "Reconcile partial deliveries"),
       ];
   }
 }

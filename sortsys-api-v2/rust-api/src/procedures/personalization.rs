@@ -56,6 +56,9 @@ pub fn register(
         async move {
             let (auth, pool) = authenticated_pool(&state, &context).await?;
             let user = auth.user.id.parse::<i64>().map_err(internal)?;
+            if input.pinned.as_ref().is_some_and(|ids| ids.len()>8 || ids.iter().any(|id| id.len()>64 || !id.chars().all(|c|c.is_ascii_alphanumeric() || c=='-'))) {
+                return Err(bad_request("Invalid pinned actions"));
+            }
             if !(200..=600).contains(&input.outline_width) || input.zoom.is_some_and(|value| !value.is_finite() || !(0.25..=3.0).contains(&value)) { return Err(bad_request("Invalid editor view preferences")); }
             sqlx::query("INSERT INTO user_gaeb_view_preferences(user_id,preferences) VALUES($1,$2) ON CONFLICT(user_id) DO UPDATE SET preferences=EXCLUDED.preferences").bind(user).bind(sqlx::types::Json(input)).execute(&pool).await.map_err(internal)?;
             Ok(Success {success:true})
@@ -713,6 +716,9 @@ struct GaebViewPreferences {
     outline_open: bool,
     outline_width: u32,
     ribbon_collapsed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pinned: Option<Vec<String>>,
     zoom: Option<f64>,
 }
 impl Default for GaebViewPreferences {
@@ -722,6 +728,7 @@ impl Default for GaebViewPreferences {
             outline_open: true,
             outline_width: 320,
             ribbon_collapsed: false,
+            pinned: None,
             zoom: None,
         }
     }

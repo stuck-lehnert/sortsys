@@ -10,6 +10,8 @@ export function text(
 export function errorText(locale: GaebLocale, error: unknown): string {
   const code = error instanceof Error ? error.message : "";
   const messages: Record<string, [string, string]> = {
+    "paste-range": ["Der Bereich passt nicht in die bearbeitbaren Felder. Bitte Zeilen und Spalten prüfen.", "The range does not fit the editable cells. Check rows and columns."],
+    "price-range": ["Bitte einen gültigen Prozentsatz eingeben. Die Marge muss unter 100 % liegen.", "Enter a valid percentage. Margin must be below 100%."],
     "hierarchy-mixed": [
       "Ein GAEB-Titel enthält entweder Positionen oder Untertitel. Wähle einen anderen Zielordner; es werden keine zusätzlichen Gruppen angelegt.",
       "A GAEB section contains either items or subsections. Choose another destination; no extra groups will be created.",
