@@ -18,7 +18,7 @@
   "dependencies": {
     "@carbon/icons-react": "11.93.0",
     "@heroui/react": "3.2.8",
-    "@heroui/styles": "3.2.8",
+    "@heroui/styles": "3.2.9",
     "@myriaddreamin/typst-ts-web-compiler": "0.7.0",
     "@myriaddreamin/typst.ts": "0.7.0",
     "@sortsys/react-components": "file:../sortsys-react-components",
@@ -37,7 +37,7 @@
     "@types/node": "^24",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "playwright": "1.65.2",
+    "playwright": "1.66.0",
     "typescript": "^5.9.2",
     "vite": "8.4.2"
   }
