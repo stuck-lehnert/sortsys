@@ -951,9 +951,6 @@
 .gaeb-ribbon-panel[data-ribbon-home] .gaeb-ribbon-group {
   padding-inline: 6px;
 }
-.gaeb-ribbon-group:has([data-gaeb-outline-toggle]) {
-  margin-inline-start: auto;
-}
 .gaeb-ribbon-panel .gaeb-ribbon-tool {
   height: 56px;
   padding-inline: 5px;

@@ -484,6 +484,18 @@ test("ribbon tabs group real commands, retain text selection and support keyboar
     await page.locator(".gaeb-ribbon-top").evaluate((panel) => getComputedStyle(panel).backgroundColor),
     "rgb(104, 83, 9)",
   );
+  const checkGroupAlignment = async (name) => {
+    const gap = await page.getByRole("tabpanel")
+      .getByRole("group", { name, exact: true })
+      .evaluate((group) => {
+        const panel = group.parentElement;
+        const left = group.previousElementSibling?.getBoundingClientRect().right ??
+          panel.getBoundingClientRect().left + parseFloat(getComputedStyle(panel).paddingLeft);
+        return group.getBoundingClientRect().left - left;
+      });
+    assert.ok(Math.abs(gap) <= 1, `${name} must align with the preceding group or panel edge, gap: ${gap}px`);
+  };
+  await checkGroupAlignment("Ansicht");
   await page
     .getByRole("button", { name: "Position hinzufügen", exact: true })
     .click();
@@ -491,6 +503,7 @@ test("ribbon tabs group real commands, retain text selection and support keyboar
   await input.fill("Text zum Formatieren");
   await input.press("Control+a");
   await page.getByRole("tab", { name: "Ansicht", exact: true }).click();
+  await checkGroupAlignment("Navigation");
   const fields = page.getByRole("button", {
     name: "Eingabefelder anzeigen",
     exact: true,
