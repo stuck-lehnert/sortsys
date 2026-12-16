@@ -5500,6 +5500,10 @@ test("clicking empty editor space releases focus inside fullscreen and autosaves
   await dialog
     .locator("textarea.gaeb-canvas-input")
     .fill("Saved after clicking blank space");
+  const bold = editor
+    .getByRole("tabpanel", { name: "Home", exact: true })
+    .getByRole("button", { name: "Bold", exact: true });
+  await bold.waitFor({ state: "visible" });
   await editor
     .locator(".gaeb-document-scroll")
     .click({ position: { x: 4, y: 4 } });
@@ -5514,12 +5518,7 @@ test("clicking empty editor space releases focus inside fullscreen and autosaves
     await editor.locator('.gaeb-outline [aria-selected="true"]').count(),
     0,
   );
-  assert.equal(
-    await editor
-      .getByRole("button", { name: "Bold", exact: true })
-      .isDisabled(),
-    true,
-  );
+  await bold.waitFor({ state: "hidden" });
   const scope = [...state.documents.values()].find(
     (doc) => doc.purpose === "inquiry",
   );
