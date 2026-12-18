@@ -1,8 +1,9 @@
 import { uiText } from "~/lib/i18n";
 import { useParams } from "react-router";
-import { useClientStream } from "~/hooks/useClientStream";
+import { useClientStream, useOptionalClientStream } from "~/hooks/useClientStream";
 import { client } from "~/lib/client";
 import { NotFound } from "./_404";
+import { MyCallout } from "~/components/MyCallout";
 import { MyHeader } from "~/components/MyHeader";
 import {
   formatCurrency,
@@ -41,7 +42,12 @@ export default function ProductDetailPage() {
     const sessionInfo = useSessionInfo();
 
     const [product, err] = useClientStream(() => client.streamQuery('products.get', { id: id! }), [id]);
-    const [priceRecords] = useClientStream(() => client.streamQuery('products.priceRecords.list', { productId: id! }), [id]);
+    const [priceRecords, priceError] = useOptionalClientStream(
+        sessionInfo.canDo('view:productPriceRecords'),
+        () => client.streamQuery('products.priceRecords.list', { productId: id! }),
+        [id],
+    );
+    const canViewVendors = sessionInfo.canDo('view:productVendors');
 
     useTitle(() => product ? productTitle(product) : null, [product]);
 
@@ -190,6 +196,9 @@ export default function ProductDetailPage() {
         </MyExpandable>
       )}
 
+      {priceError && (
+        <MyCallout kind="error" title={uiText("Produktpreise konnten nicht geladen werden.", "Product prices could not be loaded.")} />
+      )}
       {!!sortedPriceRecords?.length && (
         <MyExpandable title={uiText("Preisentwicklung")}>
           {sortedPriceRecords.length >= 2 && (
@@ -222,9 +231,9 @@ export default function ProductDetailPage() {
                   `${formatCurrency(row.price)} / ${product.baseUnit}`,
                 sortKey: (row) => row.price,
               },
-              {
+              ...(canViewVendors ? [{
                 label: uiText("Händler"),
-                render: async (row) => {
+                render: async (row: typeof sortedPriceRecords[number]) => {
                   if (!row.vendorId) return;
 
                   const [vendor] = await client.query(
@@ -240,12 +249,12 @@ export default function ProductDetailPage() {
                     </MyLink>
                   );
                 },
-              },
+              }] : []),
             ]}
             renderSmallViewport={(priceRecord) => (
               <ProductPriceRecordTile
                 priceRecord={priceRecord}
-                omit={["product"]}
+                omit={canViewVendors ? ["product"] : ["product", "vendor"]}
               />
             )}
           />

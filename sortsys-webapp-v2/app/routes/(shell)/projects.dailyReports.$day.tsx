@@ -1,3 +1,4 @@
+import { useRelatedQuery } from "~/hooks/useRelatedQuery";
 import { uiText } from "~/lib/i18n";
 import { useMemo, useRef, useState } from "react";
 import { useParams } from "react-router";
@@ -34,6 +35,7 @@ import { of } from "rxjs";
 
 export default function DailyProjectReportDetailPage() {
   const { id, day } = useParams();
+  const queryRelated = useRelatedQuery();
 
   const modals = useMyModals();
   const sessionInfo = useSessionInfo();
@@ -65,7 +67,7 @@ export default function DailyProjectReportDetailPage() {
     setIsPdfExporting(true);
 
     try {
-      const [project] = await client.query('projects.get', { id: currentReport.projectId }, { strategy: 'cache-first' });
+      const [project] = await queryRelated('projects.get', { id: currentReport.projectId }, { strategy: 'cache-first' });
 
       const userIds = [...new Set(currentReport.workHours.map((entry) => entry.userId).filter(Boolean))] as string[];
       const userEntries = await Promise.all(userIds.map(async (userId) => {
@@ -356,12 +358,12 @@ export default function DailyProjectReportDetailPage() {
           value={
             <Awaited
               promise={async () => {
-                const [project] = await client.query(
+                const [project] = await queryRelated(
                   "projects.get",
                   { id: report.projectId },
                   { strategy: "cache-first" },
                 );
-                if (!project) return "Unbekannt";
+                if (!project) return "—";
                 return (
                   <MyLink to={`/projects/${project.id}`}>
                     {project.title}

@@ -1,3 +1,4 @@
+import { useRelatedQuery } from "~/hooks/useRelatedQuery";
 import { showCommercialWorkspace } from "~/modals/commercial";
 import { uiText } from "~/lib/i18n";
 import { useOutletContext } from "react-router";
@@ -141,6 +142,7 @@ export default function ProjectDetailCosts() {
   const { project } = useOutletContext<{ project: Project }>();
   const modals = useMyModals();
   const sessionInfo = useSessionInfo();
+  const queryRelated = useRelatedQuery();
   const canManageProjectFinancialEntries = sessionInfo.canDo("manage:projects");
 
   const [costs] = useClientStream(
@@ -225,7 +227,7 @@ export default function ProjectDetailCosts() {
       const [productEntries] = await Promise.all([
         Promise.all(
           productIds.map(async (id) => {
-            const [product] = await client.query(
+            const [product] = await queryRelated(
               "products.get",
               { id },
               { strategy: "cache-first" },
@@ -1274,7 +1276,7 @@ export default function ProjectDetailCosts() {
             ];
             const productEntries = await Promise.all(
               productIds.map(async (productId) => {
-                const [product] = await client.query(
+                const [product] = await queryRelated(
                   "products.get",
                   { id: productId },
                   { strategy: "cache-first" },
@@ -1967,12 +1969,12 @@ export default function ProjectDetailCosts() {
                 {
                   label: uiText("Bezeichnung"),
                   render: async (row) => {
-                    const [product] = await client.query(
+                    const [product] = await queryRelated(
                       "products.get",
                       { id: row.productId },
                       { strategy: "cache-first" },
                     );
-                    if (!product) return "Unbekannt";
+                    if (!product) return "—";
                     return (
                       <MyLink to={`/products/${product.id}`}>
                         {productTitle(product)}
@@ -1983,12 +1985,12 @@ export default function ProjectDetailCosts() {
                 {
                   label: uiText("Menge"),
                   render: async (row) => {
-                    const [product] = await client.query(
+                    const [product] = await queryRelated(
                       "products.get",
                       { id: row.productId },
                       { strategy: "cache-first" },
                     );
-                    if (!product) return `${formatNumber(row.quantity)} ???`;
+                    if (!product) return formatNumber(row.quantity);
                     const [amount, unit] = upmatchUnit(product, row.quantity);
                     return formatProductAmount(amount, unit);
                   },
@@ -1996,7 +1998,7 @@ export default function ProjectDetailCosts() {
                 {
                   label: uiText("Basismenge"),
                   render: async (row) => {
-                    const [product] = await client.query(
+                    const [product] = await queryRelated(
                       "products.get",
                       { id: row.productId },
                       { strategy: "cache-first" },
@@ -2013,7 +2015,7 @@ export default function ProjectDetailCosts() {
                 {
                   label: uiText("mittlerer EP"),
                   render: async (row) => {
-                    const [product] = await client.query(
+                    const [product] = await queryRelated(
                       "products.get",
                       { id: row.productId },
                       { strategy: "cache-first" },

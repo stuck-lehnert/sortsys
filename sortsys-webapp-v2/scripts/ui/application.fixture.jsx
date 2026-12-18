@@ -35,6 +35,23 @@ const bookedTool = {
   status: null,
   available: false,
 };
+import ApplicationShell from "../../app/routes/(shell)/_layout";
+import ProjectsShell from "../../app/routes/(shell)/projects.shell";
+import ProjectDetailShell from "../../app/routes/(shell)/projects.$id.shell";
+import ProjectOverviewPage from "../../app/routes/(shell)/projects.$id.index";
+import ToolsShell from "../../app/routes/(shell)/tools.shell";
+import ToolsPage from "../../app/routes/(shell)/tools.index";
+import ToolDetailPage from "../../app/routes/(shell)/tools.$id";
+import ToolTrackingsPage from "../../app/routes/(shell)/tools.trackings";
+import ProductsShell from "../../app/routes/(shell)/products.shell";
+import DailyReportDetailPage from "../../app/routes/(shell)/projects.dailyReports.$day";
+import DeliveryNoteDetailPage from "../../app/routes/(shell)/products.deliveryNotes.$id";
+import RegieReportDetailPage from "../../app/routes/(shell)/regieReports.$id";
+import DeliveryNotesPage from "../../app/routes/(shell)/products.deliveryNotes";
+import ContactDetailPage from "../../app/routes/(shell)/contacts.$id";
+import ProductDetailPage from "../../app/routes/(shell)/products.$id";
+import ProductVendorsPage from "../../app/routes/(shell)/products.vendors";
+import VacationsPage from "../../app/routes/(shell)/vacations";
 import DashboardPage from "../../app/routes/(shell)/dashboard";
 import ImportPage from "../../app/routes/(shell)/products.deliveryNotes.import";
 import DocumentsPage from "../../app/routes/(shell)/documents";
@@ -158,7 +175,10 @@ function ProjectFixture() {
   );
 }
 
-function ApplicationFrame({ children }) {
+const withNavigation = new URLSearchParams(location.search).has("navigation");
+
+function ApplicationFrame() {
+  const children = <Outlet />;
   const { pathname } = useLocation();
 
   if (pathname === "/deployments") {
@@ -184,16 +204,39 @@ export function ApplicationFixture() {
         regionLabel="Notifications"
       >
         <MyModalsProvider>
-          <CommercialLinkHandler />
-          <ApplicationFrame>
-            <Routes>
+          {!withNavigation && <CommercialLinkHandler />}
+          <Routes>
+            <Route
+              element={withNavigation ? <ApplicationShell /> : <ApplicationFrame />}
+            >
               <Route path="/customers/:id" element={<CustomerPage />} />
               <Route path="/fixtures/forms" element={<FormEntrypoints />} />
               <Route path="/dashboard" element={<DashboardPage />} />
               <Route path="/deployments" element={<DeploymentsPage />} />
-              <Route path="/projects" element={<ProjectsPage />} />
-              <Route path="/projects/costs" element={<ProjectCostsPage />} />
-              <Route path="/projects/:id" element={<ProjectFixture />}>
+              <Route path="/vacations" element={<VacationsPage />} />
+              <Route path="/tools" element={<ToolsShell />}>
+                <Route index element={<ToolsPage />} />
+                <Route path="trackings" element={<ToolTrackingsPage />} />
+              </Route>
+              <Route path="/contacts/:id" element={<ContactDetailPage />} />
+              <Route path="/projects/:id/dailyReports/:day" element={<DailyReportDetailPage />} />
+              <Route path="/products/deliveryNotes/:id" element={<DeliveryNoteDetailPage />} />
+              <Route path="/regieReports/:id" element={<RegieReportDetailPage />} />
+              <Route path="/products/:id" element={<ProductDetailPage />} />
+              <Route path="/tools/:id" element={<ToolDetailPage />} />
+              <Route path="/products" element={<ProductsShell />}>
+                <Route path="deliveryNotes" element={<DeliveryNotesPage />} />
+                <Route path="vendors" element={<ProductVendorsPage />} />
+              </Route>
+              <Route path="/projects" element={withNavigation ? <ProjectsShell /> : <Outlet />}>
+                <Route index element={<ProjectsPage />} />
+                <Route path="costs" element={<ProjectCostsPage />} />
+              </Route>
+              <Route
+                path="/projects/:id"
+                element={withNavigation ? <ProjectDetailShell /> : <ProjectFixture />}
+              >
+                {withNavigation && <Route index element={<ProjectOverviewPage />} />}
                 <Route path="files/:fileId?" element={<ProjectFilesPage />} />
                 <Route path="contract" element={<ContractPage />} />
               </Route>
@@ -220,8 +263,8 @@ export function ApplicationFixture() {
               />
               <Route path="/__admin/llm" element={<GlobalAdminLlmPage />} />
               <Route path="/scripts" element={<ClientScriptsPage />} />
-            </Routes>
-          </ApplicationFrame>
+            </Route>
+          </Routes>
         </MyModalsProvider>
       </NotificationProvider>
     </SessionInfoProvider>

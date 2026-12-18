@@ -2,6 +2,7 @@ import { uiText } from "~/lib/i18n";
 import { OperationalTag, Tag } from "@sortsys/react-components";
 import { useNavigate } from "react-router";
 import { MyTable } from "~/components/MyTable";
+import { useSessionInfo } from "~/hooks/useSessionInfo";
 import { useClientStream } from "~/hooks/useClientStream";
 import { client } from "~/lib/client";
 import { toolStatus, toolStatusTagType } from "~/lib/format";
@@ -24,6 +25,7 @@ export function meta({}: Route.MetaArgs) {
 
 export default function ToolsPage() {
     const navigate = useNavigate();
+    const session = useSessionInfo();
 
     const modals = useMyModals();
 
@@ -43,6 +45,22 @@ export default function ToolsPage() {
         if (!data) return [];
         return data.filter(tool => archivedOnly ? !!tool.archivedSince : !tool.archivedSince);
     }, [data, archivedOnly]);
+
+    async function filterOptions(field: "brand" | "category") {
+        if (session.canDo("view:tools")) {
+            const [options, error] = await client.query(
+                field === "brand" ? "tools.brands" : "tools.categories",
+                undefined,
+            );
+            if (error) throw error;
+            return options ?? [];
+        }
+
+        // Without catalogue access, only the user's own tools provide filter values.
+        const [tools, error] = await client.query("tools.list", {});
+        if (error) throw error;
+        return [...new Set((tools ?? []).map((tool) => tool[field]))].sort((a, b) => a.localeCompare(b));
+    }
 
     function showFilterModal() {
         modals.showForm({
@@ -68,11 +86,7 @@ export default function ToolsPage() {
             name="brand"
             labelText={uiText("Marke")}
             maxSelectedItems={1}
-            prepare={async () => {
-              const [data, err] = await client.query("tools.brands", undefined);
-              if (err) throw err;
-              return data ?? [];
-            }}
+            prepare={() => filterOptions("brand")}
             getOptions={({ query, init }) => {
               const normalized = query.toLowerCase();
               return init
@@ -87,14 +101,7 @@ export default function ToolsPage() {
             name="category"
             labelText={uiText("Kategorie")}
             maxSelectedItems={1}
-            prepare={async () => {
-              const [data, err] = await client.query(
-                "tools.categories",
-                undefined,
-              );
-              if (err) throw err;
-              return data ?? [];
-            }}
+            prepare={() => filterOptions("category")}
             getOptions={({ query, init }) => {
               const normalized = query.toLowerCase();
               return init

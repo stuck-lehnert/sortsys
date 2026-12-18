@@ -1,3 +1,6 @@
+import { useSessionInfo } from "~/hooks/useSessionInfo";
+import type { TableExportColumn } from "~/lib/tableExport";
+import type { Product } from "~/type-helpers";
 import { uiText } from "~/lib/i18n";
 import { OperationalTag } from "@sortsys/react-components";
 import type { Route } from "./+types";
@@ -25,6 +28,7 @@ export function meta({}: Route.MetaArgs) {
 
 export default function ProductsPage() {
   const navigate = useNavigate();
+  const canViewPrices = useSessionInfo().canDo("view:productPriceRecords");
   const modals = useMyModals();
 
   const [category, setCategory] = useStringUrlParam('category');
@@ -114,7 +118,9 @@ export default function ProductsPage() {
 
   const hasFilter = !!(category || brand);
 
-  async function loadProductExportRows(): Promise<any[]> {
+  type ExportRow = Product & { latestPrice?: number | null };
+  async function loadProductExportRows(): Promise<ExportRow[]> {
+    if (!canViewPrices) return filteredProducts;
     const [priceRecords, priceRecordsErr] = await client.query('products.priceRecords.list', {});
     if (priceRecordsErr) throw priceRecordsErr;
 
@@ -197,14 +203,14 @@ export default function ProductsPage() {
                   header: uiText("Basiseinheit"),
                   value: (product) => product.baseUnit,
                 },
-                {
+                ...(canViewPrices ? [{
                   header: uiText("Aktueller Preis"),
                   value: (product) => product.latestPrice,
                   format: (value) =>
                     value == null ? "" : formatCurrency(Number(value)),
                   excelNumberFormat: EXCEL_CURRENCY_NUM_FMT,
                   align: "right",
-                },
+                } satisfies TableExportColumn<ExportRow>] : []),
               ]}
             />
           </div>

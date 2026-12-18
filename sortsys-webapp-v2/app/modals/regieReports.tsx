@@ -1,9 +1,11 @@
+import { useRelatedQuery } from "~/hooks/useRelatedQuery";
 import { uiText } from "~/lib/i18n";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { MyButton } from "~/components/MyButton";
 import { MyDivider } from "~/components/MyDivider";
 import { MyForm } from "~/components/MyForm";
 import { NotifyLoaded } from "~/components/NotifyLoaded";
+import { useSessionInfo } from "~/hooks/useSessionInfo";
 import { useCreateEntityAction } from "~/hooks/useCreateEntityAction";
 import { useForceUpdate } from "~/hooks/useForceUpdate";
 import type { MyModalsInterface } from "~/hooks/useMyModals";
@@ -41,6 +43,7 @@ export function showCreateRegieReportModal(modals: MyModalsInterface) {
       const [workHourIds, setWorkHourIds] = useState<string[]>([]);
       const [autoFocusFieldName, setAutoFocusFieldName] = useState<string | null>(null);
       const createEntityAction = useCreateEntityAction(modals);
+      const canViewProducts = useSessionInfo().canDo("view:products");
 
       useEffect(() => {
         const id = generateId();
@@ -209,109 +212,113 @@ export function showCreateRegieReportModal(modals: MyModalsInterface) {
             {uiText("Arbeitszeit")}
           </MyButton>
 
-          <MyDivider />
+          {canViewProducts && (
+            <>
+              <MyDivider />
 
-          <h4 className="text-lg leading-snug font-semibold">
-            {uiText("Produkte")}
-          </h4>
-          <p className="light">
-            {uiText(
-              "Verbrauchte Produkte inklusive Menge und Einheit dokumentieren.",
-            )}
-          </p>
+              <h4 className="text-lg leading-snug font-semibold">
+                {uiText("Produkte")}
+              </h4>
+              <p className="light">
+                {uiText(
+                  "Verbrauchte Produkte inklusive Menge und Einheit dokumentieren.",
+                )}
+              </p>
 
-          {recordIds.map((id) => {
-            const currentProduct = () => {
-              return (context?.field(`record:${id}:product`)?.getValue()?.[0] ??
-                null) as Product | null;
-            };
+              {recordIds.map((id) => {
+                const currentProduct = () => {
+                  return (context?.field(`record:${id}:product`)?.getValue()?.[0] ??
+                    null) as Product | null;
+                };
 
-            return (
-              <Fragment key={id}>
-                <MyForm.MultiSelect
-                  name={`record:${id}:product`}
-                  labelText={uiText("Produkt")}
-                  focusOnMount={autoFocusFieldName === `record:${id}:product`}
-                  minSelectedItems={1}
-                  maxSelectedItems={1}
-                  getOptions={async ({ query }) => {
-                    const [data, err] = await client.query("products.list", {
-                      search: query,
-                    });
-                    if (err) throw err;
-                    return data ?? [];
-                  }}
-                  renderItem={({ item }) =>
-                    `${item.customId} ${productTitle(item)}`
-                  }
-                  renderTile={(item) => <SmallProductTile data={item} noLink />}
-                  createAction={createEntityAction.product}
-                  onValueChange={forceUpdate}
-                />
+                return (
+                  <Fragment key={id}>
+                    <MyForm.MultiSelect
+                      name={`record:${id}:product`}
+                      labelText={uiText("Produkt")}
+                      focusOnMount={autoFocusFieldName === `record:${id}:product`}
+                      minSelectedItems={1}
+                      maxSelectedItems={1}
+                      getOptions={async ({ query }) => {
+                        const [data, err] = await client.query("products.list", {
+                          search: query,
+                        });
+                        if (err) throw err;
+                        return data ?? [];
+                      }}
+                      renderItem={({ item }) =>
+                        `${item.customId} ${productTitle(item)}`
+                      }
+                      renderTile={(item) => <SmallProductTile data={item} noLink />}
+                      createAction={createEntityAction.product}
+                      onValueChange={forceUpdate}
+                    />
 
-                <div key={id} className="flex gap-2 items-end">
-                  <div className="grow flex gap-2">
-                    <div className="min-w-0 basis-1/2 flex-1">
-                      <MyForm.Input
-                        required
-                        name={`record:${id}:amount`}
-                        labelText={uiText("Anzahl")}
-                        type="number"
-                        rules={[MyForm.Input.rules.num]}
-                      />
-                    </div>
+                    <div key={id} className="flex gap-2 items-end">
+                      <div className="grow flex gap-2">
+                        <div className="min-w-0 basis-1/2 flex-1">
+                          <MyForm.Input
+                            required
+                            name={`record:${id}:amount`}
+                            labelText={uiText("Anzahl")}
+                            type="number"
+                            rules={[MyForm.Input.rules.num]}
+                          />
+                        </div>
 
-                    <div className="min-w-0 basis-1/2 flex-1">
-                      <MyForm.Select
-                        name={`record:${id}:unit`}
-                        labelText={uiText("Einheit")}
-                        getOptions={() => {
-                          const _product = currentProduct();
-                          if (!_product) return [];
-                          return [
-                            _product.baseUnit,
-                            ...Object.keys(_product.otherUnits),
-                          ].map((e) => ({ id: e }));
-                        }}
-                        getOptionsDeps={[currentProduct()?.id]}
-                        buildOption={({ id }) => ({ text: id, value: id })}
-                        suffix={
-                          <MyButton
-                            kind="ghost"
-                            size="sm"
-                            className="ss-input-suffix-btn"
-                            title={uiText("Eintrag entfernen")}
-                            aria-label={uiText("Eintrag entfernen")}
-                            onClick={() => {
-                              setRecordIds((ids) =>
-                                ids.filter((_id) => _id !== id),
-                              );
+                        <div className="min-w-0 basis-1/2 flex-1">
+                          <MyForm.Select
+                            name={`record:${id}:unit`}
+                            labelText={uiText("Einheit")}
+                            getOptions={() => {
+                              const _product = currentProduct();
+                              if (!_product) return [];
+                              return [
+                                _product.baseUnit,
+                                ...Object.keys(_product.otherUnits),
+                              ].map((e) => ({ id: e }));
                             }}
-                          >
-                            <Icons.Delete />
-                          </MyButton>
-                        }
-                      />
+                            getOptionsDeps={[currentProduct()?.id]}
+                            buildOption={({ id }) => ({ text: id, value: id })}
+                            suffix={
+                              <MyButton
+                                kind="ghost"
+                                size="sm"
+                                className="ss-input-suffix-btn"
+                                title={uiText("Eintrag entfernen")}
+                                aria-label={uiText("Eintrag entfernen")}
+                                onClick={() => {
+                                  setRecordIds((ids) =>
+                                    ids.filter((_id) => _id !== id),
+                                  );
+                                }}
+                              >
+                                <Icons.Delete />
+                              </MyButton>
+                            }
+                          />
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                </div>
 
-                <div style={{ height: "1rem" }} />
-              </Fragment>
-            );
-          })}
+                    <div style={{ height: "1rem" }} />
+                  </Fragment>
+                );
+              })}
 
-          <MyButton
-            kind="secondary"
-            renderIcon={Icons.Plus}
-            onClick={() => {
-              const id = generateId();
-              setRecordIds((ids) => [...ids, id]);
-              setAutoFocusFieldName(`record:${id}:product`);
-            }}
-          >
-            {uiText("Eintrag")}
-          </MyButton>
+              <MyButton
+                kind="secondary"
+                renderIcon={Icons.Plus}
+                onClick={() => {
+                  const id = generateId();
+                  setRecordIds((ids) => [...ids, id]);
+                  setAutoFocusFieldName(`record:${id}:product`);
+                }}
+              >
+                {uiText("Eintrag")}
+              </MyButton>
+            </>
+          )}
 
           <MyDivider />
 
@@ -527,6 +534,8 @@ export function showCreateRegieReportModal(modals: MyModalsInterface) {
 }
 
 export function showModifyRegieReportModal(modals: MyModalsInterface, report: RegieReport) {
+  // Omitting the collection preserves existing rows. Sending [] deletes them.
+  let productRowsEditable = false;
   modals.showForm({
     content: ({ context }) => {
       const [recordIds, setRecordIds] = useState<string[]>([]);
@@ -552,29 +561,39 @@ export function showModifyRegieReportModal(modals: MyModalsInterface, report: Re
 
       const forceUpdate = useForceUpdate();
       const createEntityAction = useCreateEntityAction(modals);
+      const [showProject, setShowProject] = useState(true);
+      const queryRelated = useRelatedQuery();
+      const canViewProducts = useSessionInfo().canDo("view:products");
+      const [productsLoaded, setProductsLoaded] = useState(false);
+      useEffect(() => {
+        productRowsEditable = canViewProducts && productsLoaded;
+      }, [canViewProducts, productsLoaded]);
 
       return (
         <>
-          <MyForm.MultiSelect
-            minSelectedItems={1}
-            maxSelectedItems={1}
-            name="project"
-            labelText={uiText("Projekt")}
-            disabled
-            getOptions={async ({ query }) => {
-              const [data] = await client.query("projects.list", {
-                search: query,
-              });
-              return data ?? [];
-            }}
-            renderItem={({ item }) => item.title}
-            renderTile={(item) => <SmallProjectTile data={item} noLink />}
-          />
-          <p className="light">
-            {uiText(
-              "Projektzuordnung ist fix; hier wird nur zur Einordnung angezeigt.",
-            )}
-          </p>
+          {showProject && (
+            <>
+              <MyForm.MultiSelect
+                maxSelectedItems={1}
+                name="project"
+                labelText={uiText("Projekt")}
+                disabled
+                getOptions={async ({ query }) => {
+                  const [data] = await client.query("projects.list", {
+                    search: query,
+                  });
+                  return data ?? [];
+                }}
+                renderItem={({ item }) => item.title}
+                renderTile={(item) => <SmallProjectTile data={item} noLink />}
+              />
+              <p className="light">
+                {uiText(
+                  "Projektzuordnung ist fix; hier wird nur zur Einordnung angezeigt.",
+                )}
+              </p>
+            </>
+          )}
 
           <MyForm.Input
             textArea
@@ -727,133 +746,137 @@ export function showModifyRegieReportModal(modals: MyModalsInterface, report: Re
             {uiText("Arbeitszeit")}
           </MyButton>
 
-          <MyDivider />
+          {canViewProducts && productsLoaded && (
+            <>
+              <MyDivider />
 
-          <h4 className="text-lg leading-snug font-semibold">
-            {uiText("Produkte")}
-          </h4>
-          <p className="light">
-            {uiText(
-              "Verbrauchte Produkte inklusive Menge und Einheit dokumentieren.",
-            )}
-          </p>
+              <h4 className="text-lg leading-snug font-semibold">
+                {uiText("Produkte")}
+              </h4>
+              <p className="light">
+                {uiText(
+                  "Verbrauchte Produkte inklusive Menge und Einheit dokumentieren.",
+                )}
+              </p>
 
-          {recordIds.map((id) => {
-            const currentProduct = () => {
-              return (context?.field(`record:${id}:product`)?.getValue()?.[0] ??
-                null) as Product | null;
-            };
+              {recordIds.map((id) => {
+                const currentProduct = () => {
+                  return (context?.field(`record:${id}:product`)?.getValue()?.[0] ??
+                    null) as Product | null;
+                };
 
-            return (
-              <Fragment key={id}>
-                <MyForm.MultiSelect
-                  name={`record:${id}:product`}
-                  labelText={uiText("Produkt")}
-                  focusOnMount={autoFocusFieldName === `record:${id}:product`}
-                  minSelectedItems={1}
-                  maxSelectedItems={1}
-                  getOptions={async ({ query }) => {
-                    const [data, err] = await client.query("products.list", {
-                      search: query,
-                    });
-                    if (err) throw err;
-                    return data ?? [];
-                  }}
-                  renderItem={({ item }) =>
-                    `${item.customId} ${productTitle(item)}`
-                  }
-                  renderTile={(item) => <SmallProductTile data={item} noLink />}
-                  createAction={createEntityAction.product}
-                  onValueChange={forceUpdate}
-                />
+                return (
+                  <Fragment key={id}>
+                    <MyForm.MultiSelect
+                      name={`record:${id}:product`}
+                      labelText={uiText("Produkt")}
+                      focusOnMount={autoFocusFieldName === `record:${id}:product`}
+                      minSelectedItems={1}
+                      maxSelectedItems={1}
+                      getOptions={async ({ query }) => {
+                        const [data, err] = await client.query("products.list", {
+                          search: query,
+                        });
+                        if (err) throw err;
+                        return data ?? [];
+                      }}
+                      renderItem={({ item }) =>
+                        `${item.customId} ${productTitle(item)}`
+                      }
+                      renderTile={(item) => <SmallProductTile data={item} noLink />}
+                      createAction={createEntityAction.product}
+                      onValueChange={forceUpdate}
+                    />
 
-                <div key={id} className="flex gap-2 items-end">
-                  <div className="grow flex gap-2">
-                    <div className="min-w-0 basis-1/2 flex-1">
-                      <MyForm.Input
-                        required
-                        name={`record:${id}:amount`}
-                        labelText={uiText("Anzahl")}
-                        type="number"
-                        rules={[MyForm.Input.rules.num]}
-                      />
-                    </div>
+                    <div key={id} className="flex gap-2 items-end">
+                      <div className="grow flex gap-2">
+                        <div className="min-w-0 basis-1/2 flex-1">
+                          <MyForm.Input
+                            required
+                            name={`record:${id}:amount`}
+                            labelText={uiText("Anzahl")}
+                            type="number"
+                            rules={[MyForm.Input.rules.num]}
+                          />
+                        </div>
 
-                    <div className="min-w-0 basis-1/2 flex-1">
-                      <MyForm.Select
-                        name={`record:${id}:unit`}
-                        labelText={uiText("Einheit")}
-                        getOptions={() => {
-                          const _product = currentProduct();
-                          if (!_product) return [];
-                          return [
-                            _product.baseUnit,
-                            ...Object.keys(_product.otherUnits),
-                          ].map((e) => ({ id: e }));
-                        }}
-                        getOptionsDeps={[currentProduct()?.id]}
-                        buildOption={({ id }) => ({ text: id, value: id })}
-                        suffix={
-                          <MyButton
-                            kind="ghost"
-                            size="sm"
-                            className="ss-input-suffix-btn"
-                            title={uiText("Eintrag entfernen")}
-                            aria-label={uiText("Eintrag entfernen")}
-                            onClick={() => {
-                              setRecordIds((ids) =>
-                                ids.filter((_id) => _id !== id),
-                              );
+                        <div className="min-w-0 basis-1/2 flex-1">
+                          <MyForm.Select
+                            name={`record:${id}:unit`}
+                            labelText={uiText("Einheit")}
+                            getOptions={() => {
+                              const _product = currentProduct();
+                              if (!_product) return [];
+                              return [
+                                _product.baseUnit,
+                                ...Object.keys(_product.otherUnits),
+                              ].map((e) => ({ id: e }));
                             }}
-                          >
-                            <Icons.Delete />
-                          </MyButton>
-                        }
-                      />
+                            getOptionsDeps={[currentProduct()?.id]}
+                            buildOption={({ id }) => ({ text: id, value: id })}
+                            suffix={
+                              <MyButton
+                                kind="ghost"
+                                size="sm"
+                                className="ss-input-suffix-btn"
+                                title={uiText("Eintrag entfernen")}
+                                aria-label={uiText("Eintrag entfernen")}
+                                onClick={() => {
+                                  setRecordIds((ids) =>
+                                    ids.filter((_id) => _id !== id),
+                                  );
+                                }}
+                              >
+                                <Icons.Delete />
+                              </MyButton>
+                            }
+                          />
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                </div>
 
-                <NotifyLoaded
-                  onLoad={() => {
-                    const initial = initialRecordValues[id];
-                    if (!initial) return;
+                    <NotifyLoaded
+                      onLoad={() => {
+                        const initial = initialRecordValues[id];
+                        if (!initial) return;
 
-                    const values: Record<string, any> = {
-                      [`record:${id}:amount`]: initial.amount,
-                    };
+                        const values: Record<string, any> = {
+                          [`record:${id}:amount`]: initial.amount,
+                        };
 
-                    if (initial.product)
-                      values[`record:${id}:product`] = [initial.product];
-                    if (initial.unit)
-                      values[`record:${id}:unit`] = initial.unit;
+                        if (initial.product)
+                          values[`record:${id}:product`] = [initial.product];
+                        if (initial.unit)
+                          values[`record:${id}:unit`] = initial.unit;
 
-                    context.setValues(values);
+                        context.setValues(values);
 
-                    // if (initial.unit) setTimeout(() => {
-                    //   context.setValues({
-                    //     [`record:${id}:unit`]: initial.unit,
-                    //   });
-                    // }, 10);
-                  }}
-                />
+                        // if (initial.unit) setTimeout(() => {
+                        //   context.setValues({
+                        //     [`record:${id}:unit`]: initial.unit,
+                        //   });
+                        // }, 10);
+                      }}
+                    />
 
-                <div style={{ height: "1rem" }} />
-              </Fragment>
-            );
-          })}
+                    <div style={{ height: "1rem" }} />
+                  </Fragment>
+                );
+              })}
 
-          <MyButton
-            kind="secondary"
-            renderIcon={Icons.Plus}
-            onClick={() => {
-              const id = generateId();
-              setRecordIds((ids) => [...ids, id]);
-              setAutoFocusFieldName(`record:${id}:product`);
-            }}
-          >
-            {uiText("Eintrag")}
-          </MyButton>
+              <MyButton
+                kind="secondary"
+                renderIcon={Icons.Plus}
+                onClick={() => {
+                  const id = generateId();
+                  setRecordIds((ids) => [...ids, id]);
+                  setAutoFocusFieldName(`record:${id}:product`);
+                }}
+              >
+                {uiText("Eintrag")}
+              </MyButton>
+            </>
+          )}
 
           <MyDivider />
 
@@ -960,16 +983,17 @@ export function showModifyRegieReportModal(modals: MyModalsInterface, report: Re
               });
 
               if (report.projectId) {
-                const [project] = await client.query(
+                const [project] = await queryRelated(
                   "projects.get",
                   { id: report.projectId },
                   { strategy: "cache-first" },
                 );
                 if (project) context.setValues({ project: [project] });
+                else setShowProject(false);
               }
 
               const recordIdList: string[] = [];
-              for (const record of report.products) {
+              for (const record of canViewProducts ? report.products : []) {
                 const id = generateId();
                 recordIdList.push(id);
 
@@ -1033,6 +1057,7 @@ export function showModifyRegieReportModal(modals: MyModalsInterface, report: Re
               }
 
               setRecordIds(recordIdList);
+              setProductsLoaded(canViewProducts);
               setSpecialRecordIds(specialRecordIdList);
               setWorkHourIds(workHourIdList);
             }}
@@ -1144,7 +1169,7 @@ export function showModifyRegieReportModal(modals: MyModalsInterface, report: Re
         data: {
           day: formatCalendarDateWithOffset(weekStart),
           summary: values.summary,
-          products: records,
+          ...(productRowsEditable ? { products: records } : {}),
           specialRecords,
           workHours,
         },

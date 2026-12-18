@@ -101,6 +101,7 @@ async function openModelDialog(title) {
 function createWorkflowApi() {
   let locale = "en";
   let roles = [":admin"];
+  let objectStorageEnabled = true;
   let gaebView = {
     showFields: true,
     outlineOpen: true,
@@ -186,7 +187,7 @@ function createWorkflowApi() {
             id: "fixture-tenant",
             name: "Fixture Tenant",
             companyName: "Fixture Company",
-            objectStorageEnabled: true,
+            objectStorageEnabled,
           },
           roles,
           hasPassword: true,
@@ -449,6 +450,9 @@ function createWorkflowApi() {
     },
     setRoles(nextRoles) {
       roles = nextRoles;
+    },
+    setObjectStorageEnabled(enabled) {
+      objectStorageEnabled = enabled;
     },
     fail(path, message) {
       failures.set(path, message);
@@ -1455,6 +1459,309 @@ for (const [layout, viewport] of [
     assert.equal(edited.pricePerBaseUnit, 17.5);
   });
 }
+
+const bookedTool = {
+  id: "tool-228",
+  customId: 228,
+  brand: "Hilti",
+  category: "Bohrhammer",
+  label: "TE 500",
+  status: null,
+  available: false,
+};
+
+test("section navigation exposes personal views without granting management access", async () => {
+  api.setRoles([]);
+  populatePlanning();
+  const project = {
+    id: "project-fixture",
+    title: "Fixture project",
+    customerId: "customer-fixture",
+  };
+  api.respond("personalization.visits.append", { success: true });
+  api.respond("tools.list", [bookedTool]);
+  api.respond("users.get", ({ id }) => id === "fixture-user"
+    ? { id, firstName: "Max", lastName: "Muster" }
+    : { id, firstName: "Anna", lastName: "Beispiel" });
+  api.respond("tools.get", bookedTool);
+  api.respond("tools.trackings.list", ({ toolId }) => toolId ? [{
+    id: "own-booking", toolId, projectId: "unassigned", responsibleUserId: "fixture-user",
+    startedByUserId: "employee-fixture", startedAt: new Date("2026-10-26T08:00:00Z"),
+  }] : []);
+  api.respond("projects.get", project);
+  api.respond("projects.files.list", []);
+  api.respond("projects.files.folders.list", []);
+  api.hold("tools.list");
+  await openApplication("/tools?navigation", "de");
+  const nav = page.getByRole("navigation", { name: "Hauptnavigation" });
+  const main = page.getByRole("main");
+  await main.getByText("Einträge werden geladen …").waitFor();
+  assert.equal(await main.getByRole("tablist").count(), 0);
+  api.release("tools.list");
+  await main.getByText("TE 500").waitFor();
+  await nav.getByRole("button", { name: "Projektarbeit" }).click();
+  await nav.getByRole("link", { name: "Projekte", exact: true }).waitFor();
+  assert.equal(await nav.locator('[aria-current="page"]').getAttribute("href"), "/tools");
+  for (const path of ["/offers", "/products", "/users", "/admin", "/inventories"]) {
+    assert.equal(await nav.locator(`a[href="${path}"]`).count(), 0);
+  }
+  await checkPageLayout("navigation-personal-tools");
+  await main.getByText("TE 500").click();
+  await main.getByRole("heading", { name: /228/ }).waitFor();
+  await main.getByText("Buchungshistorie (1)").waitFor();
+  await main.getByRole("link", { name: /Muster, Max|Max Muster/ }).waitFor();
+  assert.equal(await main.getByText(/Inventurdaten|Letzte Inventur/).count(), 0);
+  assert.equal(api.requests.some(({ path }) => path === "tools.inventories.list"), false);
+  await checkPageLayout("tool-no-inventory-role");
+  assertNoRequests("projects.get");
+  await nav.getByRole("link", { name: "Werkzeuge", exact: true }).click();
+  await main.getByText("Filter", { exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("combobox", { name: "Marke" }).fill("Hil");
+  await page.getByRole("option", { name: "Hilti" }).click();
+  await dialog.getByRole("button", { name: "Filter anwenden" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await main.getByText("TE 500").waitFor();
+  await nav.getByRole("link", { name: "Projekte", exact: true }).press("Enter");
+  await main.getByText("Fixture project").click();
+  await main.getByRole("heading", { name: "Fixture project" }).waitFor();
+  assert.deepEqual(await main.getByRole("tab").allTextContents(), ["Übersicht", "Anhänge"]);
+  await main.getByRole("tab", { name: "Anhänge" }).click();
+  await main.getByRole("tab", { name: "Anhänge", selected: true }).waitFor();
+  await main.getByRole("tab", { name: "Übersicht" }).click();
+  await main.getByRole("tab", { name: "Übersicht", selected: true }).waitFor();
+  await nav.getByRole("link", { name: "Projekte", exact: true }).click();
+  await main.getByRole("heading", { name: "Projekte", exact: true }).waitFor();
+  await main.getByText("Fixture project").waitFor();
+  assert.equal(await main.getByRole("tablist").count(), 0);
+  assert.equal(await main.getByText("Projekt erstellen").count(), 0);
+  await nav.getByRole("link", { name: "Einsatzplanung" }).click();
+  await main.getByText("Du siehst deine eigenen Einsätze.").waitFor();
+  await nav.getByRole("link", { name: "Abwesenheiten" }).click();
+  await main.getByRole("button", { name: "Abwesenheit beantragen" }).waitFor();
+  api.setObjectStorageEnabled(false);
+  await openApplication("/projects/project-fixture?navigation", "de");
+  await main.getByRole("heading", { name: "Fixture project" }).waitFor();
+  assert.equal(await main.getByRole("tablist").count(), 0);
+  assert.equal(await nav.locator('a[href="/documents"]').count(), 0);
+  assertNoRequests("customers.get", "projects.contacts.list", "errorReports.report");
+});
+
+function assertNoRequests(...paths) {
+  assert.deepEqual(api.requests.map(({ path }) => path).filter(path => paths.includes(path)), []);
+}
+
+test("optional inventory shows real failures and records for authorized users", async () => {
+  api.respond("tools.get", bookedTool);
+  api.respond("tools.trackings.list", []);
+  api.setRoles(["view:toolInventories"]);
+  api.fail("tools.inventories.list", "Synthetic inventory outage");
+  await openApplication("/tools/tool-228", "de");
+  await page.getByText("Inventurdaten konnten nicht geladen werden").waitFor();
+  api.recover("tools.inventories.list");
+  api.respond("tools.inventories.list", [{
+    id: "inventory-1", createdAt: new Date("2026-10-26T08:00:00Z"), comment: "Inventur Lager West",
+  }]);
+  api.setRoles(["manage:toolInventories"]);
+  await openApplication("/tools/tool-228", "de");
+  await page.getByText(/Inventur Lager West/).waitFor();
+  assert.equal(await page.getByText(/Inventurdaten konnten/).count(), 0);
+});
+
+test("optional relationships stay untouched when editing with partial permissions", async () => {
+  const dialog = page.getByRole("dialog");
+  api.setRoles(["manage:customers"]);
+  await openApplication("/customers/customer-fixture", "de");
+  await page.getByRole("heading", { name: "Fixture Customer" }).waitFor();
+  await page.keyboard.press("Control+e");
+  await dialog.waitFor();
+  assert.equal(await dialog.getByText("Ansprechpartner").count(), 0);
+  await dialog.getByRole("button", { name: "Speichern", exact: true }).click();
+  await dialog.waitFor({ state: "hidden" });
+  assert.ok(api.requests.some(({ path }) => path === "customers.update"));
+  assertNoRequests("customers.contacts.list", "customers.contacts.set", "contacts.list");
+
+  const project = { id: "project-fixture", title: "Fixture project", customerId: "customer-fixture" };
+  api.respond("projects.get", project);
+  api.respond("projects.update", project);
+  api.respond("personalization.visits.append", { success: true });
+  api.respond("tools.trackings.list", []);
+  api.setRoles(["manage:projects"]);
+  await openApplication("/projects/project-fixture?navigation", "de");
+  await page.getByRole("heading", { name: "Fixture project" }).waitFor();
+  await page.keyboard.press("Control+e");
+  await dialog.waitFor();
+  assert.equal(await dialog.getByText(/Ansprechpartner|^Kunde$/).count(), 0);
+  await dialog.getByRole("button", { name: "Speichern", exact: true }).click();
+  await dialog.waitFor({ state: "hidden" });
+  const update = api.requests.find(({ path }) => path === "projects.update");
+  assert.ok(update);
+  assert.equal("customerId" in update.input.data, false);
+  assertNoRequests("projects.contacts.list", "projects.contacts.set", "customers.list", "errorReports.report");
+});
+
+test("optional lookups respect separate contact, customer, price and vendor rights", async () => {
+  api.setRoles(["view:contacts"]);
+  api.respond("contacts.get", existingContact);
+  api.respond("contacts.projects.list", [{ id: "project-fixture", title: "Fixture project", customerId: "customer-fixture" }]);
+  await openApplication("/contacts/" + existingContact.id, "de");
+  await page.getByText("Projekte (1)").click();
+  await page.getByText("Fixture project").waitFor();
+  assertNoRequests("contacts.customers.list", "customers.get");
+
+  api.respond("products.get", { id: "product-1", customId: 321, name: "Fliesenkleber", baseUnit: "kg", categories: [], otherUnits: {} });
+  api.setRoles(["view:products"]);
+  await openApplication("/products/product-1", "de");
+  await page.getByRole("heading", { name: /Fliesenkleber/ }).waitFor();
+  assertNoRequests("products.priceRecords.list");
+  api.setRoles(["view:products", "view:productPriceRecords"]);
+  api.respond("products.priceRecords.list", [{
+    id: "price-1", productId: "product-1", price: 4, vendorId: "vendor-1", timestamp: new Date("2026-10-26T08:00:00Z"),
+  }]);
+  await openApplication("/products/product-1", "de");
+  await page.getByText("Preisentwicklung").click();
+  await page.getByText("26.10.2026").waitFor();
+  assert.equal(await page.getByText("Händler").count(), 0);
+  assertNoRequests("products.vendors.get", "errorReports.report");
+});
+
+test("optional product fields preserve the positions on existing notes and reports", async () => {
+  const product = { id: "line-1", productId: "product-1", quantity: 3, unit: "kg" };
+  const date = new Date("2025-01-06T09:00:00Z");
+  const dialog = page.getByRole("dialog");
+  api.respond("projects.list", [{ id: "own", title: "Assigned site" }]);
+  api.respond("deliveryNotes.get", {
+    id: "note-1", autoId: 7, projectId: "own", createdAt: date, effectiveTimestamp: date,
+    records: [product], specialRecords: [],
+  });
+  api.respond("deliveryNotes.costs.get", { records: [], totalCost: 0 });
+  api.respond("deliveryNotes.update", { id: "note-1" });
+  api.setRoles(["manage:deliveryNotes"]);
+  await openApplication("/products/deliveryNotes/note-1", "de");
+  await page.getByRole("link", { name: "Assigned site" }).waitFor();
+  await page.keyboard.press("Control+e");
+  await dialog.getByText("Assigned site").first().waitFor();
+  assert.equal(await dialog.getByText("Produkte", { exact: true }).count(), 0);
+  await dialog.getByRole("textbox", { name: "Kommentar" }).fill("Angeliefert");
+  await dialog.getByRole("button", { name: "Speichern", exact: true }).click();
+  await dialog.waitFor({ state: "hidden" });
+  const note = api.requests.find(({ path }) => path === "deliveryNotes.update");
+  assert.equal(note.input.data.comment, "Angeliefert");
+  assert.equal("records" in note.input.data, false);
+
+  api.respond("regieReports.get", {
+    id: "report-1", autoId: 9, projectId: "unassigned", day: date, createdAt: date,
+    products: [product], specialRecords: [], workHours: [],
+  });
+  api.respond("regieReports.update", { id: "report-1" });
+  api.setRoles(["manage:regieReports"]);
+  await openApplication("/regieReports/report-1", "de");
+  await page.getByRole("heading", { name: /Regiebericht #9/ }).waitFor();
+  await page.keyboard.press("Control+e");
+  await dialog.getByRole("textbox", { name: "Zusammenfassung" }).fill("Abgeschlossen");
+  await dialog.getByRole("combobox", { name: "Projekt" }).waitFor({ state: "hidden" });
+  assert.equal(await dialog.getByText("Produkte", { exact: true }).count(), 0);
+  await dialog.getByRole("button", { name: "Speichern", exact: true }).click();
+  await dialog.waitFor({ state: "hidden" });
+  const report = api.requests.find(({ path }) => path === "regieReports.update");
+  assert.equal(report.input.data.summary, "Abgeschlossen");
+  assert.equal("products" in report.input.data, false);
+  assertNoRequests("products.get", "products.list", "projects.get", "errorReports.report");
+});
+
+test("optional project links preserve daily reports and deployments outside the personal project list", async () => {
+  const dialog = page.getByRole("dialog");
+  const date = new Date("2025-01-06T09:00:00Z");
+  api.respond("projects.dailyReports.get", {
+    projectId: "unassigned", day: date, createdAt: date, summary: "Dämmung", workHours: [],
+  });
+  api.respond("projects.dailyReports.update", true);
+  api.setRoles(["manage:dailyProjectReports"]);
+  await openApplication("/projects/unassigned/dailyReports/2025-01-06", "de");
+  await page.getByRole("heading", { name: "Bautagesbericht" }).waitFor();
+  await page.keyboard.press("Control+e");
+  await dialog.getByRole("textbox", { name: "Beschreibung der Arbeiten" }).fill("Dach gedämmt");
+  await dialog.getByRole("combobox", { name: "Projekt" }).waitFor({ state: "hidden" });
+  await dialog.getByRole("button", { name: "Speichern", exact: true }).click();
+  await dialog.waitFor({ state: "hidden" });
+  const daily = api.requests.find(({ path }) => path === "projects.dailyReports.update");
+  assert.equal(daily.input.projectId, "unassigned");
+  assert.equal(daily.input.data.summary, "Dach gedämmt");
+
+  populatePlanning();
+  api.setRoles(["manage:projectDeployments"]);
+  api.respond("projects.list", []);
+  api.respond("projects.deployments.update", true);
+  await openApplication("/deployments?day=2026-10-27", "de");
+  await page.getByRole("button", { name: /Fixture deployment/ }).first().click();
+  await dialog.getByRole("textbox", { name: "Kommentar" }).fill("Materialfahrt");
+  assert.equal(await dialog.getByRole("combobox", { name: "Projekt" }).count(), 0);
+  await dialog.getByRole("button", { name: "Speichern", exact: true }).click();
+  await dialog.waitFor({ state: "hidden" });
+  const deployment = api.requests.find(({ path }) => path === "projects.deployments.update");
+  assert.equal(deployment.input.data.note, "Materialfahrt");
+  assert.equal("projectId" in deployment.input.data, false);
+  assertNoRequests("projects.get", "errorReports.report");
+});
+
+test("optional search sources skip protected data but keep personal results", async () => {
+  api.setRoles([]);
+  api.respond("tools.list", [bookedTool]);
+  await openApplication("/fixtures/forms");
+  await page.getByRole("button", { name: "Global search", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("searchbox", { name: "Command or search" }).fill("228");
+  await dialog.getByRole("option", { name: /Hilti/ }).waitFor();
+  assert.ok(api.requests.some(({ path }) => path === "projects.list"));
+  assertNoRequests("products.list", "products.vendors.list", "customers.list", "contacts.list", "deliveryNotes.get", "errorReports.report");
+});
+
+test("section navigation uses the first permitted product view and keeps real alternatives", async () => {
+  api.respond("personalization.visits.append", { success: true });
+  api.respond("deliveryNotes.list", []);
+  api.respond("tools.trackings.list", []);
+  api.setRoles(["view:deliveryNotes"]);
+  api.fail("tools.list", "Tools unavailable");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openApplication("/tools?navigation", "en", "dark");
+  await page.getByText("Entries could not be loaded.").waitFor();
+  api.recover("tools.list");
+  await page.getByRole("button", { name: "Open menu" }).click();
+  const notes = page.getByRole("link", { name: "Delivery notes", exact: true });
+  await notes.waitFor();
+  assert.equal(await notes.getAttribute("href"), "/products/deliveryNotes");
+  await notes.click();
+  await page.getByRole("heading", { name: "Delivery notes", level: 1 }).waitFor();
+  await page.getByText("No entries available.").waitFor();
+  assert.equal(await page.getByRole("tablist").count(), 0);
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  await checkPageLayout("navigation-mobile-delivery-notes");
+
+  await page.setViewportSize({ width: 1400, height: 1000 });
+  api.setRoles(["manage:productVendors", "view:deliveryNotes", "view:toolTrackings"]);
+  await openApplication("/tools?navigation");
+  const tabs = page.getByRole("tab");
+  await page.getByRole("tab", { name: "Tools", selected: true }).waitFor();
+  assert.deepEqual(await tabs.allTextContents(), ["Tools", "Booking history", "Transfer requests"]);
+  await tabs.first().press("ArrowRight");
+  await page.getByRole("heading", { name: "Booking history", level: 1 }).waitFor();
+  const productLink = page.getByRole("link", { name: "Delivery notes & Vendors" });
+  await productLink.click();
+  await page.getByRole("tab", { name: "Delivery notes", selected: true }).waitFor();
+  assert.deepEqual(await tabs.allTextContents(), ["Delivery notes", "Vendors"]);
+  await page.getByRole("tab", { name: "Vendors" }).click();
+  await page.getByText("Fixture Vendor").waitFor();
+  assert.equal(await productLink.getAttribute("aria-current"), "page");
+  assert.equal(api.requests.some(({ path }) => path === "products.list"), false);
+  await checkPageLayout("navigation-partial-products");
+
+  api.setRoles([":admin"]);
+  await openApplication("/projects?navigation");
+  await page.getByRole("tab", { name: "Projects", selected: true }).waitFor();
+  assert.equal(await tabs.count(), 2);
+  await page.getByRole("link", { name: "Offers", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Create project", exact: true }).waitFor();
+});
 
 test("actual restricted roles cannot use administration or the LLM composer", async () => {
   api.setRoles([]);

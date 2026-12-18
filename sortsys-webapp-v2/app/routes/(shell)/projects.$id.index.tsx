@@ -1,6 +1,5 @@
 import { uiText } from "~/lib/i18n";
 import { useOutletContext } from "react-router";
-import { from } from "rxjs";
 import { AttrList } from "~/components/AttrList";
 import { MyButton } from "~/components/MyButton";
 import { MyCallout } from "~/components/MyCallout";
@@ -10,7 +9,7 @@ import { MyLink } from "~/components/MyLink";
 import { Remarks } from "~/components/Remarks";
 import { TrackingTable } from "~/components/TrackingTable";
 import { EntityActivityTimeline } from "~/components/EntityActivityTimeline";
-import { useClientStream } from "~/hooks/useClientStream";
+import { useClientStream, useOptionalClientStream } from "~/hooks/useClientStream";
 import { useSessionInfo } from "~/hooks/useSessionInfo";
 import { useTitle } from "~/hooks/useTitle";
 import { contactName, customerName, formatAddress, formatDate, userFullName } from "~/lib/format";
@@ -63,28 +62,26 @@ export default function ProjectDetailPage() {
 
   const sessionInfo = useSessionInfo();
   const canViewUsers = sessionInfo.canDo('view:users');
+  const canViewCustomers = sessionInfo.canDo('view:customers');
   const canViewContacts = sessionInfo.canDo('view:contacts');
   const [isContactSheetPrinting, setIsContactSheetPrinting] = useState(false);
   const [contactSheetPrintErr, setContactSheetPrintErr] = useState<string | null>(null);
 
-  const [customer, customerError] = useClientStream(() => {
-    if (!project.customerId) {
-      return from([[null, null] as [null, null]]);
-    }
-
-    return client.streamQuery('customers.get', { id: project.customerId });
-  }, [project.customerId]);
-  const [responsibleProjectLeader, responsibleProjectLeaderError] = useClientStream(
-    () => {
-      if (!project.responsibleProjectLeaderUserId || !canViewUsers) {
-        return from([[null, null] as [null, null]]);
-      }
-
-      return client.streamQuery('users.get', { id: project.responsibleProjectLeaderUserId });
-    },
-    [project.responsibleProjectLeaderUserId, canViewUsers],
+  const [customer, customerError] = useOptionalClientStream(
+    canViewCustomers && !!project.customerId,
+    () => client.streamQuery('customers.get', { id: project.customerId! }),
+    [project.customerId],
   );
-  const [contacts, contactsError] = useClientStream(() => client.streamQuery('projects.contacts.list', { projectId: project.id! }), [project.id]);
+  const [responsibleProjectLeader, responsibleProjectLeaderError] = useOptionalClientStream(
+    canViewUsers && !!project.responsibleProjectLeaderUserId,
+    () => client.streamQuery('users.get', { id: project.responsibleProjectLeaderUserId! }),
+    [project.responsibleProjectLeaderUserId],
+  );
+  const [contacts, contactsError] = useOptionalClientStream(
+    canViewContacts,
+    () => client.streamQuery('projects.contacts.list', { projectId: project.id }),
+    [project.id],
+  );
   const [trackings, trackingsError] = useClientStream(() => client.streamQuery('tools.trackings.list', { projectId: project.id!, finished: false }), [project.id]);
 
   useTitle(() => project ? uiText(`Übersicht – ${project.title}`, `Overview – ${project.title}`) : null, [JSON.stringify(project)]);
@@ -94,7 +91,7 @@ export default function ProjectDetailPage() {
     return trackings.slice().sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime());
   }, [trackings]);
 
-  const hasProjectMeta = !!project.address || !!customer || !!project.responsibleProjectLeaderUserId || !!project.orderReceivedAt;
+  const hasProjectMeta = !!project.address || !!customer || (canViewUsers && !!project.responsibleProjectLeaderUserId) || !!project.orderReceivedAt;
 
   async function downloadProjectContactSheet() {
     setContactSheetPrintErr(null);
@@ -107,7 +104,7 @@ export default function ProjectDetailPage() {
       const [projectRemarks, projectRemarksErr] = await client.query('remarks.list', { resourceType: 'project', resourceId: project.id }, { strategy: 'network-first' });
       if (projectRemarksErr) throw projectRemarksErr;
 
-      const [currentCustomer] = project.customerId
+      const [currentCustomer] = canViewCustomers && project.customerId
         ? await client.query('customers.get', { id: project.customerId }, { strategy: 'cache-first' })
         : [null, null] as const;
 
@@ -116,7 +113,7 @@ export default function ProjectDetailPage() {
         ['Anschrift', formatAddress(project.address) || '-'],
       ];
       if (project.orderReceivedAt) projectRows.push(['Auftrag erhalten am', formatDate(project.orderReceivedAt, 'long')]);
-      if (project.customerId || currentCustomer) {
+      if (canViewCustomers && project.customerId) {
         projectRows.push([uiText('Kunde'), currentCustomer ? customerName(currentCustomer) : 'Unbekannt']);
         projectRows.push(['Kundenanschrift', currentCustomer?.address ? formatAddress(currentCustomer.address) : '-']);
         const customerPhone = currentCustomer ? contactPhoneLines(currentCustomer) : null;
@@ -124,13 +121,9 @@ export default function ProjectDetailPage() {
         if (customerPhone) projectRows.push(['Kunden-Telefon', customerPhone]);
         if (customerEmail) projectRows.push(['Kunden-E-Mail', customerEmail]);
       }
-      if (project.responsibleProjectLeaderUserId) {
-        if (canViewUsers) {
-          const [user] = await client.query('users.get', { id: project.responsibleProjectLeaderUserId }, { strategy: 'cache-first' });
-          projectRows.push([uiText('Verantwortlicher Projektleiter'), user ? userFullName(user) : 'Unbekannt']);
-        } else {
-          projectRows.push([uiText('Verantwortlicher Projektleiter'), uiText('Keine Berechtigung')]);
-        }
+      if (canViewUsers && project.responsibleProjectLeaderUserId) {
+        const [user] = await client.query('users.get', { id: project.responsibleProjectLeaderUserId }, { strategy: 'cache-first' });
+        projectRows.push([uiText('Verantwortlicher Projektleiter'), user ? userFullName(user) : 'Unbekannt']);
       }
 
       const sortedContacts = [...(freshContacts ?? [])].sort((left, right) => {
@@ -229,12 +222,12 @@ export default function ProjectDetailPage() {
         {!!project.address && <AttrList.Attr name={uiText("Anschrift", "Address")} value={<MyLink target="_blank" to={addressUrl(project.address)}>{formatAddress(project.address)}</MyLink>} />}
         {!!customer && <AttrList.Attr name={uiText("Kunde")} value={<MyLink to={`/customers/${customer.id}`}>{customerName(customer)}</MyLink>} />}
         {!!project.orderReceivedAt && <AttrList.Attr name={uiText("Auftrag erhalten am", "Order received on")} value={formatDate(project.orderReceivedAt, 'long')} />}
-        {!!project.responsibleProjectLeaderUserId && <AttrList.Attr
+        {canViewUsers && !!project.responsibleProjectLeaderUserId && <AttrList.Attr
           name={uiText("Verantwortlicher Projektleiter")}
           value={
             !!responsibleProjectLeader
               ? <MyLink to={`/users/${responsibleProjectLeader.id}`}>{userFullName(responsibleProjectLeader)}</MyLink>
-              : (canViewUsers ? 'Unbekannt' : uiText('Keine Berechtigung'))
+              : uiText('Unbekannt', 'Unknown')
           }
         />}
       </AttrList>

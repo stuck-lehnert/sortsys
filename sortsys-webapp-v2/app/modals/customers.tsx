@@ -1,6 +1,7 @@
 import { uiText } from "~/lib/i18n";
 import { MyDivider } from '~/components/MyDivider';
 import { MyForm } from '~/components/MyForm';
+import { useSessionInfo } from "~/hooks/useSessionInfo";
 import { useCreateEntityAction } from '~/hooks/useCreateEntityAction';
 import type { MyModalsInterface } from '~/hooks/useMyModals';
 import { ContactChannelsFormFields, FormAddress, processContactChannels, processFormAddress } from './_utils';
@@ -14,11 +15,31 @@ type CreateCustomerModalOptions = {
   onCreated?: (customer: Customer) => void | Promise<void>;
 };
 
+function CustomerContactsField({ modals }: { modals: MyModalsInterface }) {
+  const session = useSessionInfo();
+  const createEntityAction = useCreateEntityAction(modals);
+  if (!session.canDo('view:contacts')) return null;
+  return (
+    <>
+      <MyDivider />
+      <MyForm.MultiSelect
+        labelText={uiText("Ansprechpartner")}
+        name="contacts"
+        getOptions={async ({ query }) => {
+          const [data, err] = await client.query('contacts.list', { search: query });
+          if (err) throw err;
+          return data ?? [];
+        }}
+        renderItem={({ item }) => contactName(item)}
+        createAction={createEntityAction.contact}
+      />
+    </>
+  );
+}
+
 export function showCreateCustomerModal(modals: MyModalsInterface, options: CreateCustomerModalOptions = {}) {
   modals.showForm({
     content: ({ context }) => {
-      const createEntityAction = useCreateEntityAction(modals);
-
       return <>
       <MyForm.Input name="salutation" labelText={uiText("Anrede")} />
       <MyForm.Input required name="name" labelText={uiText("Name")} />
@@ -33,19 +54,7 @@ export function showCreateCustomerModal(modals: MyModalsInterface, options: Crea
 
       <ContactChannelsFormFields />
 
-      <MyDivider />
-
-      <MyForm.MultiSelect
-        labelText={uiText("Ansprechpartner")}
-        name="contacts"
-        getOptions={async ({ query }) => {
-          const [data, err] = await client.query('contacts.list', { search: query });
-          if (err) throw err;
-          return data ?? [];
-        }}
-        renderItem={({ item }) => contactName(item)}
-        createAction={createEntityAction.contact}
-      />
+      <CustomerContactsField modals={modals} />
     </>;
     },
     onSubmit: async ({ context, hide, navigate }) => {
@@ -65,7 +74,7 @@ export function showCreateCustomerModal(modals: MyModalsInterface, options: Crea
       if (err) throw err;
       if (!data) return;
 
-      if (values.contacts.length) await client.mutate('customers.contacts.set', {
+      if (values.contacts?.length) await client.mutate('customers.contacts.set', {
         customerId: data.id,
         contactIds: (values.contacts as any[]).map(contact => contact.id),
       });
@@ -89,9 +98,10 @@ export function showCreateCustomerModal(modals: MyModalsInterface, options: Crea
 }
 
 export function showModifyCustomerModal(modals: MyModalsInterface, customer: Customer) {
+  let initialContactIds: Set<string> | undefined;
   modals.showForm({
     content: ({ context }) => {
-      const createEntityAction = useCreateEntityAction(modals);
+      const canViewContacts = useSessionInfo().canDo('view:contacts');
 
       return <>
       <MyForm.Input name="salutation" labelText={uiText("Anrede")} />
@@ -108,25 +118,16 @@ export function showModifyCustomerModal(modals: MyModalsInterface, customer: Cus
 
       <ContactChannelsFormFields phoneNumbers={customer.phoneNumbers} emailAddresses={customer.emailAddresses} />
 
-      <MyDivider />
-
-      <MyForm.MultiSelect
-        labelText={uiText("Ansprechpartner")}
-        name="contacts"
-        getOptions={async ({ query }) => {
-          const [data, err] = await client.query('contacts.list', { search: query });
-          if (err) throw err;
-          return data ?? [];
-        }}
-        renderItem={({ item }) => contactName(item)}
-        createAction={createEntityAction.contact}
-      />
+      <CustomerContactsField modals={modals} />
 
       <NotifyLoaded onLoad={() => {
         context.setValues(customer);
 
+        if (!canViewContacts) return;
         client.query('customers.contacts.list', { customerId: customer.id }).then(([data]) => {
-          if (data) context.setValues({ contacts: data });
+          if (!data) return;
+          initialContactIds = new Set(data.map(contact => contact.id));
+          context.setValues({ contacts: data });
         });
       }} />
     </>;
@@ -137,26 +138,31 @@ export function showModifyCustomerModal(modals: MyModalsInterface, customer: Cus
       const { emailAddresses, phoneNumbers } = processContactChannels(values);
       const leitwegId = values.leitwegId ?? null;
 
-      const [[data, err]] = await Promise.all([
-        client.mutate('customers.update', {
-          id: customer.id,
-          data: {
-            name: values.name,
-            salutation: values.salutation,
-            ...(leitwegId !== (customer.leitwegId ?? null) ? { leitwegId } : {}),
-            address: values.address,
-            emailAddresses,
-            phoneNumbers,
-          },
-        }),
-        client.mutate('customers.contacts.set', {
-          customerId: customer.id,
-          contactIds: (values.contacts as any[]).map(contact => contact.id),
-        })
-      ]);
-
+      const [data, err] = await client.mutate('customers.update', {
+        id: customer.id,
+        data: {
+          name: values.name,
+          salutation: values.salutation,
+          ...(leitwegId !== (customer.leitwegId ?? null) ? { leitwegId } : {}),
+          address: values.address,
+          emailAddresses,
+          phoneNumbers,
+        },
+      });
       if (err) throw err;
       if (!data) return;
+
+      // Only replace links that were loaded and explicitly changed.
+      const contactIds: string[] | undefined = values.contacts?.map((contact: { id: string }) => contact.id);
+      if (contactIds && initialContactIds && (
+        initialContactIds.size !== contactIds.length || contactIds.some(id => !initialContactIds?.has(id))
+      )) {
+        const [, contactsError] = await client.mutate('customers.contacts.set', {
+          customerId: customer.id,
+          contactIds,
+        });
+        if (contactsError) throw contactsError;
+      }
 
       hide();
     },

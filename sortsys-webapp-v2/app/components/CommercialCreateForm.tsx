@@ -61,7 +61,7 @@ export function CommercialCreateForm({
     }
   };
   const create = async () => {
-    if (busy) return;
+    if (busy || (kind === "offer" && !customer)) return;
     setBusy(true);
     setError("");
     let id = createdId;
@@ -214,24 +214,30 @@ export function CommercialCreateForm({
         onValueChange={setTitle}
         disabled={busy || !!createdId}
       />
-      <MyForm.MultiSelect<Customer>
-        name="customer"
-        labelText={uiText("Kunde", "Customer")}
-        minSelectedItems={kind === "offer" ? 1 : 0}
-        maxSelectedItems={1}
-        disabled={busy || !!createdId}
-        getOptions={async ({ query }) => {
-          const [data, error] = await client.query("customers.list", {
-            search: query,
-          });
-          if (error) throw error;
-          return data ?? [];
-        }}
-        renderItem={({ item }) => customerName(item)}
-        renderTile={(item) => <SmallCustomerTile data={item} noLink />}
-        createAction={createAction.customer}
-        onValueChange={(items) => setCustomer(items[0])}
-      />
+      {session.canDo("view:customers") ? (
+        <MyForm.MultiSelect<Customer>
+          name="customer"
+          labelText={uiText("Kunde", "Customer")}
+          minSelectedItems={kind === "offer" ? 1 : 0}
+          maxSelectedItems={1}
+          disabled={busy || !!createdId}
+          getOptions={async ({ query }) => {
+            const [data, error] = await client.query("customers.list", {
+              search: query,
+            });
+            if (error) throw error;
+            return data ?? [];
+          }}
+          renderItem={({ item }) => customerName(item)}
+          renderTile={(item) => <SmallCustomerTile data={item} noLink />}
+          createAction={createAction.customer}
+          onValueChange={(items) => setCustomer(items[0])}
+        />
+      ) : kind === "offer" && (
+        <p className="light">
+          {uiText("Für die Kundenauswahl im Angebot ist Lesezugriff auf Kunden erforderlich.", "Selecting a customer for an offer requires customer read access.")}
+        </p>
+      )}
       <div className="flex justify-end">
         <Button
           type="submit"

@@ -1,18 +1,19 @@
+import { useRelatedQuery } from "~/hooks/useRelatedQuery";
 import { uiText } from "~/lib/i18n";
-import { Tab, TabList, Tabs } from "@sortsys/react-components";
-import { Outlet, useLocation, useNavigate, useParams } from "react-router";
+import { useLocation, useNavigate, useParams } from "react-router";
 import { MyCallout } from "~/components/MyCallout";
 import { MyDropdown } from "~/components/MyDropdown";
-import { ScopedErrorBoundary } from "~/components/ScopedErrorBoundary";
+import { SectionRoutes } from "~/components/SectionRoutes";
 import { MyHeader } from "~/components/MyHeader";
 import { showRemarkFormModal } from "~/components/Remarks";
-import { useClientStream } from "~/hooks/useClientStream";
+import { useClientStream, useOptionalClientStream } from "~/hooks/useClientStream";
 import { useMyModals } from "~/hooks/useMyModals";
 import { useSessionInfo } from "~/hooks/useSessionInfo";
 import { useShortcut } from "~/hooks/useShortcut";
 import { useTitle } from "~/hooks/useTitle";
 import { client } from "~/lib/client";
 import { formatAddress, formatDate } from "~/lib/format";
+import { projectCostRoles } from "~/lib/sectionNavigation";
 import { visitLabel } from "~/lib/visitLabels";
 import { Icons } from "~/lib/icons";
 import { showExportWeeklyDailyProjectReportsModal } from "~/modals/dailyProjectReport";
@@ -33,21 +34,28 @@ export default function ProjectDetailShell() {
   const { id } = useParams();
 
   const sessionInfo = useSessionInfo();
+  const queryRelated = useRelatedQuery();
   const modals = useMyModals();
   const supportsProjectFiles = sessionInfo.supportsProjectFiles();
 
-  const path = useLocation().pathname;
+  const path = useLocation().pathname.replace(/\/+$/, "");
+  const canViewCosts = projectCostRoles.every((role) => sessionInfo.canDo(role));
+  const canViewRegieReports = sessionInfo.canDo("view:regieReports");
+  const isCostsTab = path === `/projects/${id}/costs`;
+  const isRegieReportsTab = path === `/projects/${id}/regieReports`;
   const navigate = useNavigate();
 
   const [project, err] = useClientStream(
     () => client.streamQuery("projects.get", { id: id! }),
     [id],
   );
-  const [deliveryNotes] = useClientStream(
+  const [deliveryNotes] = useOptionalClientStream(
+    canViewCosts && isCostsTab,
     () => client.streamQuery("deliveryNotes.list", { projectId: id! }),
     [id],
   );
-  const [regieReports] = useClientStream(
+  const [regieReports] = useOptionalClientStream(
+    canViewRegieReports && isRegieReportsTab,
     () => client.streamQuery("regieReports.list", { projectId: id! }),
     [id],
   );
@@ -70,7 +78,6 @@ export default function ProjectDetailShell() {
     {
       path: `/projects/${id}`,
       label: uiText("Übersicht"),
-      hideIf: !sessionInfo.canDo("view:tools"),
     },
     {
       path: `/projects/${id}/contract`,
@@ -80,19 +87,18 @@ export default function ProjectDetailShell() {
     {
       path: `/projects/${id}/files`,
       label: uiText("Anhänge"),
+      includeChildren: true,
       hideIf: !supportsProjectFiles,
     },
     {
       path: `/projects/${id}/costs`,
       label: uiText("Kosten"),
-      hideIf:
-        !sessionInfo.canDo("view:deliveryNotes") ||
-        !sessionInfo.canDo("view:dailyProjectReports"),
+      hideIf: !canViewCosts,
     },
     {
       path: `/projects/${id}/regieReports`,
       label: uiText("Regieberichte"),
-      hideIf: !sessionInfo.canDo("view:regieReports"),
+      hideIf: !canViewRegieReports,
     },
     {
       path: `/projects/${id}/dailyReports`,
@@ -101,17 +107,9 @@ export default function ProjectDetailShell() {
     },
   ];
 
-  const _tabs = tabs.filter(({ hideIf }) => !hideIf);
-  const selectedIndex = _tabs.findIndex(
-    ({ path: _path }) =>
-      path === _path ||
-      (_path.endsWith("/files") && path.startsWith(`${_path}/`)),
-  );
   const archivedAt =
     (project as any).archivedAt ?? (project as any).archivedSince ?? null;
   const isOverviewTab = path === `/projects/${id}`;
-  const isCostsTab = path.startsWith(`/projects/${id}/costs`);
-  const isRegieReportsTab = path.startsWith(`/projects/${id}/regieReports`);
   const isDailyReportsTab = path.startsWith(`/projects/${id}/dailyReports`);
   const hasDeliveryNotes = (deliveryNotes?.length ?? 0) > 0;
   const hasRegieReports = (regieReports?.length ?? 0) > 0;
@@ -194,7 +192,7 @@ export default function ProjectDetailShell() {
                   !sessionInfo.canDo("view:deliveryNotes") ||
                   !hasDeliveryNotes,
                 onClick: () =>
-                  showExportProjectDeliveryNotesTimespanModal(modals, project),
+                  showExportProjectDeliveryNotesTimespanModal(modals, project, queryRelated),
               },
               {
                 label: uiText("Regieberichte PDF"),
@@ -204,7 +202,7 @@ export default function ProjectDetailShell() {
                   !sessionInfo.canDo("view:regieReports") ||
                   !hasRegieReports,
                 onClick: () =>
-                  showExportProjectRegieReportsModal(modals, project, "pdf"),
+                  showExportProjectRegieReportsModal(modals, project, queryRelated, "pdf"),
               },
               {
                 label: uiText("Regieberichte Excel"),
@@ -214,7 +212,7 @@ export default function ProjectDetailShell() {
                   !sessionInfo.canDo("view:regieReports") ||
                   !hasRegieReports,
                 onClick: () =>
-                  showExportProjectRegieReportsModal(modals, project, "excel"),
+                  showExportProjectRegieReportsModal(modals, project, queryRelated, "excel"),
               },
               {
                 label: uiText("Bauwochenberichte PDF (alle)"),
@@ -271,24 +269,7 @@ export default function ProjectDetailShell() {
         </MyCallout>
       )}
 
-      <Tabs
-        selectedIndex={selectedIndex}
-        onChange={({ selectedIndex }: any) => {
-          const { path: _path } = _tabs[selectedIndex];
-          if (_path === path) return;
-          navigate(_path);
-        }}
-      >
-        <TabList>
-          {_tabs.map(({ path, label }) => (
-            <Tab key={path}>{label}</Tab>
-          ))}
-        </TabList>
-      </Tabs>
-
-      <ScopedErrorBoundary scope="project.content" resetKey={path}>
-        <Outlet context={{ project }} />
-      </ScopedErrorBoundary>
+      <SectionRoutes scope="project.content" tabs={tabs} context={{ project }} />
     </>
   );
 }

@@ -1,3 +1,4 @@
+import { useRelatedQuery, type RelatedQuery } from "~/hooks/useRelatedQuery";
 import { useEffect, useState } from "react";
 import { MyLink } from "~/components/MyLink";
 import { client } from "~/lib/client";
@@ -62,41 +63,41 @@ export function proposalEntityKind(
   return null;
 }
 
-async function loadEntity(kind: ProposalEntityKind, id: string, locale: Locale): Promise<ResolvedEntity | null> {
+async function loadEntity(kind: ProposalEntityKind, id: string, locale: Locale, queryRelated: RelatedQuery): Promise<ResolvedEntity | null> {
   switch (kind) {
     case 'contact': {
-      const [value, error] = await client.query('contacts.get', { id });
+      const [value, error] = await queryRelated('contacts.get', { id });
       if (error || !value) return null;
 
       const label = [value.firstName, value.lastName].filter(Boolean).join(' ').trim();
       return { href: `/contacts/${id}`, label: label || uiText("Kontakt") };
     }
     case 'customer': {
-      const [value, error] = await client.query('customers.get', { id });
+      const [value, error] = await queryRelated('customers.get', { id });
       return error || !value ? null : { href: `/customers/${id}`, label: value.name };
     }
     case 'deliveryNote': {
-      const [value, error] = await client.query('deliveryNotes.get', { id });
+      const [value, error] = await queryRelated('deliveryNotes.get', { id });
       return error || !value
         ? null
         : { href: `/products/deliveryNotes/${id}`, label: locale === 'de' ? uiText(`Lieferschein ${value.autoId}`, `Delivery note ${value.autoId}`) : `Delivery note ${value.autoId}` };
     }
     case 'product': {
-      const [value, error] = await client.query('products.get', { id });
+      const [value, error] = await queryRelated('products.get', { id });
       return error || !value ? null : { href: `/products/${id}`, label: value.name };
     }
     case 'project': {
-      const [value, error] = await client.query('projects.get', { id });
+      const [value, error] = await queryRelated('projects.get', { id });
       return error || !value ? null : { href: `/projects/${id}`, label: value.title };
     }
     case 'regieReport': {
-      const [value, error] = await client.query('regieReports.get', { id });
+      const [value, error] = await queryRelated('regieReports.get', { id });
       return error || !value
         ? null
         : { href: `/regieReports/${id}`, label: locale === 'de' ? uiText(`Regiebericht ${value.autoId}`, `Time-and-material report ${value.autoId}`) : `Time-and-material report ${value.autoId}` };
     }
     case 'tool': {
-      const [value, error] = await client.query('tools.get', { id });
+      const [value, error] = await queryRelated('tools.get', { id });
       if (error || !value) return null;
 
       const name = value.label || value.category;
@@ -110,7 +111,7 @@ async function loadEntity(kind: ProposalEntityKind, id: string, locale: Locale):
       return { href: `/users/${id}`, label: label || value.username };
     }
     case 'vendor': {
-      const [value, error] = await client.query('products.vendors.get', { id });
+      const [value, error] = await queryRelated('products.vendors.get', { id });
       return error || !value
         ? null
         : { href: `/products/vendors/${id}`, label: value.name };
@@ -126,20 +127,21 @@ export function ProposalEntityReference({
   kind: ProposalEntityKind;
 }) {
   const { locale, t } = useI18n();
+  const queryRelated = useRelatedQuery();
   const [resolved, setResolved] = useState<ResolvedEntity | null | undefined>(undefined);
 
   useEffect(() => {
     let active = true;
 
     setResolved(undefined);
-    void loadEntity(kind, id, locale).then(value => {
+    void loadEntity(kind, id, locale, queryRelated).then(value => {
       if (active) setResolved(value);
     });
 
     return () => {
       active = false;
     };
-  }, [id, kind, locale]);
+  }, [id, kind, locale, queryRelated]);
 
   if (resolved === undefined) return <span>{t('common.loading')}</span>;
   if (resolved === null) return <span>{t('common.unavailable')}</span>;

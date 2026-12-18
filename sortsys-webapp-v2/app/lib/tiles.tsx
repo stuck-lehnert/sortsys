@@ -1,3 +1,5 @@
+import { useRelatedQuery } from "~/hooks/useRelatedQuery";
+import { useSessionInfo } from "~/hooks/useSessionInfo";
 import { uiText } from "~/lib/i18n";
 import { Heading, Tag, Tile } from "@sortsys/react-components";
 import { AttrList } from "~/components/AttrList";
@@ -157,6 +159,7 @@ export function DailyProjectReportTile({ report }: { report: DailyProjectReport 
 }
 
 export function RegieReportTile({ report, omit }: { report: RegieReport; omit?: ('project')[] }) {
+  const queryRelated = useRelatedQuery();
   omit ??= [];
 
   const weekStart = startOfIsoWeek(new Date(report.day));
@@ -171,8 +174,8 @@ export function RegieReportTile({ report, omit }: { report: RegieReport; omit?: 
 
     <AttrList>
       {!omit.includes('project') && <AttrList.Attr name={uiText("Projekt")} value={<Awaited promise={async () => {
-        const [project] = await client.query('projects.get', { id: report.projectId }, { strategy: 'cache-first' });
-        if (!project) return 'Unbekannt';
+        const [project] = await queryRelated('projects.get', { id: report.projectId }, { strategy: 'cache-first' });
+        if (!project) return "—";
         return <MyLink to={`/projects/${project.id}`}>{project.title}</MyLink>;
       }} />} />}
 
@@ -190,6 +193,7 @@ export function ProjectTile({ project, omit }: {
   omit?: ('address' | 'customer')[];
 }) {
   omit ??= [];
+  const session = useSessionInfo();
 
   return <Tile key={project.id} className="w-full">
     <Heading level={5} noMargin>
@@ -201,7 +205,7 @@ export function ProjectTile({ project, omit }: {
         <MyLink to={addressUrl(project.address)} target="_blank">{formatAddress(project.address)}</MyLink>
       } />}
 
-      {!!project.customerId && !omit.includes('customer') && <AttrList.Attr name={uiText("Kunde")} value={<Awaited promise={async () => {
+      {session.canDo('view:customers') && !!project.customerId && !omit.includes('customer') && <AttrList.Attr name={uiText("Kunde")} value={<Awaited promise={async () => {
         const [customer] = await client.query('customers.get', { id: project.customerId! }, { strategy: 'cache-first' });
         if (!customer) return 'Unbekannt';
         return <MyLink to={`/customers/${customer.id}`}>{customerName(customer)}</MyLink>;
@@ -308,19 +312,20 @@ export function TrackingTile({ tracking, omit }: {
   tracking: ToolTracking;
   omit?: ("tool" | "project" | "author" | "responsible" | "timestamps")[];
 }) {
+  const queryRelated = useRelatedQuery();
   omit ??= [];
 
   return <Tile key={tracking.id} className="w-full">
     <AttrList>
       {!omit.includes('tool') && <AttrList.Attr name={uiText("Werkzeug")} value={<Awaited promise={async () => {
-        const [tool] = await client.query('tools.get', { id: tracking.toolId });
-        if (!tool) return 'Unbekannt';
+        const [tool] = await queryRelated('tools.get', { id: tracking.toolId });
+        if (!tool) return "—";
         return <MyLink to={`/tools/${tool.id}`}>{tool.customId} {toolTitle(tool)}</MyLink>;
       }} />} />}
 
       {!omit.includes('project') && !!tracking.projectId && <AttrList.Attr name={uiText("Projekt")} value={<Awaited promise={async () => {
-        const [project] = await client.query('projects.get', { id: tracking.projectId! });
-        if (!project) return 'Unbekannt';
+        const [project] = await queryRelated('projects.get', { id: tracking.projectId! });
+        if (!project) return "—";
         return <MyLink to={`/projects/${project.id}`}>{project.title}</MyLink>;
       }} />} />}
 

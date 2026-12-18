@@ -1,7 +1,7 @@
 import { uiText } from "~/lib/i18n";
 import { useParams } from "react-router";
 import { Loading } from "@sortsys/react-components";
-import { useClientStream } from "~/hooks/useClientStream";
+import { useClientStream, useOptionalClientStream } from "~/hooks/useClientStream";
 import { client } from "~/lib/client";
 import { NotFound } from "./_404";
 import { MyHeader } from "~/components/MyHeader";
@@ -30,7 +30,11 @@ export default function ContactDetailPage() {
   
   const [contact, err] = useClientStream(() => client.streamQuery('contacts.get', { id: id! }), [id]);
   const [projects, projectsError] = useClientStream(() => client.streamQuery('contacts.projects.list', { contactId: id! }), [id]);
-  const [customers, customersError] = useClientStream(() => client.streamQuery('contacts.customers.list', { contactId: id! }), [id]);
+  const [customers, customersError] = useOptionalClientStream(
+    sessionInfo.canDo('view:customers'),
+    () => client.streamQuery('contacts.customers.list', { contactId: id! }),
+    [id],
+  );
 
   useTitle(() => contact ? contactName(contact) : null, [contact]);
 

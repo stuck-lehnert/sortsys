@@ -1,3 +1,4 @@
+import type { RelatedQuery } from "~/hooks/useRelatedQuery";
 import { currentLocaleTag, uiText } from "~/lib/i18n";
 import { MyForm } from "~/components/MyForm";
 import { NotifyLoaded } from "~/components/NotifyLoaded";
@@ -91,7 +92,7 @@ function addUniqueWorksheet(workbook: any, baseName: string, usedNames: Set<stri
   }
 }
 
-export function showExportProjectDeliveryNotesTimespanModal(modals: MyModalsInterface, project: Project) {
+export function showExportProjectDeliveryNotesTimespanModal(modals: MyModalsInterface, project: Project, queryRelated: RelatedQuery) {
   modals.showForm({
     content: ({ context }) => <>
       <MyForm.Input
@@ -173,7 +174,7 @@ export function showExportProjectDeliveryNotesTimespanModal(modals: MyModalsInte
         .flatMap(entry => entry.costs.records)
         .map(record => record.productId))];
       const productEntries = await Promise.all(productIds.map(async (productId) => {
-        const [product] = await client.query("products.get", { id: productId }, { strategy: "cache-first" });
+        const [product] = await queryRelated("products.get", { id: productId }, { strategy: "cache-first" });
         return [productId, product ?? null] as const;
       }));
       const productsById = new Map(productEntries);
@@ -350,6 +351,7 @@ export function showExportProjectDeliveryNotesTimespanModal(modals: MyModalsInte
 export function showExportProjectRegieReportsModal(
   modals: MyModalsInterface,
   project: Project,
+  queryRelated: RelatedQuery,
   format: 'excel' | 'pdf' = 'excel',
 ) {
   modals.showForm({
@@ -392,7 +394,7 @@ export function showExportProjectRegieReportsModal(
 
       const [productEntries, userEntries] = await Promise.all([
         Promise.all(productIds.map(async (productId) => {
-          const [product] = await client.query("products.get", { id: productId }, { strategy: "cache-first" });
+          const [product] = await queryRelated("products.get", { id: productId }, { strategy: "cache-first" });
           return [productId, product ?? null] as const;
         })),
         Promise.all(userIds.map(async (userId) => {

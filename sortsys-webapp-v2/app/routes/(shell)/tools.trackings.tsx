@@ -1,3 +1,4 @@
+import { useRelatedQuery } from "~/hooks/useRelatedQuery";
 import { uiText } from "~/lib/i18n";
 import { OperationalTag } from "@sortsys/react-components";
 import { TrackingTable } from "~/components/TrackingTable";
@@ -20,6 +21,7 @@ export function meta() {
 }
 
 export default function ToolTrackingsPage() {
+    const queryRelated = useRelatedQuery();
     const modals = useMyModals();
 
     const [projectId, setProjectId] = useStringUrlParam('project');
@@ -105,7 +107,7 @@ export default function ToolTrackingsPage() {
               const loadSelection = async () => {
                 const [project, author, responsible, tool] = await Promise.all([
                   projectId
-                    ? client.query(
+                    ? queryRelated(
                         "projects.get",
                         { id: projectId },
                         { strategy: "cache-first" },
@@ -126,7 +128,7 @@ export default function ToolTrackingsPage() {
                       )
                     : Promise.resolve([null, null] as const),
                   toolId
-                    ? client.query(
+                    ? queryRelated(
                         "tools.get",
                         { id: toolId },
                         { strategy: "cache-first" },

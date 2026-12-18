@@ -1,5 +1,6 @@
 import { showCreateOfferModal } from "~/modals/commercial";
 import { showCreateProjectModal } from "~/modals/projects";
+import { projectCostRoles } from "~/lib/sectionNavigation";
 import { uiText } from "~/lib/i18n";
 import { useMemo } from "react";
 import { useClientStream } from "~/hooks/useClientStream";
@@ -211,21 +212,16 @@ export function useUserActions(modalsOverride?: MyModalsInterface) {
         ),
         group: "navigate",
         icon: Icons.PriceRecord,
-        requiredRoles: [
-          "view:projects",
-          "view:deliveryNotes",
-          "view:dailyProjectReports",
-        ],
+        requiredRoles: projectCostRoles,
         href: "/projects/costs",
         run: () => navigate("/projects/costs"),
       },
       {
         id: "deployments.open",
         label: uiText("Einsatzplanung öffnen"),
-        description: uiText("Projektzuweisungen und Abwesenheiten planen."),
+        description: uiText("Einsätze und Abwesenheiten ansehen.", "View assignments and absences."),
         group: "navigate",
         icon: Icons.DailyReport,
-        requiredRole: "view:projectDeployments",
         href: "/deployments",
         run: () => navigate("/deployments"),
       },

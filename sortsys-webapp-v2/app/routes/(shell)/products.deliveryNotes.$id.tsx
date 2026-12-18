@@ -1,3 +1,4 @@
+import { useRelatedQuery } from "~/hooks/useRelatedQuery";
 import { uiText } from "~/lib/i18n";
 import { useParams } from "react-router";
 import { useClientStream } from "~/hooks/useClientStream";
@@ -69,6 +70,7 @@ export default function DeliveryNoteDetailPage() {
 
   const modals = useMyModals();
   const sessionInfo = useSessionInfo();
+  const queryRelated = useRelatedQuery();
 
   const [note, err] = useClientStream(() => client.streamQuery('deliveryNotes.get', { id: id! }), [id]);
   const [costs] = useClientStream(() => client.streamQuery('deliveryNotes.costs.get', { id: id! }), [id]);
@@ -90,14 +92,14 @@ export default function DeliveryNoteDetailPage() {
     setIsPdfExporting(true);
 
     try {
-      const [project] = await client.query('projects.get', { id: currentNote.projectId }, { strategy: 'cache-first' });
+      const [project] = await queryRelated('projects.get', { id: currentNote.projectId }, { strategy: 'cache-first' });
       const [customer] = project?.customerId
-        ? await client.query('customers.get', { id: project.customerId }, { strategy: 'cache-first' })
+        ? await queryRelated('customers.get', { id: project.customerId }, { strategy: 'cache-first' })
         : [null];
 
       const productIds = [...new Set(currentNote.records.map((record) => record.productId))];
       const productEntries = await Promise.all(productIds.map(async (productId) => {
-        const [product] = await client.query('products.get', { id: productId }, { strategy: 'cache-first' });
+        const [product] = await queryRelated('products.get', { id: productId }, { strategy: 'cache-first' });
         return [productId, product ?? null] as const;
       }));
       const productMap = new Map(productEntries);
@@ -244,11 +246,11 @@ export default function DeliveryNoteDetailPage() {
     const CURRENCY_NUM_FMT = '#,##0.00 [$€-407]';
     const DECIMAL_NUM_FMT = '#,##0.00';
 
-    const [project] = await client.query('projects.get', { id: currentNote.projectId }, { strategy: 'cache-first' });
+    const [project] = await queryRelated('projects.get', { id: currentNote.projectId }, { strategy: 'cache-first' });
 
     const productIds = [...new Set(currentNote.records.map(record => record.productId))];
     const productEntries = await Promise.all(productIds.map(async productId => {
-      const [product] = await client.query('products.get', { id: productId }, { strategy: 'cache-first' });
+      const [product] = await queryRelated('products.get', { id: productId }, { strategy: 'cache-first' });
       return [productId, product ?? null] as const;
     }));
     const productMap = new Map(productEntries);
@@ -459,12 +461,12 @@ export default function DeliveryNoteDetailPage() {
           value={
             <Awaited
               promise={async () => {
-                const [project] = await client.query(
+                const [project] = await queryRelated(
                   "projects.get",
                   { id: note.projectId },
                   { strategy: "cache-first" },
                 );
-                if (!project) return "Unbekannt";
+                if (!project) return "—";
                 return (
                   <MyLink to={`/projects/${project.id}`}>
                     {project.title}
@@ -525,12 +527,12 @@ export default function DeliveryNoteDetailPage() {
               {
                 label: uiText("Bezeichnung"),
                 render: async (row) => {
-                  const [product] = await client.query(
+                  const [product] = await queryRelated(
                     "products.get",
                     { id: row.productId },
                     { strategy: "cache-first" },
                   );
-                  if (!product) return "Unbekannt";
+                  if (!product) return "—";
                   return (
                     <MyLink to={`/products/${product.id}`}>
                       {productTitle(product)}
@@ -541,12 +543,12 @@ export default function DeliveryNoteDetailPage() {
               {
                 label: uiText("Menge"),
                 render: async (row) => {
-                  const [product] = await client.query(
+                  const [product] = await queryRelated(
                     "products.get",
                     { id: row.productId },
                     { strategy: "cache-first" },
                   );
-                  if (!product) return `${formatNumber(row.quantity)} ???`;
+                  if (!product) return formatNumber(row.quantity);
                   const [amount, unit] = quantityInUnit(
                     product,
                     row.quantity,
@@ -558,7 +560,7 @@ export default function DeliveryNoteDetailPage() {
               {
                 label: uiText("Basismenge"),
                 render: async (row) => {
-                  const [product] = await client.query(
+                  const [product] = await queryRelated(
                     "products.get",
                     { id: row.productId },
                     { strategy: "cache-first" },
@@ -584,7 +586,7 @@ export default function DeliveryNoteDetailPage() {
                   if (!baseQuantity || typeof recordCost !== "number")
                     return "-";
 
-                  const [product] = await client.query(
+                  const [product] = await queryRelated(
                     "products.get",
                     { id: row.productId },
                     { strategy: "cache-first" },

@@ -1,3 +1,4 @@
+import { useRelatedQuery } from "~/hooks/useRelatedQuery";
 import { uiText } from "~/lib/i18n";
 import type { Route } from "./+types/tools.transferRequests";
 import { useMemo, useState } from "react";
@@ -20,6 +21,7 @@ export function meta({}: Route.MetaArgs) {
 }
 
 export default function ToolTransferRequestsPage() {
+    const queryRelated = useRelatedQuery();
     const sessionInfo = useSessionInfo();
 
     const [requests, requestsError] = useClientStream(() => client.streamQuery('tools.trackings.transfers.list', {}));
@@ -117,12 +119,12 @@ export default function ToolTransferRequestsPage() {
             {
               label: uiText("Werkzeug"),
               render: async (row) => {
-                const [tool] = await client.query(
+                const [tool] = await queryRelated(
                   "tools.get",
                   { id: row.toolId },
                   { strategy: "cache-first" },
                 );
-                if (!tool) return uiText("Unbekannt", "Unknown");
+                if (!tool) return "—";
                 return (
                   <MyLink to={`/tools/${tool.id}`}>
                     {tool.customId} {toolTitle(tool)}
@@ -167,12 +169,12 @@ export default function ToolTransferRequestsPage() {
               render: async (row) => {
                 if (!row.projectId) return;
 
-                const [project] = await client.query(
+                const [project] = await queryRelated(
                   "projects.get",
                   { id: row.projectId },
                   { strategy: "cache-first" },
                 );
-                if (!project) return uiText("Unbekannt", "Unknown");
+                if (!project) return "—";
                 return (
                   <MyLink to={`/projects/${project.id}`}>
                     {project.title}
@@ -198,12 +200,12 @@ export default function ToolTransferRequestsPage() {
               {
                 label: uiText("Werkzeug"),
                 render: async (row) => {
-                  const [tool] = await client.query(
+                  const [tool] = await queryRelated(
                     "tools.get",
                     { id: row.toolId },
                     { strategy: "cache-first" },
                   );
-                  if (!tool) return uiText("Unbekannt", "Unknown");
+                  if (!tool) return "—";
                   return (
                     <MyLink to={`/tools/${tool.id}`}>
                       {tool.customId} {toolTitle(tool)}
@@ -252,12 +254,12 @@ export default function ToolTransferRequestsPage() {
                 render: async (row) => {
                   if (!row.projectId) return;
 
-                  const [project] = await client.query(
+                  const [project] = await queryRelated(
                     "projects.get",
                     { id: row.projectId },
                     { strategy: "cache-first" },
                   );
-                  if (!project) return uiText("Unbekannt", "Unknown");
+                  if (!project) return "—";
                   return (
                     <MyLink to={`/projects/${project.id}`}>
                       {project.title}
@@ -284,12 +286,12 @@ export default function ToolTransferRequestsPage() {
               {
                 label: uiText("Werkzeug"),
                 render: async (row) => {
-                  const [tool] = await client.query(
+                  const [tool] = await queryRelated(
                     "tools.get",
                     { id: row.toolId },
                     { strategy: "cache-first" },
                   );
-                  if (!tool) return uiText("Unbekannt", "Unknown");
+                  if (!tool) return "—";
                   return (
                     <MyLink to={`/tools/${tool.id}`}>
                       {tool.customId} {toolTitle(tool)}
@@ -338,12 +340,12 @@ export default function ToolTransferRequestsPage() {
                 render: async (row) => {
                   if (!row.projectId) return;
 
-                  const [project] = await client.query(
+                  const [project] = await queryRelated(
                     "projects.get",
                     { id: row.projectId },
                     { strategy: "cache-first" },
                   );
-                  if (!project) return uiText("Unbekannt", "Unknown");
+                  if (!project) return "—";
                   return (
                     <MyLink to={`/projects/${project.id}`}>
                       {project.title}

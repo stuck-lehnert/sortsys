@@ -2,7 +2,7 @@ import { uiText } from "~/lib/i18n";
 import { Callout, Heading, InlineNotification, Loading, Menu, MenuItem, Tag, Tile } from "@sortsys/react-components";
 import { useParams } from "react-router";
 import { MyHeader } from "~/components/MyHeader";
-import { useClientStream } from "~/hooks/useClientStream";
+import { useClientStream, useOptionalClientStream } from "~/hooks/useClientStream";
 import { client } from "~/lib/client";
 import { formatCurrency, formatDate, toolStatus, toolStatusTagType, toolTitle, userFullName } from "~/lib/format";
 import type { Route } from "./+types";
@@ -33,7 +33,11 @@ export default function ToolDetailPage() {
     const modals = useMyModals();
 
     const [tool, err] = useClientStream(() => client.streamQuery('tools.get', { id: id! }), [id]);
-    const [inventories, inventoriesError] = useClientStream(() => client.streamQuery('tools.inventories.list', { toolId: id! }), [id]);
+    const [inventories, inventoriesError] = useOptionalClientStream(
+        sessionInfo.canDo('view:toolInventories'),
+        () => client.streamQuery('tools.inventories.list', { toolId: id! }),
+        [id],
+    );
     const [trackings, trackingsError] = useClientStream(() => client.streamQuery('tools.trackings.list', { toolId: id! }), [id]);
 
     useTitle(() => tool ? `${tool.customId} ${toolTitle(tool)}` : null, [JSON.stringify(tool)]);

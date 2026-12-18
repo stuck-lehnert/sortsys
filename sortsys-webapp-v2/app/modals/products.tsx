@@ -4,6 +4,7 @@ import { MyButton } from "~/components/MyButton";
 import { MyDivider } from "~/components/MyDivider";
 import { MyForm } from "~/components/MyForm";
 import { NotifyLoaded } from "~/components/NotifyLoaded";
+import { useSessionInfo } from "~/hooks/useSessionInfo";
 import { useCreateEntityAction } from "~/hooks/useCreateEntityAction";
 import type { MyModalsInterface } from "~/hooks/useMyModals";
 import { client } from "~/lib/client";
@@ -380,6 +381,7 @@ export function showCreateProductPriceRecordModal(modals: MyModalsInterface, pro
   modals.showForm({
     content: ({ context }) => {
       const createEntityAction = useCreateEntityAction(modals);
+      const canViewVendors = useSessionInfo().canDo("view:productVendors");
 
       return <>
       <MyForm.Input
@@ -410,7 +412,7 @@ export function showCreateProductPriceRecordModal(modals: MyModalsInterface, pro
         </div>
       </div>
 
-      <MyForm.MultiSelect
+      {canViewVendors && <MyForm.MultiSelect
         maxSelectedItems={1}
         name="vendor" labelText={uiText("Händler")}
         getOptions={async ({ query }) => {
@@ -421,7 +423,7 @@ export function showCreateProductPriceRecordModal(modals: MyModalsInterface, pro
         renderItem={({ item }) => item.name}
         renderTile={item => <SmallProductVendorTile data={item} noLink />}
         createAction={createEntityAction.productVendor}
-      />
+      />}
 
       <MyForm.Input name="comment" labelText={uiText("Kommentar")} />
 

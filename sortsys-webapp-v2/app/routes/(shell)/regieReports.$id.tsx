@@ -1,3 +1,4 @@
+import { useRelatedQuery } from "~/hooks/useRelatedQuery";
 import { uiText } from "~/lib/i18n";
 import { useState } from "react";
 import { useParams } from "react-router";
@@ -53,6 +54,7 @@ export default function RegieReportDetailPage() {
 
   const modals = useMyModals();
   const sessionInfo = useSessionInfo();
+  const queryRelated = useRelatedQuery();
   const [isPdfExporting, setIsPdfExporting] = useState(false);
   const [pdfExportErr, setPdfExportErr] = useState<string | null>(null);
 
@@ -88,11 +90,11 @@ export default function RegieReportDetailPage() {
     setIsPdfExporting(true);
 
     try {
-      const [project] = await client.query('projects.get', { id: currentReport.projectId }, { strategy: 'cache-first' });
+      const [project] = await queryRelated('projects.get', { id: currentReport.projectId }, { strategy: 'cache-first' });
 
       const productIds = [...new Set(currentReport.products.map((record) => record.productId))];
       const productEntries = await Promise.all(productIds.map(async (productId) => {
-        const [product] = await client.query('products.get', { id: productId }, { strategy: 'cache-first' });
+        const [product] = await queryRelated('products.get', { id: productId }, { strategy: 'cache-first' });
         return [productId, product ?? null] as const;
       }));
       const productMap = new Map(productEntries);
@@ -156,7 +158,7 @@ export default function RegieReportDetailPage() {
                     firstDataRow: number;
                   };
 
-                  const [project] = await client.query(
+                  const [project] = await queryRelated(
                     "projects.get",
                     { id: report.projectId },
                     { strategy: "cache-first" },
@@ -169,7 +171,7 @@ export default function RegieReportDetailPage() {
                   ];
                   const productEntries = await Promise.all(
                     productIds.map(async (productId) => {
-                      const [product] = await client.query(
+                      const [product] = await queryRelated(
                         "products.get",
                         { id: productId },
                         { strategy: "cache-first" },
@@ -458,12 +460,12 @@ export default function RegieReportDetailPage() {
           value={
             <Awaited
               promise={async () => {
-                const [project] = await client.query(
+                const [project] = await queryRelated(
                   "projects.get",
                   { id: report.projectId },
                   { strategy: "cache-first" },
                 );
-                if (!project) return "Unbekannt";
+                if (!project) return "—";
                 return (
                   <MyLink to={`/projects/${project.id}`}>
                     {project.title}
@@ -565,12 +567,12 @@ export default function RegieReportDetailPage() {
               {
                 label: uiText("Bezeichnung"),
                 render: async (row) => {
-                  const [product] = await client.query(
+                  const [product] = await queryRelated(
                     "products.get",
                     { id: row.productId },
                     { strategy: "cache-first" },
                   );
-                  if (!product) return "Unbekannt";
+                  if (!product) return "—";
                   return (
                     <MyLink to={`/products/${product.id}`}>
                       {regieProductTitle(product)}
@@ -581,12 +583,12 @@ export default function RegieReportDetailPage() {
               {
                 label: uiText("Menge"),
                 render: async (row) => {
-                  const [product] = await client.query(
+                  const [product] = await queryRelated(
                     "products.get",
                     { id: row.productId },
                     { strategy: "cache-first" },
                   );
-                  if (!product) return `${formatNumber(row.quantity)} ???`;
+                  if (!product) return formatNumber(row.quantity);
                   const [amount, unit] = upmatchUnit(product, row.quantity);
                   return `${formatNumber(amount)} ${unit}`;
                 },
@@ -594,7 +596,7 @@ export default function RegieReportDetailPage() {
               {
                 label: uiText("Basismenge"),
                 render: async (row) => {
-                  const [product] = await client.query(
+                  const [product] = await queryRelated(
                     "products.get",
                     { id: row.productId },
                     { strategy: "cache-first" },

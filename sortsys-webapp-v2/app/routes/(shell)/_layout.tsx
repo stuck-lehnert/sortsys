@@ -7,11 +7,9 @@ import {
   HeaderName,
   SideNav,
   SideNavDivider,
-  SideNavItem,
   SideNavItems,
   SideNavLink,
   SideNavMenu,
-  SideNavMenuItem,
   SkipToContent,
 } from "@sortsys/react-components";
 import type { ComponentProps, ReactNode } from "react";
@@ -24,6 +22,7 @@ import { useMyModals } from "~/hooks/useMyModals";
 import { useSessionInfo } from "~/hooks/useSessionInfo";
 import { useShortcut } from "~/hooks/useShortcut";
 import { client } from "~/lib/client";
+import { productTabs } from "~/lib/sectionNavigation";
 import { visitLabel } from "~/lib/visitLabels";
 import { Icons } from "~/lib/icons";
 import { uiText, useI18n } from "~/lib/i18n";
@@ -37,9 +36,10 @@ const MySideNavMenu = function (_props: ComponentProps<typeof SideNavMenu>) {
   const { children, ...props } = _props;
 
   const _children = React.Children.toArray(children).filter(
-    React.isValidElement,
+    React.isValidElement<{ href?: string }>,
   );
-  if (!_children.length) return;
+  if (!_children.length) return null;
+  if (_children.length === 1 && _children[0].props.href) return _children[0];
 
   return <SideNavMenu {...props}>{children}</SideNavMenu>;
 };
@@ -70,22 +70,14 @@ export default Authenticated(function () {
   const modals = useMyModals();
   const { visibleActions, runAction, llmStatus } = useUserActions();
   const lastVisitKeyRef = useRef<string | null>(null);
-  const canViewProjects = sessionInfo.canDo("view:projects");
+  const canViewOffers = sessionInfo.canDo("view:projects");
   const canViewRegieReports = sessionInfo.canDo("view:regieReports");
   const canSearchDocuments = sessionInfo.supportsProjectFiles();
-  const canViewTools = sessionInfo.canDo("view:tools");
   const canViewUsers = sessionInfo.canDo("view:users");
-  const canViewProducts =
-    sessionInfo.canDo("view:products") ||
-    sessionInfo.canDo("view:deliveryNotes") ||
-    sessionInfo.canDo("view:productVendors");
+  const products = productTabs(sessionInfo);
   const canViewCustomers = sessionInfo.canDo("view:customers");
   const canViewContacts = sessionInfo.canDo("view:contacts");
   const canViewToolInventories = sessionInfo.canDo("view:toolInventories");
-  const canViewDeployments = sessionInfo.canDo("view:projectDeployments");
-  const canViewVacations =
-    sessionInfo.canDo("view:userVacations") ||
-    sessionInfo.canDo("manage:userVacations");
   const canViewClientScripts = sessionInfo.canDo("view:clientScripts");
   const canUseLlm =
     sessionInfo.canDo(":llm") && llmStatus?.tenantEnabled === true;
@@ -170,6 +162,7 @@ export default Authenticated(function () {
   const MySideNavLink = function (props: {
     title: ReactNode;
     href: string;
+    activePath?: string;
     icon: React.ComponentType;
   }) {
     return (
@@ -177,7 +170,7 @@ export default Authenticated(function () {
         as={Link}
         to={props.href}
         renderIcon={props.icon}
-        isActive={isPathActive(props.href)}
+        isActive={isPathActive(props.activePath ?? props.href)}
         onClick={closeOnNavigate}
       >
         {props.title}
@@ -313,14 +306,18 @@ export default Authenticated(function () {
               isPathActive("/vacations")
             }
           >
-            {canViewProjects && <MySideNavLink icon={Icons.DocumentAdd} href="/offers" title={uiText("Angebote", "Offers")} />}
-            {canViewProjects && (
+            {canViewOffers && (
               <MySideNavLink
-                icon={Icons.Project}
-                href="/projects"
-                title={t("shell.projects")}
+                icon={Icons.DocumentAdd}
+                href="/offers"
+                title={uiText("Angebote", "Offers")}
               />
             )}
+            <MySideNavLink
+              icon={Icons.Project}
+              href="/projects"
+              title={t("shell.projects")}
+            />
             {canViewRegieReports && (
               <MySideNavLink
                 icon={Icons.RegieReport}
@@ -335,20 +332,16 @@ export default Authenticated(function () {
                 title={t("shell.documents")}
               />
             )}
-            {canViewDeployments && (
-              <MySideNavLink
-                icon={Icons.DailyReport}
-                href="/deployments"
-                title={t("shell.deployments")}
-              />
-            )}
-            {canViewVacations && (
-              <MySideNavLink
-                icon={Icons.User}
-                href="/vacations"
-                title={t("shell.vacations")}
-              />
-            )}
+            <MySideNavLink
+              icon={Icons.DailyReport}
+              href="/deployments"
+              title={t("shell.deployments")}
+            />
+            <MySideNavLink
+              icon={Icons.User}
+              href="/vacations"
+              title={t("shell.vacations")}
+            />
           </MySideNavMenu>
 
           <MySideNavMenu
@@ -360,13 +353,11 @@ export default Authenticated(function () {
               isPathActive("/products")
             }
           >
-            {canViewTools && (
-              <MySideNavLink
-                icon={Icons.Tool}
-                href="/tools"
-                title={t("shell.tools")}
-              />
-            )}
+            <MySideNavLink
+              icon={Icons.Tool}
+              href="/tools"
+              title={t("shell.tools")}
+            />
             {canViewToolInventories && (
               <MySideNavLink
                 icon={Icons.ToolInventory}
@@ -374,11 +365,16 @@ export default Authenticated(function () {
                 title={t("shell.inventory")}
               />
             )}
-            {canViewProducts && (
+            {products.length > 0 && (
               <MySideNavLink
                 icon={Icons.Product}
-                href="/products"
-                title={t("shell.productsDeliveryNotes")}
+                href={products[0].path}
+                activePath="/products"
+                title={
+                  products.length === 3
+                    ? t("shell.productsDeliveryNotes")
+                    : products.map((tab) => tab.label).join(" & ")
+                }
               />
             )}
           </MySideNavMenu>

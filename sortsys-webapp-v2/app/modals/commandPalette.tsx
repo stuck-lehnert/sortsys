@@ -1,3 +1,4 @@
+import { useRelatedQuery } from "~/hooks/useRelatedQuery";
 import { Autocomplete, Label, ListBox, SearchField } from "@heroui/react";
 import { uiText } from "~/lib/i18n";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -37,6 +38,7 @@ function actionMatches(action: UserAction, query: string) {
 
 function useEntitySearchEntries(query: string, close: () => void) {
   const navigate = useNavigate();
+  const queryRelated = useRelatedQuery();
   const [entries, setEntries] = useState<PaletteEntry[]>([]);
   const trimmedQuery = normalizeSearch(query);
   const [searching, setSearching] = useState(false);
@@ -71,15 +73,15 @@ function useEntitySearchEntries(query: string, close: () => void) {
         client.query('projects.list', { search: trimmedQuery }).catch(() => [null, null] as const),
         client.query('tools.list', { search: trimmedQuery }).catch(() => [null, null] as const),
         client.query('users.list', { search: trimmedQuery }).catch(() => [null, null] as const),
-        client.query('products.list', { search: trimmedQuery }).catch(() => [null, null] as const),
-        client.query('customers.list', { search: trimmedQuery }).catch(() => [null, null] as const),
-        client.query('contacts.list', { search: trimmedQuery }).catch(() => [null, null] as const),
-        client.query('products.vendors.list', { search: trimmedQuery }).catch(() => [null, null] as const),
+        queryRelated('products.list', { search: trimmedQuery }).catch(() => [null, null] as const),
+        queryRelated('customers.list', { search: trimmedQuery }).catch(() => [null, null] as const),
+        queryRelated('contacts.list', { search: trimmedQuery }).catch(() => [null, null] as const),
+        queryRelated('products.vendors.list', { search: trimmedQuery }).catch(() => [null, null] as const),
         (async () => {
           const raw = trimmedQuery.startsWith('#') ? trimmedQuery.slice(1) : trimmedQuery;
           const autoId = Number.parseInt(raw, 10);
           if (!Number.isFinite(autoId)) return [null, null] as const;
-          const [note] = await client.query('deliveryNotes.get', { autoId }).catch(() => [null, null] as const);
+          const [note] = await queryRelated('deliveryNotes.get', { autoId }).catch(() => [null, null] as const);
           return [note ? [note] : null, null] as const;
         })(),
       ]);
@@ -160,7 +162,7 @@ function useEntitySearchEntries(query: string, close: () => void) {
       cancelled = true;
       window.clearTimeout(timeout);
     };
-  }, [close, navigate, trimmedQuery]);
+  }, [close, navigate, queryRelated, trimmedQuery]);
 
   return { entries, searching };
 }

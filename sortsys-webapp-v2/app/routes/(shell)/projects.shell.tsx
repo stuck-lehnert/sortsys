@@ -1,49 +1,21 @@
-import { uiText } from "~/lib/i18n";
-import { Tab, TabList, Tabs } from "@sortsys/react-components";
-import { Outlet, useLocation, useNavigate } from "react-router";
-import { ScopedErrorBoundary } from "~/components/ScopedErrorBoundary";
+import { SectionRoutes } from "~/components/SectionRoutes";
 import { useSessionInfo } from "~/hooks/useSessionInfo";
+import { uiText } from "~/lib/i18n";
+import { projectCostRoles } from "~/lib/sectionNavigation";
 
 export default function ProjectsShell() {
-  const sessionInfo = useSessionInfo();
-
-  const path = useLocation().pathname;
-  const navigate = useNavigate();
-
-  const tabs = [
-    {
-      path: '/projects',
-      label: uiText("Projekte"),
-      hideIf: false,
-    },
-    {
-      path: '/projects/costs',
-      label: uiText("Kostenübersicht"),
-      hideIf: !sessionInfo.canDo('view:projects')
-        || !sessionInfo.canDo('view:deliveryNotes')
-        || !sessionInfo.canDo('view:dailyProjectReports'),
-    },
-  ];
-
-  const _tabs = tabs.filter(({ hideIf }) => !hideIf);
-  const selectedIndex = _tabs.findIndex(({ path: _path }) => path === _path);
-
-  return <>
-    <Tabs
-      selectedIndex={selectedIndex}
-      onChange={({ selectedIndex }: any) => {
-        const { path: _path } = _tabs[selectedIndex];
-        if (_path === path) return;
-        navigate(_path);
-      }}
-    >
-      <TabList>
-        {_tabs.map(({ path, label }) => <Tab key={path}>{label}</Tab>)}
-      </TabList>
-    </Tabs>
-
-    <ScopedErrorBoundary scope="projects.content" resetKey={path}>
-      <Outlet />
-    </ScopedErrorBoundary>
-  </>;
+  const session = useSessionInfo();
+  return (
+    <SectionRoutes
+      scope="projects.content"
+      tabs={[
+        { path: "/projects", label: uiText("Projekte") },
+        {
+          path: "/projects/costs",
+          label: uiText("Kostenübersicht"),
+          hideIf: !projectCostRoles.every((role) => session.canDo(role)),
+        },
+      ]}
+    />
+  );
 }

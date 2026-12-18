@@ -1,5 +1,5 @@
+import { useRelatedQuery } from "~/hooks/useRelatedQuery";
 import { uiText } from "~/lib/i18n";
-import { useSessionInfo } from "~/hooks/useSessionInfo";
 import type { ToolTracking } from "~/type-helpers";
 import { MyTable, type MyTableColumn } from "./MyTable";
 import { client } from "~/lib/client";
@@ -14,7 +14,7 @@ export function TrackingTable(props: {
     loading?: boolean;
     error?: unknown;
 }) {
-    const sessionInfo = useSessionInfo();
+    const queryRelated = useRelatedQuery();
 
     const columns: MyTableColumn<ToolTracking>[] = [];
 
@@ -22,8 +22,8 @@ export function TrackingTable(props: {
         columns.push({
             label: uiText("Werkzeug"),
             render: async (tracking) => {
-                const [tool] = await client.query('tools.get', { id: tracking.toolId }, { strategy: 'cache-first' });
-                if (!tool) return 'Unbekannt';
+                const [tool] = await queryRelated('tools.get', { id: tracking.toolId }, { strategy: 'cache-first' });
+                if (!tool) return "—";
                 return (
           <MyLink to={`/tools/${tool.id}`}>
             {tool.customId} {toolTitle(tool)}
@@ -39,8 +39,8 @@ export function TrackingTable(props: {
             render: async (tracking) => {
                 if (!tracking.projectId) return;
 
-                const [project] = await client.query('projects.get', { id: tracking.projectId }, { strategy: 'cache-first' });
-                if (!project) return 'Unbekannt';
+                const [project] = await queryRelated('projects.get', { id: tracking.projectId }, { strategy: 'cache-first' });
+                if (!project) return "—";
                 return <MyLink to={`/projects/${project.id}`}>{project.title}</MyLink>;
             },
         });

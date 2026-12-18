@@ -1,3 +1,4 @@
+import { useRelatedQuery } from "~/hooks/useRelatedQuery";
 import { useEffect, useState } from "react";
 import {
   Button,
@@ -39,6 +40,7 @@ export function CommercialBillingForm({
   pendingContract?: boolean;
   onCreated: (id: string) => void;
 }) {
+  const queryRelated = useRelatedQuery();
   const today = new Date().toISOString().slice(0, 10);
   const [contracts, setContracts] = useState<CommercialCase[]>([]);
   const [parentId, setParentId] = useState(source?.caseId ?? "");
@@ -141,7 +143,7 @@ export function CommercialBillingForm({
       );
       if (orgError || !org) throw orgError ?? new Error("load-failed");
       const [customer, customerError] = parent.case.customerId
-        ? await client.query("customers.get", { id: parent.case.customerId })
+        ? await queryRelated("customers.get", { id: parent.case.customerId })
         : [undefined, undefined];
       if (customerError) throw customerError;
       let measured: Awaited<ReturnType<typeof loadCommercialDocument>> | undefined;

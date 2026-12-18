@@ -1,3 +1,4 @@
+import { useRelatedQuery } from "~/hooks/useRelatedQuery";
 import { uiText } from "~/lib/i18n";
 import { Fragment, useRef, useState } from "react";
 import { MyButton } from "~/components/MyButton";
@@ -1256,6 +1257,8 @@ export function showModifyDailyProjectReportModal(modals: MyModalsInterface, rep
 
   modals.showForm({
     content: ({ context }) => {
+      const queryRelated = useRelatedQuery();
+      const [showProject, setShowProject] = useState(true);
       const [workHourIds, setWorkHourIds] = useState<string[]>([]);
       const [autoFocusFieldName, setAutoFocusFieldName] = useState<string | null>(null);
       const hoursInputs = useRef<Record<string, HTMLInputElement | null>>({});
@@ -1263,28 +1266,32 @@ export function showModifyDailyProjectReportModal(modals: MyModalsInterface, rep
 
       return (
         <>
-          <MyForm.MultiSelect
-            minSelectedItems={1}
-            maxSelectedItems={1}
-            name="project"
-            labelText={uiText("Projekt")}
-            disabled
-            getOptions={async ({ query }) => {
-              const [data, err] = await client.query("projects.list", {
-                search: query,
-              });
-              if (err) throw err;
-              return data ?? [];
-            }}
-            renderItem={({ item }) => item.title}
-            renderTile={(item) => <SmallProjectTile data={item} noLink />}
-            renderTileDisallowUndo
-          />
-          <p className="light">
-            {uiText(
-              "Projekt ist bei bestehenden Berichten fix. Der Tag kann geändert werden.",
-            )}
-          </p>
+          {showProject && (
+            <>
+              <MyForm.MultiSelect
+                minSelectedItems={1}
+                maxSelectedItems={1}
+                name="project"
+                labelText={uiText("Projekt")}
+                disabled
+                getOptions={async ({ query }) => {
+                  const [data, err] = await client.query("projects.list", {
+                    search: query,
+                  });
+                  if (err) throw err;
+                  return data ?? [];
+                }}
+                renderItem={({ item }) => item.title}
+                renderTile={(item) => <SmallProjectTile data={item} noLink />}
+                renderTileDisallowUndo
+              />
+              <p className="light">
+                {uiText(
+                  "Projekt ist bei bestehenden Berichten fix. Der Tag kann geändert werden.",
+                )}
+              </p>
+            </>
+          )}
 
           <MyForm.Input
             textArea
@@ -1454,12 +1461,13 @@ export function showModifyDailyProjectReportModal(modals: MyModalsInterface, rep
               });
 
               if (report.projectId) {
-                const [project] = await client.query(
+                const [project] = await queryRelated(
                   "projects.get",
                   { id: report.projectId },
                   { strategy: "cache-first" },
                 );
                 if (project) context.setValues({ project: [project] });
+                else setShowProject(false);
               }
 
               const ids: string[] = [];

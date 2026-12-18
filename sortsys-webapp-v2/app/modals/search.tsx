@@ -1,3 +1,5 @@
+import { useSessionInfo } from "~/hooks/useSessionInfo";
+import { useRelatedQuery } from "~/hooks/useRelatedQuery";
 import { uiText } from "~/lib/i18n";
 import { MyForm } from "~/components/MyForm";
 import type { MyModalsInterface } from "~/hooks/useMyModals";
@@ -23,11 +25,13 @@ export function showGlobalSearchModal(modals: MyModalsInterface) {
     }, []) ;
 
     const [res, setRes] = useRefState<ResultT>(defaultValue);
+    const session = useSessionInfo();
 
     useEffect(() => {
       setRes(defaultValue, res() !== null);
       if (!query) return;
       
+      let active = true;
       const timeout = setTimeout(async () => {
         const result = Object.fromEntries(
           await Promise.all(Object.entries(resolvers).map(async ([key, resolver]) => {
@@ -36,11 +40,14 @@ export function showGlobalSearchModal(modals: MyModalsInterface) {
           }))
         );
 
-        setRes(result, true);
+        if (active) setRes(result, true);
       }, 250);
 
-      return () => clearTimeout(timeout);
-    }, [query]);
+      return () => {
+        active = false;
+        clearTimeout(timeout);
+      };
+    }, [query, session]);
 
     return res();
   }
@@ -48,6 +55,7 @@ export function showGlobalSearchModal(modals: MyModalsInterface) {
   modals.showDefault({
     content: ({ hide }) => {
       const inputId = useId();
+      const queryRelated = useRelatedQuery();
       
       const [query, setQuery] = useRefState('');
 
@@ -55,28 +63,21 @@ export function showGlobalSearchModal(modals: MyModalsInterface) {
         projects: q => client.query('projects.list', { search: q }),
         tools: q => client.query('tools.list', { search: q }),
         users: q => client.query('users.list', { search: q }),
-        products: q => client.query('products.list', { search: q }),
-        customers: q => client.query('customers.list', { search: q }),
-        contacts: q => client.query('contacts.list', { search: q }),
+        products: q => queryRelated('products.list', { search: q }),
+        customers: q => queryRelated('customers.list', { search: q }),
+        contacts: q => queryRelated('contacts.list', { search: q }),
         deliveryNotes: async q => {
           if (q.startsWith('#')) q = q.substring(1);
           const int = parseInt(q);
           if (isNaN(int)) return [null, null];
 
-          const [note] = await client.query('deliveryNotes.get', { autoId: int });
+          const [note] = await queryRelated('deliveryNotes.get', { autoId: int });
           if (note) return [[note], null];
 
           return [null, null];
         },
-        productVendors: q => client.query('products.vendors.list', { search: q }),
+        productVendors: q => queryRelated('products.vendors.list', { search: q }),
       });
-
-      // const projects = useQueryResults(query(), q => client.query('projects.list', { search: q }))
-      // const tools = useQueryResults(query(), q => client.query('tools.list', { search: q }));
-      // const users = useQueryResults(query(), q => client.query('users.list', { search: q }));
-      // const products = useQueryResults(query(), q => client.query('products.list', { search: q }));
-      // const customers = useQueryResults(query(), q => client.query('customers.list', { search: q }));
-      // const contacts = useQueryResults(query(), q => client.query('contacts.list', { search: q }));
 
       const results = useMemo(() => {
         const {

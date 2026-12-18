@@ -4,6 +4,7 @@ import { MyButton } from "~/components/MyButton";
 import { MyDivider } from "~/components/MyDivider";
 import { MyForm, type MyPublicFormContext } from "~/components/MyForm";
 import { NotifyLoaded } from "~/components/NotifyLoaded";
+import { useSessionInfo } from "~/hooks/useSessionInfo";
 import { useCreateEntityAction } from "~/hooks/useCreateEntityAction";
 import type { MyModalsInterface } from "~/hooks/useMyModals";
 import { client } from "~/lib/client";
@@ -46,6 +47,32 @@ function projectContactPayload(values: Record<string, any>) {
       label: `${values[`projectContact:${id}:label`] ?? ''}`.trim() || null,
     };
   }).filter(Boolean) as { contactId: string; label: string | null }[];
+}
+
+function ProjectCustomerField({ modals }: { modals: MyModalsInterface }) {
+  const createEntityAction = useCreateEntityAction(modals);
+  return (
+    <>
+      <MyForm.MultiSelect
+        labelText={uiText("Kunde")}
+        name="customer"
+        maxSelectedItems={1}
+        getOptions={async ({ query }) => {
+          const [data, err] = await client.query("customers.list", {
+            search: query,
+          });
+          if (err) throw err;
+          return data ?? [];
+        }}
+        renderItem={({ item }) => customerName(item)}
+        renderTile={(item) => <SmallCustomerTile data={item} noLink />}
+        createAction={createEntityAction.customer}
+      />
+      <p className="light">
+        {uiText("Kunde für Zuordnung in Auswertungen und Exporten.")}
+      </p>
+    </>
+  );
 }
 
 function ProjectContactsFormFields({ context, modals, projectId, onLoaded }: {
@@ -178,6 +205,7 @@ export function showCreateProjectModal(modals: MyModalsInterface, options: Creat
   modals.showForm({
     content: ({ context }) => {
       const createEntityAction = useCreateEntityAction(modals);
+      const session = useSessionInfo();
 
       return (
         <>
@@ -209,24 +237,7 @@ export function showCreateProjectModal(modals: MyModalsInterface, options: Creat
 
           <MyDivider />
 
-          <MyForm.MultiSelect
-            labelText={uiText("Kunde")}
-            name="customer"
-            maxSelectedItems={1}
-            getOptions={async ({ query }) => {
-              const [data, err] = await client.query("customers.list", {
-                search: query,
-              });
-              if (err) throw err;
-              return data ?? [];
-            }}
-            renderItem={({ item }) => customerName(item)}
-            renderTile={(item) => <SmallCustomerTile data={item} noLink />}
-            createAction={createEntityAction.customer}
-          />
-          <p className="light">
-            {uiText("Kunde für Zuordnung in Auswertungen und Exporten.")}
-          </p>
+          {session.canDo("view:customers") && <ProjectCustomerField modals={modals} />}
 
           <MyForm.MultiSelect
             labelText={uiText("Verantwortlicher Projektleiter")}
@@ -247,7 +258,7 @@ export function showCreateProjectModal(modals: MyModalsInterface, options: Creat
             {uiText("Wer verantwortet das Projekt übergreifend?")}
           </p>
 
-          <ProjectContactsFormFields context={context} modals={modals} />
+          {session.canDo("view:contacts") && <ProjectContactsFormFields context={context} modals={modals} />}
         </>
       );
     },
@@ -259,7 +270,7 @@ export function showCreateProjectModal(modals: MyModalsInterface, options: Creat
       const [data, err] = await client.mutate('projects.create', {
         title: values.title,
         address: values.address,
-        customerId: values.customer.at(0)?.id ?? null,
+        customerId: values.customer?.at(0)?.id ?? null,
         responsibleProjectLeaderUserId: values.responsibleProjectLeader?.at(0)?.id ?? null,
         orderReceivedAt: values.orderReceivedAt ?? null,
       });
@@ -292,11 +303,14 @@ export function showCreateProjectModal(modals: MyModalsInterface, options: Creat
 }
 
 export function showModifyProjectModal(modals: MyModalsInterface, project: Project) {
+  let customerLoaded = !project.customerId;
+  let leaderLoaded = !project.responsibleProjectLeaderUserId;
   let initialProjectContacts: ProjectContactSelection[] | null = null;
 
   modals.showForm({
     content: ({ context }) => {
       const createEntityAction = useCreateEntityAction(modals);
+      const session = useSessionInfo();
 
       return (
         <>
@@ -325,24 +339,7 @@ export function showModifyProjectModal(modals: MyModalsInterface, project: Proje
 
           <MyDivider />
 
-          <MyForm.MultiSelect
-            labelText={uiText("Kunde")}
-            name="customer"
-            maxSelectedItems={1}
-            getOptions={async ({ query }) => {
-              const [data, err] = await client.query("customers.list", {
-                search: query,
-              });
-              if (err) throw err;
-              return data ?? [];
-            }}
-            renderItem={({ item }) => customerName(item)}
-            renderTile={(item) => <SmallCustomerTile data={item} noLink />}
-            createAction={createEntityAction.customer}
-          />
-          <p className="light">
-            {uiText("Kunde für Zuordnung in Auswertungen und Exporten.")}
-          </p>
+          {session.canDo("view:customers") && <ProjectCustomerField modals={modals} />}
 
           <MyForm.MultiSelect
             labelText={uiText("Verantwortlicher Projektleiter")}
@@ -363,7 +360,7 @@ export function showModifyProjectModal(modals: MyModalsInterface, project: Proje
             {uiText("Wer verantwortet das Projekt übergreifend?")}
           </p>
 
-          <ProjectContactsFormFields
+          {session.canDo("view:contacts") && <ProjectContactsFormFields
             context={context}
             modals={modals}
             projectId={project.id}
@@ -373,17 +370,19 @@ export function showModifyProjectModal(modals: MyModalsInterface, project: Proje
                 label: contact.label,
               }));
             }}
-          />
+          />}
 
           <NotifyLoaded
             onLoad={() => {
               context.setValues(project);
 
-              if (project.customerId)
+              if (session.canDo("view:customers") && project.customerId)
                 client
                   .query("customers.get", { id: project.customerId })
                   .then(([data]) => {
-                    if (data) context.setValues({ customer: [data] });
+                    if (!data) return;
+                    customerLoaded = true;
+                    context.setValues({ customer: [data] });
                   });
 
               if (project.responsibleProjectLeaderUserId)
@@ -392,8 +391,9 @@ export function showModifyProjectModal(modals: MyModalsInterface, project: Proje
                     id: project.responsibleProjectLeaderUserId,
                   })
                   .then(([data]) => {
-                    if (data)
-                      context.setValues({ responsibleProjectLeader: [data] });
+                    if (!data) return;
+                    leaderLoaded = true;
+                    context.setValues({ responsibleProjectLeader: [data] });
                   });
             }}
           />
@@ -415,8 +415,12 @@ export function showModifyProjectModal(modals: MyModalsInterface, project: Proje
         data: {
           title: values.title,
           address: values.address,
-          customerId: values.customer.at(0)?.id ?? null,
-          responsibleProjectLeaderUserId: values.responsibleProjectLeader?.at(0)?.id ?? null,
+          ...(customerLoaded && values.customer !== undefined
+            ? { customerId: values.customer.at(0)?.id ?? null }
+            : {}),
+          ...(leaderLoaded && values.responsibleProjectLeader !== undefined
+            ? { responsibleProjectLeaderUserId: values.responsibleProjectLeader.at(0)?.id ?? null }
+            : {}),
           orderReceivedAt: values.orderReceivedAt ?? null,
         },
       });

@@ -20,7 +20,6 @@ import { Icons } from "~/lib/icons";
 import { SmallProjectTile, SmallUserTile } from "~/lib/tiles";
 import type { Project, ProjectDeployment, User } from "~/type-helpers";
 import { TableExportActions } from "~/components/TableExportActions";
-import type { MutateInput } from "@sortsys/v2-client";
 import { isoWeekInfo } from "~/lib/week";
 import { addRecentPlanningProjects } from "~/lib/deploymentPlanning";
 import { showCreateAbsenceModal } from "~/modals/absences";
@@ -560,6 +559,8 @@ export default function DeploymentsPage() {
 
   function showDeploymentForm(options: DeploymentFormOptions) {
     const deployment = options.deployment;
+    const existingProjectId = deployment?.deployment.projectId;
+    const showProject = !existingProjectId || projectMap.has(existingProjectId) || sessionInfo.canDo("view:projects");
 
     const baseDay = startOfDay(options.preset?.day ?? deployment?.from ?? focusDay);
     const defaultFrom = deployment?.from ?? setTime(baseDay, 7, 0);
@@ -589,22 +590,24 @@ export default function DeploymentsPage() {
             createAction={createEntityAction.user}
           />
 
-          <MyForm.MultiSelect
-            name="project"
-            labelText={uiText("Projekt")}
-            minSelectedItems={1}
-            maxSelectedItems={1}
-            getOptions={async ({ query }) => {
-              const needle = query.trim().toLowerCase();
-              return (projects ?? []).filter((project) => {
-                if (!needle) return true;
-                return project.title.toLowerCase().includes(needle);
-              });
-            }}
-            renderItem={({ item }) => item.title}
-            renderTile={(item) => <SmallProjectTile data={item} noLink />}
-            createAction={createEntityAction.project}
-          />
+          {showProject && (
+            <MyForm.MultiSelect
+              name="project"
+              labelText={uiText("Projekt")}
+              minSelectedItems={1}
+              maxSelectedItems={1}
+              getOptions={async ({ query }) => {
+                const needle = query.trim().toLowerCase();
+                return (projects ?? []).filter((project) => {
+                  if (!needle) return true;
+                  return project.title.toLowerCase().includes(needle);
+                });
+              }}
+              renderItem={({ item }) => item.title}
+              renderTile={(item) => <SmallProjectTile data={item} noLink />}
+              createAction={createEntityAction.project}
+            />
+          )}
 
           <div className="flex gap-2">
             <div className="min-w-0 basis-1/2 flex-1">
@@ -718,7 +721,7 @@ export default function DeploymentsPage() {
                   });
               }
 
-              if (selectedProjectId && !selectedProject) {
+              if (selectedProjectId && !selectedProject && sessionInfo.canDo("view:projects")) {
                 client
                   .query(
                     "projects.get",
@@ -740,7 +743,7 @@ export default function DeploymentsPage() {
         const selectedUsers = (values.user ?? []) as User[];
         const user = selectedUsers.at(0);
         const project = values.project?.at(0) as Project | undefined;
-        if (!user || !project) throw new Error(uiText("Benutzer und Projekt müssen ausgewählt sein."));
+        if (!user) throw new Error(uiText("Benutzer und Projekt müssen ausgewählt sein."));
 
         const from = combineDateAndTime(values.fromDate, values.fromTime);
         const to = combineDateAndTime(values.toDate, values.toTime);
@@ -748,18 +751,19 @@ export default function DeploymentsPage() {
         if (from.getTime() >= to.getTime()) throw new Error(uiText("Von muss vor Bis liegen."));
 
         const noteText = `${values.note ?? ''}`.trim();
-        const payload: MutateInput<'projects.deployments.create'> = {
+        const payload = {
           userId: user.id,
-          projectId: project.id,
           from,
           to,
           note: noteText ? noteText : null,
         };
 
         if (options.mode === 'create') {
+          if (!project) throw new Error(uiText("Projekt muss ausgewählt sein."));
           for (const selectedUser of selectedUsers) {
             const [created, createErr] = await client.mutate('projects.deployments.create', {
               ...payload,
+              projectId: project.id,
               userId: selectedUser.id,
             });
             if (createErr) {
@@ -774,7 +778,7 @@ export default function DeploymentsPage() {
 
           const [updated, updateErr] = await client.mutate('projects.deployments.update', {
             id: deployment.deployment.id,
-            data: payload,
+            data: { ...payload, ...(project ? { projectId: project.id } : {}) },
           });
           if (updateErr) throw updateErr;
           if (!updated) return;
@@ -793,6 +797,8 @@ export default function DeploymentsPage() {
 
   function showProjectUnavailabilityForm(options: ProjectUnavailabilityFormOptions) {
     const period = options.period;
+    const existingProjectId = period?.projectId;
+    const showProject = !existingProjectId || projectMap.has(existingProjectId) || sessionInfo.canDo("view:projects");
     const baseDay = startOfDay(options.preset?.day ?? period?.from ?? focusDay);
     const defaultFrom = period?.from ?? baseDay;
     const defaultTo = period?.to ?? baseDay;
@@ -800,22 +806,24 @@ export default function DeploymentsPage() {
     modals.showForm({
       content: ({ context, hide }) => (
         <>
-          <MyForm.MultiSelect
-            name="project"
-            labelText={uiText("Projekt")}
-            minSelectedItems={1}
-            maxSelectedItems={1}
-            getOptions={async ({ query }) => {
-              const needle = query.trim().toLowerCase();
-              return (projects ?? []).filter((project) => {
-                if (!needle) return true;
-                return project.title.toLowerCase().includes(needle);
-              });
-            }}
-            renderItem={({ item }) => item.title}
-            renderTile={(item) => <SmallProjectTile data={item} noLink />}
-            createAction={createEntityAction.project}
-          />
+          {showProject && (
+            <MyForm.MultiSelect
+              name="project"
+              labelText={uiText("Projekt")}
+              minSelectedItems={1}
+              maxSelectedItems={1}
+              getOptions={async ({ query }) => {
+                const needle = query.trim().toLowerCase();
+                return (projects ?? []).filter((project) => {
+                  if (!needle) return true;
+                  return project.title.toLowerCase().includes(needle);
+                });
+              }}
+              renderItem={({ item }) => item.title}
+              renderTile={(item) => <SmallProjectTile data={item} noLink />}
+              createAction={createEntityAction.project}
+            />
+          )}
 
           <div className="flex gap-2">
             <div className="min-w-0 basis-1/2 flex-1">
@@ -877,7 +885,7 @@ export default function DeploymentsPage() {
                 project: selectedProject ? [selectedProject] : [],
               });
 
-              if (selectedProjectId && !selectedProject) {
+              if (selectedProjectId && !selectedProject && sessionInfo.canDo("view:projects")) {
                 client
                   .query(
                     "projects.get",
@@ -898,12 +906,10 @@ export default function DeploymentsPage() {
         const project = values.project?.at(0) as Project | undefined;
         const from = parseDateInputValue(values.from);
         const to = parseDateInputValue(values.to);
-        if (!project) throw new Error(uiText("Projekt muss ausgewählt sein."));
         if (!from || !to) throw new Error(uiText("Datum ist ungültig."));
         if (from.getTime() > to.getTime()) throw new Error(uiText("Von muss vor Bis liegen."));
 
         const payload = {
-          projectId: project.id,
           from,
           to,
           reason: `${values.reason ?? ''}`.trim(),
@@ -912,14 +918,15 @@ export default function DeploymentsPage() {
         if (!payload.reason) throw new Error(uiText("Grund fehlt."));
 
         if (options.mode === 'create') {
-          const [created, createErr] = await client.mutate('projects.unavailability.create', payload);
+          if (!project) throw new Error(uiText("Projekt muss ausgewählt sein."));
+          const [created, createErr] = await client.mutate('projects.unavailability.create', { ...payload, projectId: project.id });
           if (createErr) throw createErr;
           if (!created) return;
         } else {
           if (!period) return;
           const [updated, updateErr] = await client.mutate('projects.unavailability.update', {
             id: period.id,
-            data: payload,
+            data: { ...payload, ...(project ? { projectId: project.id } : {}) },
           });
           if (updateErr) throw updateErr;
           if (!updated) return;
