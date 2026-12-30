@@ -38,11 +38,11 @@
     "react-dom": "^19.0.0"
   },
   "dependencies": {
-    "@heroui/react": "3.2.8",
+    "@heroui/react": "3.2.9",
     "react-aria-components": "1.23.0"
   },
   "devDependencies": {
-    "@types/react": "^19.3.3",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "typescript": "^5.9.2"
   },
